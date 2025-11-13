@@ -74,6 +74,7 @@ jobs:
   build-doc:
     name: Build documentation
     runs-on: ubuntu-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-doc-x86_64
@@ -96,7 +97,7 @@ jobs:
     name: CodeQL analysis
     runs-on: ubuntu-latest
     needs: basicchecks
-    if: ${{ ! github.event.repository.private }}
+    if: ${{ github.event.repository.public }}
 
     steps:
       - uses: actions/checkout@v7
@@ -131,6 +132,7 @@ jobs:
   build-linux-x86_64-clang-analyzer:
     name: Linux x86_64 (Clang analyzer)
     runs-on: ubuntu-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -181,6 +183,7 @@ jobs:
   address-sanitizer:
     name: Linux x86_64 (Clang address sanitizer)
     runs-on: ubuntu-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -218,6 +221,7 @@ jobs:
   build-linux-x86_64-gcc-clang:
     name: Linux x86_64 (GCC, Clang)
     runs-on: ubuntu-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -336,6 +340,7 @@ jobs:
   build-linux-x86_64-intel:
     name: Linux x86_64 (Intel oneAPI)
     runs-on: ubuntu-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-oneAPI-x86_64
@@ -406,6 +411,7 @@ jobs:
   build-windows-x86_64-msvc:
     name: Windows x86_64 (MSVC)
     runs-on: windows-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
 
     steps:
@@ -427,6 +433,7 @@ jobs:
   build-macos-ARM64-clang:
     name: macOS ARM64 (AppleClang)
     runs-on: macos-latest
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
 
     steps:
@@ -448,6 +455,7 @@ jobs:
   build-linux-ARM64-gcc:
     name: Linux ARM64 (GCC, Clang)
     runs-on: ubuntu-24.04-arm
+    if: ${{ github.event.repository.public }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-arm64
@@ -500,9 +508,48 @@ jobs:
             ${{ github.workspace }}/build*/Testing/Temporary/*.log
             ${{ github.workspace }}/build*/Testing/Temporary/*.log
 
+
+  build-linux-x86_64-self-hosted:
+    name: Linux x86_64 (self-hosted)
+    if: ${{ github.event.repository.private }}
+    runs-on: [self-hosted, linux, apptainer, x64]
+    needs: basicchecks
+    env:
+      CCACHE: ccache
+      CMAKE_GENERATOR: Ninja
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+    defaults:
+      run:
+        shell: >-
+          apptainer exec docker://ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64 /bin/sh -e "{0}"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Load compiler ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-
+
+      - name: Get small downloadable packages
+        uses: actions/checkout@v7
+        with:
+          repository: 'Colvars/build-tools-packages'
+          ref: 'master'
+          path: 'devel-tools/packages'
+
+      - name: Build with C++17 and Clang
+        env:
+          CXX_STANDARD: 17
+          CXX: clang++
+          CC: clang
+        run: |
+          cmake -D CMAKE_CXX_STANDARD=${CXX_STANDARD} -P devel-tools/build_test_library.cmake
+
       - name: Keep only one cache besides the one from this job
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-build-gcc-clang-arm64-
+          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-
