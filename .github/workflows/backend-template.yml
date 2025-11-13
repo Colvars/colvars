@@ -63,6 +63,7 @@ on:
 jobs:
   test_backends:
     runs-on: ${{ inputs.runner_name }}
+    if: ${{ github.event.repository.public }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/ccache_${{ inputs.container_name }}
       # OpenMPI transport settings suitable for GH VMs
