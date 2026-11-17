@@ -287,6 +287,12 @@ public:
   /// \param multi_i multiplicity of the data - if 0, assume gradient multiplicity (mult = nd)
   colvar_grid(colvarmodule* cvmodule_in, std::string const &filename, size_t mult_i = 1);
 
+  /// \brief Constructor from a dx file
+  /// \param filename multicol file containing data to be read
+  /// \param multi_i multiplicity of the data - if 0, assume gradient multiplicity (mult = nd)
+  colvar_grid(colvarmodule* cvmodule_in, std::string const &filename, std::vector<bool> periodic_in,
+              size_t mult_i = 1);
+
   int init_from_colvars(std::vector<colvar *> const &colvars,
                         size_t mult_i = 1,
                         bool add_extra_bin = false,
@@ -1000,6 +1006,8 @@ public:
 
   /// Read a grid written by write_multicol(), incrementing if add is true
   std::istream & read_multicol(std::istream &is, bool add = false);
+
+  std::istream & read_opendx(std::istream &is, bool add = false );
 
   /// Read a grid written by write_multicol(), incrementing if add is true
   int read_multicol(std::string const &filename,

@@ -55,6 +55,7 @@ int colvarbias_abf::init(std::string const &conf)
     cvmodule->log("Jacobian (geometric) forces will be included in reported free energy gradients.\n");
   }
 
+  get_keyval(conf, "DXhistory", history_saved_as_dx, false);
   full_samples = 200;
   get_keyval(conf, "fullSamples", full_samples, full_samples);
   get_keyval(conf, "minSamples", min_samples, full_samples / 2);
@@ -743,12 +744,15 @@ size_t colvarbias_abf::replica_share_freq() const
 
 template <class T> int colvarbias_abf::write_grid_to_file(T const *grid,
                                                           std::string const &filename,
-                                                          bool close) {
+                                                          bool close, bool write_dx) {
   std::ostream &os = cvmodule->proxy->output_stream(filename, "multicolumn grid file");
   if (!os) {
     return cvmodule->error("Error opening file " + filename + " for writing.\n", COLVARS_ERROR | COLVARS_FILE_ERROR);
   }
-  grid->write_multicol(os);
+  if (write_dx)
+    grid->write_opendx(os);
+  else
+    grid->write_multicol(os);
   if (close) {
     cvmodule->proxy->close_output_stream(filename);
   } else {
@@ -780,7 +784,7 @@ template <class T> int colvarbias_abf::write_grid_to_file(T const *grid,
 }
 
 
-void colvarbias_abf::write_gradients_samples(const std::string &prefix, bool close, bool local)
+void colvarbias_abf::write_gradients_samples(const std::string &prefix, bool close, bool local, bool write_dx)
 {
   colvarproxy *proxy = cvmodule->proxy;
 
@@ -812,8 +816,8 @@ void colvarbias_abf::write_gradients_samples(const std::string &prefix, bool clo
     czar_pmf_out = global_czar_pmf.get();
   }
 
-  write_grid_to_file<colvar_grid_count>(samples_out, prefix + ".count", close);
-  write_grid_to_file<colvar_grid_gradient>(gradients_out, prefix + ".grad", close);
+  write_grid_to_file<colvar_grid_count>(samples_out, prefix + ".count", close, write_dx);
+  write_grid_to_file<colvar_grid_gradient>(gradients_out, prefix + ".grad", close, write_dx);
 
   if (b_integrate) {
     // Do numerical integration (to high precision) and output a PMF
@@ -821,14 +825,14 @@ void colvarbias_abf::write_gradients_samples(const std::string &prefix, bool clo
     // Divergence has already been updated on the fly for the global PMF (member data 'pmf')
     pmf_out->integrate(integrate_iterations, integrate_tol, err);
     pmf_out->set_zero_minimum();
-    write_grid_to_file<colvar_grid_scalar>(pmf_out, prefix + ".pmf", close);
+    write_grid_to_file<colvar_grid_scalar>(pmf_out, prefix + ".pmf", close, write_dx);
   }
 
   if (b_CZAR_estimator) {
     // Write eABF CZAR-related quantities
-    write_grid_to_file<colvar_grid_count>(z_samples_out, prefix + ".zcount", close);
+    write_grid_to_file<colvar_grid_count>(z_samples_out, prefix + ".zcount", close, write_dx);
     if (b_czar_window_file) {
-      write_grid_to_file<colvar_grid_gradient>(z_gradients_out, prefix + ".zgrad", close);
+      write_grid_to_file<colvar_grid_gradient>(z_gradients_out, prefix + ".zgrad", close, write_dx);
     }
     // Update the CZAR estimator of gradients, except at step 0
     // in which case we preserve any existing data (e.g. read via inputPrefix, used to join strata in stratified eABF)
@@ -843,14 +847,14 @@ void colvarbias_abf::write_gradients_samples(const std::string &prefix, bool clo
         }
       }
     }
-    write_grid_to_file<colvar_grid_gradient>(czar_gradients_out, prefix + ".czar.grad", close);
+    write_grid_to_file<colvar_grid_gradient>(czar_gradients_out, prefix + ".czar.grad", close, write_dx);
 
     if (b_integrate) {
       // Do numerical integration (to high precision) and output a PMF
       cvm::real err;
       czar_pmf_out->integrate(integrate_iterations, integrate_tol, err);
       czar_pmf_out->set_zero_minimum();
-      write_grid_to_file<colvar_grid_scalar>(czar_pmf_out, prefix + ".czar.pmf", close);
+      write_grid_to_file<colvar_grid_scalar>(czar_pmf_out, prefix + ".czar.pmf", close, write_dx);
     }
   }
   return;
@@ -1063,7 +1067,7 @@ int colvarbias_abf::write_output_files()
       (!shared_on || cvmodule->proxy->replica_index() == 0) && // if shared, only on replica 0
       (cvmodule->step_absolute() % history_freq == 0) &&               // at requested frequency
       (cvmodule->step_absolute() != history_last_step)) {              // not twice the same timestep
-    write_gradients_samples(master_prefix + ".hist", false);
+    write_gradients_samples(master_prefix + ".hist", false, false, history_saved_as_dx);
     history_last_step = cvmodule->step_absolute();
   }
 
