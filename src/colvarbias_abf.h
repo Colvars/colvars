@@ -53,9 +53,9 @@ private:
   bool    b_integrate;
 
   /// Number of samples per bin before applying the full biasing force
-  size_t  full_samples;
+  cvm::real  full_samples;
   /// Number of samples per bin before applying a scaled-down biasing force
-  size_t  min_samples;
+  cvm::real  min_samples;
   /// Latest absolute time step at which history files were written
   cvm::step_number history_last_step;
   /// Write CZAR output file for stratified eABF (.zgrad)
