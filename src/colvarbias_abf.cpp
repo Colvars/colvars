@@ -234,12 +234,12 @@ int colvarbias_abf::init(std::string const &conf)
     get_keyval(conf, "pABFintegrateMaxIterations", pabf_integrate_iterations, 100, colvarparse::parse_silent);
     get_keyval(conf, "pABFintegrateTol", pabf_integrate_tol, 1e-4, colvarparse::parse_silent);
 
-    pmf.reset(new colvargrid_integrate(cvmodule, colvars, gradients, integrate_weighted));
+    pmf.reset(new colvargrid_integrate(cvmodule, colvars, gradients, integrate_weighted, full_samples, min_samples));
     if (b_CZAR_estimator) {
-      czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, czar_gradients, integrate_weighted));
+      czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, czar_gradients, integrate_weighted, full_samples, min_samples));
     }
     if (shared_on) {
-      local_pmf.reset(new colvargrid_integrate(cvmodule, colvars, local_gradients, integrate_weighted));
+      local_pmf.reset(new colvargrid_integrate(cvmodule, colvars, local_gradients, integrate_weighted, full_samples, min_samples));
     }
   }
 
@@ -249,7 +249,7 @@ int colvarbias_abf::init(std::string const &conf)
     global_z_samples.reset(new colvar_grid_count(cvmodule, colvars, samples));
     global_z_gradients.reset(new colvar_grid_gradient(cvmodule, colvars, global_z_samples));
     global_czar_gradients.reset(new colvar_grid_gradient(cvmodule, colvars, global_z_samples, samples));
-    global_czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, global_czar_gradients, integrate_weighted));
+    global_czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, global_czar_gradients, integrate_weighted, full_samples, min_samples));
   } else {
     // otherwise they are just aliases for the local CZAR grids
     global_z_samples = z_samples;
@@ -566,7 +566,7 @@ int colvarbias_abf::replica_share() {
     // in which case local arrays have not been initialized yet
     local_samples.reset(new colvar_grid_count(cvmodule, colvars, samples));
     local_gradients.reset(new colvar_grid_gradient(cvmodule, colvars, local_samples));
-    local_pmf.reset(new colvargrid_integrate(cvmodule, colvars, local_gradients, integrate_weighted));
+    local_pmf.reset(new colvargrid_integrate(cvmodule, colvars, local_gradients, integrate_weighted, full_samples, min_samples));
   }
   // Calculate the delta gradient and count for the local replica
   last_gradients->delta_grid(*gradients);
@@ -685,7 +685,7 @@ int colvarbias_abf::replica_share_CZAR() {
       global_z_samples.reset(new colvar_grid_count(cvmodule, colvars, samples));
       global_z_gradients.reset(new colvar_grid_gradient(cvmodule, colvars, global_z_samples));
       global_czar_gradients.reset(new colvar_grid_gradient(cvmodule, colvars, global_z_samples));
-      global_czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, global_czar_gradients, integrate_weighted));
+      global_czar_pmf.reset(new colvargrid_integrate(cvmodule, colvars, global_czar_gradients, integrate_weighted, full_samples, min_samples));
     }
 
     // Start with data from replica 0
