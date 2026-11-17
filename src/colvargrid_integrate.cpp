@@ -80,7 +80,7 @@ int colvargrid_integrate::integrate(const int itmax, const cvm::real &tol, cvm::
     divergence.clear();
     divergence.resize(computation_nt);
     if (weighted || nd > 3) {
-      if (weighted && !gradients->samples)
+      if (weighted && !gradients->samples && !gradients->weights)
         cvmodule->error("Error: Trying to perform weighted Poisson integration without a samples grid.", COLVARS_BUG_ERROR);
       prepare_calculations();
       // extrapolate_data(); // Potential enhancement, needs testing
@@ -1020,7 +1020,14 @@ void colvargrid_integrate::prepare_calculations()
 cvm::real colvargrid_integrate::get_regularized_weight(std::vector<int> &ix)
 {
   cvm::real regularized_weight;
-  cvm::real count = static_cast<cvm::real>(gradients->samples->value(ix));
+  cvm::real count;
+
+  if (gradients->samples)
+    count = static_cast<cvm::real>(gradients->samples->value(ix));
+  else if (gradients->weights)
+    count = gradients->weights->value(ix);
+  else
+    return 1;
   if (count < lower_threshold_count) {
     regularized_weight = lower_threshold_count;
   } else if (count > upper_threshold_count) {
@@ -1033,7 +1040,13 @@ cvm::real colvargrid_integrate::get_regularized_weight(std::vector<int> &ix)
 
 void colvargrid_integrate::get_regularized_grad(std::vector<cvm::real> &F, std::vector<int> &ix)
 {
-  cvm::real count = static_cast<cvm::real>(gradients->samples->value(ix));
+  cvm::real count;
+  if (gradients->samples)
+    count = static_cast<cvm::real>(gradients->samples->value(ix));
+  else if (gradients->weights)
+    count = gradients->weights->value(ix);
+  else
+    count = 1;
   gradients->vector_value(ix, F);
   cvm::real multiplier = 1.;
   if (count < min_count_F) {
