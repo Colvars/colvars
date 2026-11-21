@@ -16,6 +16,7 @@ set(UNIT_TESTS
   restraint_init_errors
   step_zero_restart
   scripting_commands
+  input_errors_no_crash
 )
 if(COLVARS_LEPTON)
   list(APPEND UNIT_TESTS periodic_custom_function)
