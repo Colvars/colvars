@@ -198,3 +198,8 @@ jobs:
         working-directory: openmm/tests
         run: |
           pixi run --manifest-path ../pixi.toml bash ./run_tests.sh
+
+      - name: Test OpenMM coordinate units and integration timestep
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_units_and_timestep.py
