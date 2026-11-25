@@ -172,7 +172,11 @@ ${indent}${indent}group2 { atomNumbers 3 4 }\n${indent}}\n}\n"
   grid columnconfigure $docs 1 -weight 1
   grid columnconfigure $docs 2 -weight 1
 
+  ############# AI assistant ######################################
+  set assistant [llm_panel $w.editor.fl $w.editor.fr.text colvar]
+
   # Layout of all frames
+  grid $assistant -sticky ew
   grid $templates -sticky ew
   grid $helpers -sticky ew
   grid $docs -sticky ew
@@ -647,6 +651,12 @@ proc ::cv_dashboard::edit_bias { {add false} {biases ""} {cvs ""} } {
   grid columnconfigure $templates 0 -weight 0
   grid columnconfigure $templates 1 -weight 1
   grid columnconfigure $templates 2 -weight 0
+
+  ############# AI assistant ######################################
+  # Created before the text widget it updates, which it only needs by name
+  grid [llm_panel $w.bias_editor $w.bias_editor.text bias] -row $gridrow -columnspan 3 \
+    -sticky ew -pady 2 -padx 2
+  incr gridrow
 
   tk::text $w.bias_editor.text -undo 1 -yscrollcommand [list $w.bias_editor.vsb set] -background white -font "Helvetica 12"
   ttk::scrollbar $w.bias_editor.vsb -orient vertical -command [list $w.bias_editor.text yview]
