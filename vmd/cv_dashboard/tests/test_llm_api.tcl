@@ -1,0 +1,124 @@
+# Request building and response parsing for the three API formats, model lists,
+# Ollama context window size, detection of truncated input, and API key selection
+# Run: tclsh test_llm_api.tcl
+
+source [file join [file dirname [info script]] common.tcl]
+
+# Requests
+
+lassign [::cv_dashboard::llm_build_request anthropic claude-sonnet-5-5 KEY "sys \"q\"" \
+           [list [list user "hé\n"]]] body headers
+set b [::cv_dashboard::json_decode $body]
+check "anthropic: messages" [dict get $b messages] [list [list role user content "hé\n"]]
+check "anthropic: system" [dict get $b system] "sys \"q\""
+check "anthropic: fallbacks for Claude 5" [dict get $b fallbacks] default
+check "anthropic: headers" $headers [list "Content-Type: application/json" \
+  "anthropic-beta: server-side-fallback-2026-07-01" "anthropic-version: 2026-10-21" "x-api-key: KEY"]
+
+lassign [::cv_dashboard::llm_build_request anthropic claude-haiku-4-5 "" s {}] body headers
+check "anthropic: no fallbacks for older models" [dict exists [::cv_dashboard::json_decode $body] fallbacks] 0
+
+lassign [::cv_dashboard::llm_build_request openai llama "" S [list [list user u]]] body headers
+check "openai: system message first" [lindex [dict get [::cv_dashboard::json_decode $body] messages] 0] \
+  {role system content S}
+check "openai: no key, no authorization header" $headers {{Content-Type: application/json}}
+lassign [::cv_dashboard::llm_build_request openai llama K S {}] body headers
+check "openai: bearer key" [lindex $headers 1] "Authorization: Bearer K"
+
+lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]] 16000 16384] body headers
+check "ollama: body with num_ctx" $body \
+  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false,"options":{"num_ctx":16384}}}
+lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]]] body headers
+check "ollama: body without num_ctx" $body \
+  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false}}
+
+# Responses: {status text prompt_tokens}
+
+set anth {{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Here:\n```colvars\ncolvar {\n    name d\n}\n```"}],"stop_reason":"end_turn","usage":{"input_tokens":100,"cache_read_input_tokens":50}}}
+check "anthropic: text blocks only, token count" [::cv_dashboard::llm_parse_response anthropic $anth] \
+  [list ok "Here:\n```colvars\ncolvar {\n    name d\n}\n```" 150]
+check "anthropic: error" [::cv_dashboard::llm_parse_response anthropic \
+  {{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}}] {error {invalid x-api-key}}
+check "anthropic: refusal" [lindex [::cv_dashboard::llm_parse_response anthropic \
+  {{"content":[],"stop_reason":"refusal"}}] 0] error
+check "anthropic: max_tokens" [lindex [::cv_dashboard::llm_parse_response anthropic \
+  {{"content":[{"type":"text","text":"x"}],"stop_reason":"max_tokens"}}] 0] truncated
+
+check "openai: ok with usage" [::cv_dashboard::llm_parse_response openai \
+  {{"choices":[{"message":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2050}}}] {ok hi 2050}
+check "openai: length" [::cv_dashboard::llm_parse_response openai \
+  {{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"length"}]}}] {truncated hi 0}
+check "openai: error" [::cv_dashboard::llm_parse_response openai \
+  {{"error":{"message":"bad model","type":"x"}}}] {error {bad model}}
+check "error wrapped in an array (Gemini)" [::cv_dashboard::llm_parse_response openai \
+  {[{"error": {"code": 400, "message": "Please pass a valid API key"}}]}] {error {Please pass a valid API key}}
+check "not JSON" [lindex [::cv_dashboard::llm_parse_response openai {<html>502</html>}] 0] error
+
+check "ollama: ok" [::cv_dashboard::llm_parse_response ollama \
+  {{"message":{"role":"assistant","content":"OK"},"done":true,"done_reason":"stop","prompt_eval_count":7017}}] {ok OK 7017}
+check "ollama: length" [::cv_dashboard::llm_parse_response ollama \
+  {{"message":{"content":"x"},"done_reason":"length","prompt_eval_count":5}}] {truncated x 5}
+check "ollama: error string" [lindex [::cv_dashboard::llm_parse_response ollama \
+  {{"error":"model 'x' not found"}}] 1] {model 'x' not found}
+
+# Model lists
+
+check "models URL: openai" [::cv_dashboard::llm_models_url openai https://h/v1/chat/completions] https://h/v1/models
+check "models URL: anthropic" [::cv_dashboard::llm_models_url anthropic https://h/v1/messages] \
+  "https://h/v1/models?limit=1000"
+check "models URL: ollama" [::cv_dashboard::llm_models_url ollama http://localhost:11434/api/chat] \
+  http://localhost:11434/api/tags
+check "models URL: unknown" [::cv_dashboard::llm_models_url openai https://h/other] ""
+check "models: openai, sorted, models/ prefix removed" [::cv_dashboard::llm_parse_models openai \
+  {{"data":[{"id":"b"},{"id":"models/a"}]}}] {ok {a b}}
+check "models: anthropic order kept" [::cv_dashboard::llm_parse_models anthropic \
+  {{"data":[{"id":"claude-opus-5-5"},{"id":"claude-sonnet-5-5"}]}}] {ok {claude-opus-5-5 claude-sonnet-5-5}}
+check "models: ollama" [::cv_dashboard::llm_parse_models ollama \
+  {{"models":[{"name":"qwen2.5-coder:14b"},{"name":"a:1b"}]}}] {ok {a:1b qwen2.5-coder:14b}}
+
+# Ollama context window (model maximum given in the cache, to avoid a request)
+
+set "::cv_dashboard::llm_model_context(U m)" 32768
+set "::cv_dashboard::llm_model_context(U small)" 4096
+set ::cv_dashboard::llm_max_context 16384
+check "num_ctx: small input" [::cv_dashboard::llm_ollama_num_ctx U m 4000] 8192
+check "num_ctx: larger input" [::cv_dashboard::llm_ollama_num_ctx U m 30000] 16384
+check "num_ctx: capped by setting" [::cv_dashboard::llm_ollama_num_ctx U m 200000] 16384
+set ::cv_dashboard::llm_max_context 65536
+check "num_ctx: capped by model" [::cv_dashboard::llm_ollama_num_ctx U m 200000] 32768
+check "num_ctx: small model" [::cv_dashboard::llm_ollama_num_ctx U small 30000] 4096
+
+# Truncated input detection
+
+set ::cv_dashboard::llm_sent_chars 28000 ;# about 7000 tokens
+set ::cv_dashboard::llm_url http://localhost:11434/v1/chat/completions
+check_match "truncation: Ollama OpenAI endpoint" "*OLLAMA_CONTEXT_LENGTH*" \
+  [::cv_dashboard::llm_check_input_size openai 2050]
+set ::cv_dashboard::llm_num_ctx 8192
+check_match "truncation: native Ollama" "*Max context*" [::cv_dashboard::llm_check_input_size ollama 2050]
+check "no truncation" [::cv_dashboard::llm_check_input_size openai 6500] ""
+check "unknown token count" [::cv_dashboard::llm_check_input_size openai 0] ""
+
+# API key: provider variables are only used for their own hosts
+
+set ::cv_dashboard::llm_key ""
+unset -nocomplain ::env(COLVARS_LLM_API_KEY)
+set ::env(ANTHROPIC_API_KEY) akey
+set ::env(OPENAI_API_KEY) okey
+set ::env(GEMINI_API_KEY) gkey
+foreach { url expected } {
+  https://api.anthropic.com/v1/messages akey
+  https://api.openai.com/v1/chat/completions okey
+  https://generativelanguage.googleapis.com/v1beta/openai/chat/completions gkey
+  https://example.com/v1/chat/completions ""
+  http://localhost:11434/api/chat ""
+} {
+  set ::cv_dashboard::llm_url $url
+  check "key for $url" [::cv_dashboard::llm_get_key] $expected
+}
+set ::env(COLVARS_LLM_API_KEY) ckey
+check "COLVARS_LLM_API_KEY for any host" [::cv_dashboard::llm_get_key] ckey
+set ::cv_dashboard::llm_key typed
+check "typed key first" [::cv_dashboard::llm_get_key] typed
+
+finish
