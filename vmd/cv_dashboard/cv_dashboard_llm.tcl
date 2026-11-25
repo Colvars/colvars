@@ -3,10 +3,12 @@
 #################################################################
 
 # The model is reached through the "curl" executable, which avoids depending on the Tcl
-# tls package (HTTPS) or on tcllib (JSON). Two request formats are supported:
+# tls package (HTTPS) or on tcllib (JSON). Without curl, plain http:// servers (local
+# models) are reached with Tcl's http package. Three request formats are supported:
 # - "openai": OpenAI-compatible chat/completions endpoints (OpenAI, Mistral, Gemini,
-#   OpenRouter, and local servers such as Ollama, LM Studio, vLLM, llama.cpp)
+#   OpenRouter, and local servers such as LM Studio, vLLM, llama.cpp)
 # - "anthropic": the native Anthropic Messages API
+# - "ollama": the native Ollama API, which allows setting the context window size
 # The generated configuration is placed in the editor; the user reviews and applies it.
 
 namespace eval ::cv_dashboard {
@@ -207,6 +209,77 @@ proc ::cv_dashboard::json_parse_string {} {
 # Build the request for the given format
 # messages: list of {role content} pairs (role is user or assistant)
 # Returns {body headers} where headers is a list of "Name: value" strings
+# How to reach this URL: curl (preferred), tcl (Tcl http package, plain http:// only,
+# used when curl is missing), or none
+proc ::cv_dashboard::llm_transport { url } {
+  if { [auto_execok curl] ne "" } { return curl }
+  if { [string match -nocase "http://*" $url] && ![catch { package require http }] } {
+    return tcl
+  }
+  return none
+}
+
+
+proc ::cv_dashboard::llm_no_curl_message {} {
+  return "The curl program was not found. It is needed for https:// addresses (online\
+providers); local servers with an http:// address (such as Ollama) work without it.\
+curl is included in Linux distributions, macOS and Windows 10 or later, or available\
+from https://curl.se"
+}
+
+
+# Start a request with the Tcl http package (POST if body is not empty, else GET)
+# headers: list of "Name: value" strings; callback: called with the token appended,
+# or "" for a synchronous request. Returns the token.
+proc ::cv_dashboard::llm_http_start { url headers body timeout callback } {
+  package require http
+  set hdrs [list]
+  foreach h $headers {
+    if { [regexp {^([^:]+):\s*(.*)$} $h match name value] && ![string equal -nocase $name Content-Type] } {
+      lappend hdrs $name $value
+    }
+  }
+  set opts [list -headers $hdrs -binary 1 -timeout [expr { int($timeout * 1000) }]]
+  if { $body ne "" } {
+    lappend opts -type application/json -query [encoding convertto utf-8 $body]
+  }
+  if { $callback ne "" } {
+    lappend opts -command $callback
+  }
+  return [::http::geturl $url {*}$opts]
+}
+
+
+# Output of a completed Tcl http request in the same form as with curl:
+# response text, then a line with the HTTP code (000 if the server was not reached)
+proc ::cv_dashboard::llm_http_output { token } {
+  set status [::http::status $token]
+  if { $status eq "ok" } {
+    return "[encoding convertfrom utf-8 [::http::data $token]]\n[::http::ncode $token]"
+  }
+  if { $status eq "timeout" } {
+    return "Request timed out\n000"
+  }
+  # The error is a list: message, then Tcl error information
+  set err [lindex [::http::error $token] 0]
+  if { $err eq "" } { set err "Connection failed ($status)" }
+  return "$err\n000"
+}
+
+
+# Stop a running request: curl channel or Tcl http token
+proc ::cv_dashboard::llm_abort { chan } {
+  if { [string match "::http::*" $chan] } {
+    catch { ::http::reset $chan }
+    catch { ::http::cleanup $chan }
+  } else {
+    catch { fileevent $chan readable {} }
+    # Non-blocking close does not wait for the curl process
+    catch { close $chan }
+  }
+}
+
+
 # format: anthropic, openai, or ollama (native Ollama API)
 # num_ctx: context window requested from Ollama (0: server default)
 proc ::cv_dashboard::llm_build_request { format model key system messages {max_tokens 16000} {num_ctx 0} } {
@@ -356,15 +429,16 @@ proc ::cv_dashboard::llm_send { system messages callback } {
     {*}$callback error "A request is already running."
     return
   }
-  if { [auto_execok curl] eq "" } {
-    {*}$callback error "The curl program was not found. It is needed to contact the language model."
-    return
-  }
   set format $::cv_dashboard::llm_format
   set url $::cv_dashboard::llm_url
   set model $::cv_dashboard::llm_model
   if { $url eq "" } {
     {*}$callback error "Please set the endpoint URL in the AI assistant tab of the Dashboard."
+    return
+  }
+  set transport [llm_transport $url]
+  if { $transport eq "none" } {
+    {*}$callback error [llm_no_curl_message]
     return
   }
   if { $model eq "" } {
@@ -384,6 +458,17 @@ proc ::cv_dashboard::llm_send { system messages callback } {
 
   lassign [llm_build_request $format $model [llm_get_key] $system $messages \
              $::cv_dashboard::llm_max_tokens $::cv_dashboard::llm_num_ctx] body headers
+
+  if { $transport eq "tcl" } {
+    if { [catch { set token [llm_http_start $url $headers $body $::cv_dashboard::llm_timeout \
+                               [list ::cv_dashboard::llm_http_done $format]] } err] } {
+      {*}$callback error "Could not send the request: $err"
+      return
+    }
+    set ::cv_dashboard::llm_chan $token
+    set ::cv_dashboard::llm_callback $callback
+    return
+  }
 
   # Request body goes to a temporary file (created readable only by the user)
   if { [catch {
@@ -433,8 +518,27 @@ proc ::cv_dashboard::llm_readable { format } {
   set output $::cv_dashboard::llm_output
   set callback $::cv_dashboard::llm_callback
   llm_cleanup
+  llm_finish $format $output $callback
+}
 
-  # Last line is the HTTP status code added by -w
+
+# Request sent with the Tcl http package is complete
+proc ::cv_dashboard::llm_http_done { format token } {
+  if { $token ne $::cv_dashboard::llm_chan } {
+    # Cancelled
+    catch { ::http::cleanup $token }
+    return
+  }
+  set output [llm_http_output $token]
+  set callback $::cv_dashboard::llm_callback
+  llm_cleanup
+  llm_finish $format $output $callback
+}
+
+
+# Process the output of a request: response text followed by a line with the HTTP code
+# (000 if the server could not be reached, the text being then the error message)
+proc ::cv_dashboard::llm_finish { format output callback } {
   set nl [string last "\n" $output]
   set code [string trim [string range $output [expr { $nl + 1 }] end]]
   set response [string range $output 0 [expr { $nl - 1 }]]
@@ -512,10 +616,20 @@ proc ::cv_dashboard::llm_ollama_model_context { url model } {
     return $::cv_dashboard::llm_model_context($key)
   }
   set max 0
-  if { [regsub {/api/chat/?$} $url /api/show show_url] && [auto_execok curl] ne "" } {
-    if { ![catch { exec {*}[auto_execok curl] -sS --max-time 5 $show_url \
-                     -d "\{\"model\":[json_string $model]\}" 2>@1 } out] &&
-         ![catch { set info [dict get [json_decode $out] model_info] }] } {
+  set query "\{\"model\":[json_string $model]\}"
+  set transport [llm_transport $url]
+  if { [regsub {/api/chat/?$} $url /api/show show_url] && $transport ne "none" } {
+    if { $transport eq "curl" } {
+      set failed [catch { exec {*}[auto_execok curl] -sS --max-time 5 $show_url -d $query 2>@1 } out]
+    } else {
+      set failed [catch {
+        set token [llm_http_start $show_url {} $query 5 ""]
+        set output [llm_http_output $token]
+        ::http::cleanup $token
+        set out [string range $output 0 [expr { [string last "\n" $output] - 1 }]]
+      }]
+    }
+    if { !$failed && ![catch { set info [dict get [json_decode $out] model_info] }] } {
       dict for { k v } $info {
         if { [string match "*.context_length" $k] && [string is integer -strict $v] } {
           set max $v
@@ -543,10 +657,8 @@ proc ::cv_dashboard::llm_cancel {} {
   if { $::cv_dashboard::llm_chan eq "" } { return }
   set chan $::cv_dashboard::llm_chan
   set callback $::cv_dashboard::llm_callback
-  fileevent $chan readable {}
-  # Non-blocking close does not wait for the curl process
-  catch { close $chan }
   llm_cleanup
+  llm_abort $chan
   {*}$callback error "Request cancelled."
 }
 
@@ -1102,14 +1214,15 @@ proc ::cv_dashboard::llm_list_models { interactive } {
   set status_label .cv_dashboard_window.tabs.assistant.llm_models_status
   if { $::cv_dashboard::llm_models_chan ne "" } {
     # Abandon the previous query (e.g. the preset was changed again)
-    fileevent $::cv_dashboard::llm_models_chan readable {}
-    catch { close $::cv_dashboard::llm_models_chan }
+    set chan $::cv_dashboard::llm_models_chan
     set ::cv_dashboard::llm_models_chan ""
+    llm_abort $chan
   }
   set format $::cv_dashboard::llm_format
   set murl [llm_models_url $format $::cv_dashboard::llm_url]
-  if { [auto_execok curl] eq "" } {
-    llm_models_done $interactive error "The curl program was not found."
+  set transport [llm_transport $::cv_dashboard::llm_url]
+  if { $transport eq "none" } {
+    llm_models_done $interactive error [llm_no_curl_message]
     return
   }
   if { $murl eq "" } {
@@ -1124,6 +1237,23 @@ proc ::cv_dashboard::llm_list_models { interactive } {
     if { $key ne "" } { append config "header = \"x-api-key: [string map {\\ \\\\ \" \\\"} $key]\"\n" }
   } elseif { $key ne "" } {
     append config "header = \"Authorization: Bearer [string map {\\ \\\\ \" \\\"} $key]\"\n"
+  }
+  if { $transport eq "tcl" } {
+    set headers [list]
+    if { $format eq "anthropic" } {
+      lappend headers "anthropic-version: 2026-10-21"
+      if { $key ne "" } { lappend headers "x-api-key: $key" }
+    } elseif { $key ne "" } {
+      lappend headers "Authorization: Bearer $key"
+    }
+    if { [catch { set token [llm_http_start $murl $headers "" 20 \
+                               [list ::cv_dashboard::llm_models_http_done $format $interactive]] } err] } {
+      llm_models_done $interactive error "Could not send the request: $err"
+      return
+    }
+    set ::cv_dashboard::llm_models_chan $token
+    catch { $status_label configure -text "Listing models..." }
+    return
   }
   set cmd [list | {*}[auto_execok curl] -sS --max-time 20 -w "\n%{http_code}" -K - $murl << $config 2>@1]
   if { [catch {
@@ -1148,7 +1278,22 @@ proc ::cv_dashboard::llm_models_readable { chan format interactive } {
   set ::cv_dashboard::llm_models_chan ""
   set output $::cv_dashboard::llm_models_output
   set ::cv_dashboard::llm_models_output ""
+  llm_models_finish $format $interactive $output
+}
 
+
+proc ::cv_dashboard::llm_models_http_done { format interactive token } {
+  if { $token ne $::cv_dashboard::llm_models_chan } {
+    catch { ::http::cleanup $token }
+    return
+  }
+  set ::cv_dashboard::llm_models_chan ""
+  llm_models_finish $format $interactive [llm_http_output $token]
+  catch { ::http::cleanup $token }
+}
+
+
+proc ::cv_dashboard::llm_models_finish { format interactive output } {
   set nl [string last "\n" $output]
   set code [string trim [string range $output [expr { $nl + 1 }] end]]
   set response [string range $output 0 [expr { $nl - 1 }]]

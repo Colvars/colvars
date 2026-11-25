@@ -17,7 +17,8 @@ http://colvars.github.io/colvars-refman-vmd/colvars-refman-vmd.html#sec:dashboar
 The colvar and bias editors can generate configurations from a plain-language description, using
 a large language model (Anthropic, OpenAI, Google AI Studio, any OpenAI-compatible server, or a local
 model through Ollama). Choose the provider and model in the AI assistant tab; set the API key there or in
-the `COLVARS_LLM_API_KEY` environment variable. The `curl` program must be available.
+the `COLVARS_LLM_API_KEY` environment variable. Online providers require the `curl` program; local
+servers (`http://` addresses) also work without it.
 With Ollama, use the "Ollama (local)" preset: it sets a context window large enough for the requests
 (up to the "Max context" setting), whereas the server's default is often too small.
 A summary of the loaded molecule and the current configuration is sent with each request.

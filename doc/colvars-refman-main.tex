@@ -283,7 +283,8 @@ Any service with an OpenAI-compatible ``chat/completions'' endpoint (including l
 When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
 The API key can be typed in the AI assistant tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
 \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY} and \texttt{GEMINI\_API\_KEY} are also used, but only for the respective providers' own endpoints.
-Requests are sent using the \texttt{curl} program, which must be available in the executable path.
+Requests are sent using the \texttt{curl} program (included in Linux distributions, macOS, and Windows~10 or later).
+If \texttt{curl} is not found, requests to local servers with an \texttt{http://} address (such as Ollama) are sent with Tcl's built-in \texttt{http} package instead; online providers (\texttt{https://} addresses) require \texttt{curl}.
 
 Local models served by Ollama often run with a small context window (a few thousand tokens), which is smaller than a typical request: the server then silently discards the beginning of the request, including the instructions, and the replies are poor.
 With the ``ollama'' API format, the Dashboard requests a context window large enough for each request, up to the \textit{Max context} setting (16384 tokens by default) and to the model's own maximum; larger values need more GPU memory.
