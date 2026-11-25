@@ -247,6 +247,20 @@ Note that atom lists are \textbf{not auto-updated}:
 The ``Insert labeled...'' button combined with the selection box allows for inserting components matching VMD's geometry measurements: Bonds (distances), angles, and dihedrals.
 Hidden labels are not used for inserting components.
 
+Similarly, reference coordinates can be generated automatically.
+When a \texttt{refPositionsFile} line is preceded by the special comment \texttt{\# reference positions: frame N}, applying the configuration writes the coordinates of all atoms of the molecule in frame N (numbered from 0; \texttt{last} is also accepted) to the file \texttt{Colvars\_ref\_mol\textit{M}\_frame\textit{N}.xyz} (where M is the molecule ID) in the current directory (or a temporary directory if it is not writable), and replaces the file name on the \texttt{refPositionsFile} line:
+\begin{cvexampleinput}
+rmsd~\{\\
+\-~~atoms~\{\\
+\-~~~~\#~auto-updating~selection:~"backbone"\\
+\-~~~~atomNumbers~...\\
+\-~~\}\\
+\-~~\#~reference~positions:~frame~0\\
+\-~~refPositionsFile~Colvars\_ref\_mol0\_frame0.xyz\\
+\}
+\end{cvexampleinput}
+Because the file contains all atoms, it can be used as reference for any atom group.
+
 \cvsubsec{Plotting and visualizing collective variables}{sec:dashboard_visualization}
 
 \paragraph{Timeline plots} show the selected variables as a function of time. A vertical bar indicates the current frame, which can be changed either using VMD's trajectory animation controls, or directly in the plot window by clicking the mouse inside the graph, or using the keyboard left/right arrows.
