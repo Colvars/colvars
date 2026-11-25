@@ -41,6 +41,7 @@ namespace eval ::cv_dashboard {
 
   # State variables for config editor
   variable being_edited
+  variable last_error      ""  ;# message of the last failed Colvars command
   variable backup_cfg
   variable filetype        "refPositionsFile"
   # Target temperature (K) given to the Colvars module, which VMD otherwise leaves undefined
@@ -200,6 +201,7 @@ proc ::cv_dashboard::run_cv args  {
   }
 
   if [catch { cv {*}$args } res] {
+    set ::cv_dashboard::last_error $res
     set short_cmd [string range $args 0 200]
     set short_message [string range $res 0 200]
     tk_messageBox -icon error -title "Colvars Library Error" -parent $parent_window\
@@ -207,6 +209,31 @@ proc ::cv_dashboard::run_cv args  {
     return -1
   }
   return $res
+}
+
+
+# Objects defined at the top level of a configuration string
+# Returns a list of {kind name} pairs, where kind is colvar or bias
+# (biases without an explicit name are not listed)
+proc ::cv_dashboard::config_object_names { cfg } {
+  set objects [list]
+  set depth 0
+  set keyword ""
+  foreach line [split $cfg "\n"] {
+    # Comments start with # anywhere on the line
+    set line [string trim [lindex [split $line "#"] 0]]
+    if { $depth == 0 && [regexp {^(\S+)\s*\{} $line match kw] } {
+      set keyword $kw
+    } elseif { $depth == 1 && $keyword ne "" && [regexp -nocase {^name\s+(\S+)} $line match name] } {
+      lappend objects [list [expr { [string equal -nocase $keyword colvar] ? "colvar" : "bias" }] $name]
+    }
+    incr depth [expr { [regexp -all {\{} $line] - [regexp -all {\}} $line] }]
+    if { $depth <= 0 } {
+      set depth 0
+      set keyword ""
+    }
+  }
+  return $objects
 }
 
 
