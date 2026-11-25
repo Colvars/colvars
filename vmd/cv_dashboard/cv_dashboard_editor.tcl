@@ -465,26 +465,71 @@ proc ::cv_dashboard::edit_apply { type } {
     }
   }
 
+  set cfg [$text get 1.0 end-1c]
+
+  # Existing objects redefined by the editor, other than those opened in it,
+  # are replaced after confirmation
+  set replaced [list]
+  set cvs_now [run_cv list]
+  foreach obj [config_object_names $cfg] {
+    lassign $obj kind name
+    if { $kind == $type && [lsearch -exact $::cv_dashboard::being_edited $name] >= 0 } { continue }
+    if { ($kind == "colvar" && [lsearch -exact $cvs_now $name] >= 0) ||
+         ($kind == "bias" && [lsearch -exact $biases_before $name] >= 0) } {
+      if { [lsearch -exact $replaced $obj] < 0 } { lappend replaced $obj }
+    }
+  }
+  set replaced_cfg ""
+  set replaces_colvars [expr { $type == "colvar" }]
+  if { [llength $replaced] > 0 } {
+    set names [lmap obj $replaced { join $obj " " }]
+    set answer [tk_messageBox -icon question -type okcancel -parent $window \
+      -title "Colvars Dashboard" \
+      -message "This configuration redefines existing objects:\n[join $names {, }]" \
+      -detail "Replace them? (If applying fails, they are restored.)"]
+    if { $answer != "ok" } { return }
+    foreach obj $replaced {
+      lassign $obj kind name
+      if { $kind == "colvar" } {
+        append replaced_cfg "colvar {[get_cv_config $name]}\n\n"
+        set replaces_colvars 1
+      } else {
+        lassign [get_bias_keyword_config $name] keyword config
+        if { $keyword != {} } { append replaced_cfg "$keyword {$config}\n\n" }
+      }
+    }
+  }
+
   foreach i $::cv_dashboard::being_edited {
     catch {cv $type $i delete}
   }
-  set cfg [$text get 1.0 end-1c]
+  foreach obj $replaced {
+    lassign $obj kind name
+    catch {cv $kind $name delete}
+  }
+  set ::cv_dashboard::last_error ""
   set res [apply_config $cfg $window]
   if { [string compare $res ""] } {
+    set error_message $::cv_dashboard::last_error
     # error: restore backed up cfg
     foreach i $::cv_dashboard::being_edited {
       # Delete again any object that might have been successfully recreated
       catch {cv $type $i delete}
     }
-    apply_config $::cv_dashboard::backup_cfg $window
+    foreach obj $replaced {
+      lassign $obj kind name
+      catch {cv $kind $name delete}
+    }
+    apply_config "$::cv_dashboard::backup_cfg\n$replaced_cfg" $window
     # The bias names being edited might have changed here
     # Do not destroy editor window (give user a chance to fix input)
-    if { $type == "colvar" } {
+    if { $replaces_colvars } {
       restore_biases $biases_before $bias_cfg_before
     }
+    llm_apply_failed $type $error_message
     return
   }
-  if { $type == "colvar" } {
+  if { $replaces_colvars } {
     restore_biases $biases_before $bias_cfg_before
   }
   set ::cv_dashboard::being_edited {}

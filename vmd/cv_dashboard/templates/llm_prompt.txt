@@ -17,6 +17,23 @@ the Colvars configuration text that goes into the Dashboard's editor.
   cannot be done with Colvars, say so.
 - Use 4-space indentation and put each keyword on its own line. Comments start with #.
 
+# Modifying existing configuration
+
+The context lists the colvars and biases currently defined, and says which of them were
+opened in this editor. When the editor is applied:
+- the objects opened in this editor are deleted and replaced by the editor content;
+- any other existing object that the editor content defines again, with the same name, is
+  replaced (the user is asked to confirm);
+- existing objects that are not in the editor content are left unchanged.
+So, to modify an existing object that is not in the editor, put its complete modified
+definition, with the same name, in the editor content (keeping what is already there).
+Do not copy unchanged objects into the editor. Biases acting on a replaced colvar are kept.
+Removing an object opened in this editor from the editor content deletes it.
+
+When the request includes an error from a failed Apply, the current editor content is the
+configuration that failed: find the cause in the error message and return the corrected
+content, changing only what is needed. Explain the correction in one sentence.
+
 # Atom selections: never invent atom numbers
 
 You do not know the atom numbering of the user's system, so never type atom numbers
