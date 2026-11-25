@@ -1,0 +1,106 @@
+# Colvar editor with the AI assistant: replacing existing objects on Apply, restoring them
+# after an error, sending the error to the assistant ("Fix error"), and the generated
+# configuration replacing the editor text. The language model is mock_llm_server.py.
+# Run from this directory: vmd -e vmd_test_editor.tcl   (needs a display, e.g. xvfb-run)
+
+# (vmd -e does not set [info script], hence the current directory)
+set test_name vmd_test_editor
+source [file join [expr { [info script] ne "" ? [file dirname [info script]] : [pwd] }] vmd_common.tcl]
+
+set base [start_mock_server]
+set ::cv_dashboard::llm_format anthropic
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+set ::cv_dashboard::llm_model test-model
+set ::cv_dashboard::llm_privacy_ok 1
+
+set editor .cv_dashboard_window.editor
+set panel $editor.fl.assistant
+
+# Distance between the CA atoms of residues 1 and r2
+proc distance_cfg { name r2 { component distance } } {
+  return "colvar {
+    name $name
+    $component {
+        group1 {
+            # auto-updating selection: \"resid 1 and name CA\"
+            atomNumbers 1
+        }
+        group2 {
+            # auto-updating selection: \"resid $r2 and name CA\"
+            atomNumbers 1
+        }
+    }
+}
+"
+}
+
+proc set_editor_text { text } {
+  $::editor.fr.text delete 1.0 end
+  $::editor.fr.text insert 1.0 $text
+}
+
+proc rounded_values {} {
+  return [dict map { k v } [colvar_values] { format %.2f $v }]
+}
+
+::cv_dashboard::apply_config "[distance_cfg d 5]
+harmonic {
+    name restr
+    colvars d
+    centers 5.0
+    forceConstant 10.0
+}
+"
+::cv_dashboard::refresh_table
+check "initial state" [list [rounded_values] [cv list biases]] {{d 6.38} restr}
+
+# A new editor redefines the existing colvar d: replaced after confirmation, bias kept
+::cv_dashboard::add_cv
+set_editor_text "[distance_cfg d 10]\n[distance_cfg e 3]"
+set ::dialogs [list]
+::cv_dashboard::edit_apply colvar
+check "replace: confirmation asked" [lindex $::dialogs 0] "This configuration redefines existing objects:\ncolvar d"
+check "replace: result" [list [rounded_values] [cv list biases] [winfo exists $editor]] \
+  {{d 14.77 e 5.70} restr 0}
+
+# Cancelling the confirmation changes nothing and keeps the editor open
+::cv_dashboard::add_cv
+set_editor_text [distance_cfg d 2]
+set ::dialog_answer cancel
+::cv_dashboard::edit_apply colvar
+set ::dialog_answer ok
+check "cancel: unchanged" [list [rounded_values] [cv list biases] [winfo exists $editor]] \
+  {{d 14.77 e 5.70} restr 1}
+::cv_dashboard::edit_cancel colvar
+
+# An invalid redefinition: d and its bias are restored, the error is kept for the assistant
+::cv_dashboard::add_cv
+set_editor_text [distance_cfg d 2 distanze]
+::cv_dashboard::edit_apply colvar
+check "error: objects restored" [list [dict get [rounded_values] d] [cv list biases]] {14.77 restr}
+check_match "error: message kept" "*no valid components*" $::cv_dashboard::llm_apply_error(colvar)
+check "error: Fix button enabled" [$panel.fix cget -state] normal
+
+# Fix error: the error and the editor text are sent, the reply replaces the editor text
+::cv_dashboard::llm_fix colvar
+wait_request
+set f [open $::mock_log]
+fconfigure $f -encoding utf-8
+set request [::cv_dashboard::json_decode [lindex [split [string trim [read $f]] "\n"] end]]; list
+close $f
+set sent [dict get [lindex [dict get $request body messages] end] content]; list
+check_match "fix: error sent" "*# Error*no valid components*" $sent
+check_match "fix: editor text sent" "*distanze*" $sent
+check_match "fix: editing context sent" "*opened to create new objects*" $sent
+check_match "fix: request" "*# Request\nCorrect the configuration*" $sent
+check "fix: error cleared" [list $::cv_dashboard::llm_apply_error(colvar) [$panel.fix cget -state]] {{} disabled}
+check_match "fix: editor replaced" "colvar \{\n    name end_to_end*" [$editor.fr.text get 1.0 end]
+::cv_dashboard::edit_apply colvar
+check "fix: applied" [dict get [rounded_values] end_to_end] 14.77
+
+# Editing an existing colvar: the context says that it is replaced on Apply
+::cv_dashboard::edit_cv -cvs e
+check_match "edit: context" "*opened on existing objects*colvar e*" [::cv_dashboard::llm_editing_context colvar]
+::cv_dashboard::edit_cancel colvar
+
+finish
