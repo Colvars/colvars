@@ -479,14 +479,18 @@ user asks for it, and prefer componentCoeff for sums and differences of componen
 
 
 # Whether the Colvars module supports customFunction (built with Lepton)
-# Returns 1, 0, or "" if unknown (no module). There is no command to query this, so
-# a small colvar using customFunction is defined and deleted.
+# Returns 1, 0, or "" if unknown (no module). Uses "cv buildfeatures" if available;
+# with older versions, a small colvar using customFunction is defined and deleted.
 proc ::cv_dashboard::llm_lepton_available {} {
   if { $::cv_dashboard::llm_lepton ne "" } {
     return $::cv_dashboard::llm_lepton
   }
   if { [catch { cv version }] } {
     return ""
+  }
+  if { ![catch { cv buildfeatures } features] } {
+    set ::cv_dashboard::llm_lepton [expr { "lepton" in $features }]
+    return $::cv_dashboard::llm_lepton
   }
   set probe "colvar {
     name __cv_dashboard_lepton_probe
