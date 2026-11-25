@@ -261,6 +261,30 @@ rmsd~\{\\
 \end{cvexampleinput}
 Because the file contains all atoms, it can be used as reference for any atom group.
 
+\cvsubsec{The AI assistant}{sec:dashboard_ai_assistant}
+
+Both the colvar and bias editors include an ``AI assistant'' panel, where the desired configuration can be described in plain language (for example, ``distance between the centers of mass of the ligand heavy atoms and of the binding site residues, with a harmonic wall above 12~\AA'').
+Pressing ``Generate'' (or Ctrl-Enter) sends the request to a large language model, and the configuration that it returns \emph{replaces} the contents of the editor.
+The previous contents can be restored with Ctrl-z.
+Nothing is applied automatically: the generated configuration should be reviewed, then applied with the ``Apply'' button as usual, so that it is checked by the Colvars module.
+Follow-up requests (``now add a harmonic restraint on it'') refine the current text, until ``New conversation'' is pressed or the editor is closed.
+
+To avoid relying on atom numbers invented by the model, the assistant is instructed to describe atoms with VMD selection texts in auto-updating selections (see above), which the Dashboard converts into atom numbers when the configuration is applied.
+Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
+The assistant is told whether this build of Colvars supports custom functions (\texttt{customFunction}, which requires the Lepton library), so that it only suggests them when they can be used.
+
+The model is configured in the \textit{Settings} tab of the Dashboard.
+Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), and a local Ollama server.
+Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio, vLLM or llama.cpp) can be used by choosing the ``openai'' format and entering its URL and model name.
+When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
+The API key can be typed in the Settings tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
+\texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY} and \texttt{GEMINI\_API\_KEY} are also used, but only for the respective providers' own endpoints.
+Requests are sent using the \texttt{curl} program, which must be available in the executable path.
+
+Each request includes a summary of the molecule loaded in VMD (segments, residue names, atom names of non-standard residues, representations and labels), the currently defined colvars and biases, and the contents of the editor; these data are sent to the configured service.
+The instructions given to the model are in the file \texttt{templates/llm\_prompt.txt} within the Dashboard's directory, and can be adapted; the Dashboard templates are appended to them as examples.
+Generated configurations can contain errors, even when they are accepted by the Colvars module: always check that each variable measures the intended quantity, for example using the visualization features below.
+
 \cvsubsec{Plotting and visualizing collective variables}{sec:dashboard_visualization}
 
 \paragraph{Timeline plots} show the selected variables as a function of time. A vertical bar indicates the current frame, which can be changed either using VMD's trajectory animation controls, or directly in the plot window by clicking the mouse inside the graph, or using the keyboard left/right arrows.

@@ -1,0 +1,364 @@
+# Reference examples
+
+Each example below is valid Colvars input, checked with the Dashboard. Selections in
+"# auto-updating selection" comments are only examples: write selections that match the
+user's molecule.
+
+## Distance between two centers of mass
+
+    colvar {
+        name d_lig_pocket
+        distance {
+            group1 {
+                # auto-updating selection: "resname LIG and noh"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "protein and name CA and within 8 of (resname LIG)"
+                atomNumbers 1
+            }
+        }
+    }
+
+## Distance between two specific atoms
+
+    colvar {
+        name d_N_C
+        distance {
+            group1 {
+                # auto-updating selection: "segname P1 and resid 1 and name N"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "segname P1 and resid 10 and name C"
+                atomNumbers 1
+            }
+        }
+    }
+
+## Backbone dihedral (phi of residue 5): C(4) N(5) CA(5) C(5)
+
+    colvar {
+        name phi5
+        dihedral {
+            group1 {
+                # auto-updating selection: "resid 4 and name C"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 5 and name N"
+                atomNumbers 1
+            }
+            group3 {
+                # auto-updating selection: "resid 5 and name CA"
+                atomNumbers 1
+            }
+            group4 {
+                # auto-updating selection: "resid 5 and name C"
+                atomNumbers 1
+            }
+        }
+    }
+
+The psi dihedral of residue i is N(i) CA(i) C(i) N(i+1). Angles use three groups:
+angle { group1 group2 group3 }.
+
+## Position along an axis (for example, membrane normal z)
+
+    colvar {
+        name z_lig
+        distanceZ {
+            main {
+                # auto-updating selection: "resname LIG and noh"
+                atomNumbers 1
+            }
+            ref {
+                # auto-updating selection: "lipid and name P"
+                atomNumbers 1
+            }
+            axis (0.0, 0.0, 1.0)
+        }
+    }
+
+distanceXY has the same syntax and measures the distance projected on the plane
+perpendicular to the axis.
+
+## Number of contacts (coordination number)
+
+    colvar {
+        name contacts
+        coordNum {
+            cutoff 4.0
+            group1 {
+                # auto-updating selection: "resname LIG and noh"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "protein and noh"
+                atomNumbers 1
+            }
+        }
+    }
+
+cutoff is a length; expNumer and expDenom (defaults 6 and 12) set the switching
+function. selfCoordNum counts contacts within group1 only.
+
+## Radius of gyration
+
+    colvar {
+        name rg
+        gyration {
+            atoms {
+                # auto-updating selection: "protein and name CA"
+                atomNumbers 1
+            }
+        }
+    }
+
+## RMSD from the structure in frame 0 (reference coordinates written by the Dashboard)
+
+    colvar {
+        name rmsd_backbone
+        rmsd {
+            atoms {
+                # auto-updating selection: "backbone"
+                atomNumbers 1
+            }
+            # reference positions: frame 0
+            refPositionsFile ref.xyz
+        }
+    }
+
+rmsd removes translation and rotation itself. The "# reference positions: frame N"
+comment makes the Dashboard write the coordinates of all atoms in frame N to a file and
+put its name on the next refPositionsFile line. A file of the whole system can be used
+for any atom group: Colvars reads the coordinates of the group's atoms by atom number.
+
+## Ligand RMSD in the frame of reference of the binding site (distance to bound
+## configuration, used for ligand binding restraints)
+
+    colvar {
+        name DBC
+        rmsd {
+            atoms {
+                # auto-updating selection: "resname LIG and noh"
+                atomNumbers 1
+                centerToReference yes
+                rotateToReference yes
+                fittingGroup {
+                    # auto-updating selection: "protein and name CA and within 10 of (resname LIG)"
+                    atomNumbers 1
+                }
+                # reference positions: frame 0
+                refPositionsFile ref.xyz
+            }
+            # reference positions: frame 0
+            refPositionsFile ref.xyz
+        }
+    }
+
+Inside an atom group, refPositionsFile gives the reference positions of the
+fittingGroup (or of the group itself if there is no fittingGroup). The component-level
+refPositionsFile gives the reference positions used by rmsd.
+
+## Distance of a ligand from its position in frame 0, in the moving frame of the protein
+
+    colvar {
+        name lig_displacement
+        distance {
+            group1 {
+                # auto-updating selection: "resname LIG and noh"
+                atomNumbers 1
+                centerToReference yes
+                rotateToReference yes
+                fittingGroup {
+                    # auto-updating selection: "protein and name CA"
+                    atomNumbers 1
+                }
+                # reference positions: frame 0
+                refPositionsFile ref.xyz
+            }
+            group2 {
+                # fixed point: center of the ligand in the reference frame
+                dummyAtom (0.0, 0.0, 0.0)
+            }
+        }
+    }
+
+A dummyAtom group is a fixed point given by its coordinates. Its coordinates are not
+known to you: tell the user to replace them (for example, with the output of
+"measure center" in VMD).
+
+## Orientation and rotation angles
+
+    colvar {
+        name rot_angle
+        orientationAngle {
+            atoms {
+                # auto-updating selection: "protein and name CA"
+                atomNumbers 1
+            }
+            # reference positions: frame 0
+            refPositionsFile ref.xyz
+        }
+    }
+
+orientationAngle is the angle (degrees) of the optimal rotation from the reference.
+tilt (cosine of the rotation around an axis) and spinAngle (rotation angle around an axis)
+take the same keywords plus axis (x, y, z). orientation is a quaternion (4 values).
+
+## Alpha-helix content
+
+    colvar {
+        name helix
+        alpha {
+            psfSegID P1
+            residueRange 1-10
+        }
+    }
+
+alpha uses the atom names N, CA, O of each residue in the range of the given segment.
+
+## Combination of components: their sum (or polynomial)
+
+    colvar {
+        name d_sum
+        distance {
+            componentCoeff 1.0
+            group1 {
+                # auto-updating selection: "resid 1 and name CA"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 5 and name CA"
+                atomNumbers 1
+            }
+        }
+        distance {
+            componentCoeff -1.0
+            group1 {
+                # auto-updating selection: "resid 6 and name CA"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 10 and name CA"
+                atomNumbers 1
+            }
+        }
+    }
+
+## Colvar with grid parameters (needed by abf, metadynamics and histograms)
+
+    colvar {
+        name d_grid
+        width 0.1
+        lowerBoundary 2.0
+        upperBoundary 12.0
+        distance {
+            group1 {
+                # auto-updating selection: "resid 1 and name CA"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 10 and name CA"
+                atomNumbers 1
+            }
+        }
+    }
+
+For dihedrals the boundaries are -180.0 and 180.0 (periodic); for angles, 0.0 and 180.0.
+
+## Biases
+
+Harmonic restraint (forceConstant in energy unit / width^2; width defaults to 1):
+
+    harmonic {
+        name restraint_d
+        colvars d_grid
+        centers 5.0
+        forceConstant 10.0
+    }
+
+Flat-bottom restraint (walls); forceConstant applies to both walls:
+
+    harmonicWalls {
+        name walls_d
+        colvars d_grid
+        lowerWalls 3.0
+        upperWalls 8.0
+        forceConstant 10.0
+    }
+
+Only one side: give only upperWalls (or lowerWalls). Different constants: use
+lowerWallConstant and upperWallConstant instead of forceConstant.
+
+Steered MD (moving restraint):
+
+    harmonic {
+        name smd
+        colvars d_grid
+        centers 5.0
+        targetCenters 10.0
+        targetNumSteps 500000
+        forceConstant 10.0
+        outputAccumulatedWork yes
+    }
+
+Restraint on several colvars (one center per colvar):
+
+    harmonic {
+        name restraint_2d
+        colvars d_grid phi5
+        centers 5.0 -60.0
+        forceConstant 10.0
+    }
+
+Metadynamics (well-tempered); the colvars need width, lowerBoundary, upperBoundary:
+
+    metadynamics {
+        name metad
+        colvars d_grid
+        hillWeight 0.1
+        hillWidth 2.0
+        newHillFrequency 1000
+        wellTempered on
+        biasTemperature 3000.0
+    }
+
+hillWidth is required: the Gaussian width in units of each colvar's width (or give
+gaussianSigmas, one per colvar, in the colvars' own units).
+
+OPES (uses the simulation temperature, which is not defined in VMD: it cannot be applied
+in the Dashboard, so write it for use in a simulation and tell the user):
+
+    opes_metad {
+        name opes
+        colvars d_grid
+        newHillFrequency 500
+        barrier 10.0
+    }
+
+Adaptive biasing force; the colvars need width, lowerBoundary, upperBoundary, and the
+system's total forces (not available for all components):
+
+    abf {
+        name abf_d
+        colvars d_grid
+        fullSamples 200
+    }
+
+Histogram (analysis):
+
+    histogram {
+        name hist_d
+        colvars d_grid
+    }
+
+Linear restraint (constant force):
+
+    linear {
+        name lin_d
+        colvars d_grid
+        centers 5.0
+        forceConstant 1.0
+    }
