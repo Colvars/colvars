@@ -41,6 +41,31 @@ std::string colvarmodule::version() const
 }
 
 
+std::vector<std::string> colvarmodule::build_features()
+{
+  std::vector<std::string> features;
+#if defined(LEPTON)
+  features.push_back("lepton");
+#endif
+#if defined(COLVARS_TCL)
+  features.push_back("tcl");
+#endif
+#if defined(COLVARS_TORCH)
+  features.push_back("torch");
+#endif
+#if defined(COLVARS_CUDA)
+  features.push_back("cuda");
+#endif
+#if defined(COLVARS_HIP)
+  features.push_back("hip");
+#endif
+#if defined(COLVARS_SYCL)
+  features.push_back("sycl");
+#endif
+  return features;
+}
+
+
 int colvarmodule::version_number() const
 {
   return version_int;

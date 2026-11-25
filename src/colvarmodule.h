@@ -97,6 +97,9 @@ public:
   /// Get the patch version number (non-zero only in the patch releases of other packages)
   int patch_version_number() const;
 
+  /// Optional features compiled in this build (e.g. "lepton", "tcl", "torch", "cuda")
+  static std::vector<std::string> build_features();
+
 private:
 
   /// Integer representing the version string; value will be set in colvarmodule.cpp
