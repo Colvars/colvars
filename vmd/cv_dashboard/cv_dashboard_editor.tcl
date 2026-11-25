@@ -831,22 +831,11 @@ proc ::cv_dashboard::create_cvs { ref_atoms all_atoms description } {
   $ref_atoms frame 0
   set refFile ""
   set refFileName "Colvars_${description}_ref.xyz"
-  set refFilePath ""
 
-  # Try to write to current directory first
-  if [catch {set refFile [open $refFileName w]}] {
-    # If not find the first existing environment variable in a list of possible temp dirs
-    foreach var { TMPDIR TMP TEMP HOME } {
-      if {[info exists ::env($var)]} {
-        set refFilePath $::env($var)
-        if {![catch {set refFile [open [file join $refFilePath $refFileName] w]}]} {
-          break
-        }
-      }
-    }
-  }
-  if { $refFilePath != "" } {
-    set refFileName [file join $refFilePath $refFileName]
+  # Current directory first, then a temporary directory
+  set out [open_output_file $refFileName]
+  if { [llength $out] > 0 } {
+    lassign $out refFile refFileName
   }
   if { $refFile != "" } {
     puts $refFile "[$ref_atoms num]"
