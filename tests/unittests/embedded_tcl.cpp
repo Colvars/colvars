@@ -19,6 +19,14 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
+  // This build has Tcl, so the list of build features must include it
+  res = proxy->tcl_run_script("puts \"(Tcl) Build features: [cv buildfeatures]\"\n"
+                              "if { \"tcl\" ni [cv buildfeatures] } { error \"tcl missing\" }");
+  if (res != COLVARS_OK) {
+    std::cout << "Error: \"cv buildfeatures\" does not list Tcl.\n";
+    return 1;
+  }
+
   proxy->tcl_run_script("puts \"(Tcl) Currently defined variables:\n(Tcl) [info vars]\"");
   proxy->tcl_run_script("puts \"(Tcl) Currently defined procedures:\n(Tcl) [info procs]\"");
 
