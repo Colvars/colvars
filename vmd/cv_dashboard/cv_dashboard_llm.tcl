@@ -1,0 +1,978 @@
+#################################################################
+# AI assistant: natural-language requests to a language model
+#################################################################
+
+# The model is reached through the "curl" executable, which avoids depending on the Tcl
+# tls package (HTTPS) or on tcllib (JSON). Two request formats are supported:
+# - "openai": OpenAI-compatible chat/completions endpoints (OpenAI, Mistral, Gemini,
+#   OpenRouter, and local servers such as Ollama, LM Studio, vLLM, llama.cpp)
+# - "anthropic": the native Anthropic Messages API
+# The generated configuration is placed in the editor; the user reviews and applies it.
+
+namespace eval ::cv_dashboard {
+  # Presets: name -> {format url model}
+  variable llm_presets [dict create \
+    "Anthropic" [list anthropic "https://api.anthropic.com/v1/messages" "claude-sonnet-5-5"] \
+    "OpenAI" [list openai "https://api.openai.com/v1/chat/completions" ""] \
+    "Google AI Studio" [list openai "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" ""] \
+    "Ollama (local)" [list openai "http://localhost:11434/v1/chat/completions" ""] \
+    "Custom (OpenAI-compatible)" [list openai "" ""] ]
+  variable llm_lepton     ""  ;# Lepton support of the Colvars module: 1, 0, or unknown
+  variable llm_models_chan   ""
+  variable llm_models_output ""
+  variable llm_models        [list]
+  variable llm_preset     "Anthropic"
+  variable llm_format     "anthropic"
+  variable llm_url        "https://api.anthropic.com/v1/messages"
+  variable llm_model      "claude-sonnet-5-5"
+  variable llm_key        ""     ;# kept in memory only, never written to disk
+  variable llm_timeout    300    ;# seconds
+  variable llm_max_tokens 16000  ;# Anthropic format only
+
+  variable llm_privacy_ok 0      ;# user acknowledged that data is sent to the endpoint
+  variable llm_chan       ""     ;# channel of the running request, if any
+  variable llm_output     ""     ;# output accumulated from curl
+  variable llm_bodyfile   ""
+  variable llm_callback   ""
+  variable llm_history          ;# array indexed by editor type: list of {role content}
+  array set llm_history {}
+}
+
+
+#################################################################
+# JSON helpers
+#################################################################
+
+# Escape a Tcl string as a JSON string literal (with quotes)
+proc ::cv_dashboard::json_string { s } {
+  variable json_escape_map
+  if { ![info exists json_escape_map] } {
+    set json_escape_map [list \\ \\\\ \" \\\" \n \\n \r \\r \t \\t]
+    for { set i 0 } { $i < 32 } { incr i } {
+      if { [lsearch -exact {9 10 13} $i] < 0 } {
+        lappend json_escape_map [format %c $i] [format "\\u%04x" $i]
+      }
+    }
+  }
+  return "\"[string map $json_escape_map $s]\""
+}
+
+
+# Minimal JSON decoder: objects -> dicts, arrays -> lists, strings and numbers -> values,
+# true/false -> 1/0, null -> empty string. Raises an error on malformed input.
+proc ::cv_dashboard::json_decode { text } {
+  variable json_text $text
+  variable json_pos 0
+  set value [json_parse_value]
+  json_skip_ws
+  if { $json_pos < [string length $json_text] } {
+    error "JSON: unexpected text at position $json_pos"
+  }
+  return $value
+}
+
+proc ::cv_dashboard::json_skip_ws {} {
+  variable json_text
+  variable json_pos
+  if { [regexp -start $json_pos -indices {\A[ \t\r\n]+} $json_text match] } {
+    set json_pos [expr { [lindex $match 1] + 1 }]
+  }
+}
+
+proc ::cv_dashboard::json_parse_value {} {
+  variable json_text
+  variable json_pos
+  json_skip_ws
+  set c [string index $json_text $json_pos]
+  switch -- $c {
+    "\{" {
+      incr json_pos
+      set result [dict create]
+      json_skip_ws
+      if { [string index $json_text $json_pos] eq "\}" } {
+        incr json_pos
+        return $result
+      }
+      while 1 {
+        json_skip_ws
+        if { [string index $json_text $json_pos] ne "\"" } {
+          error "JSON: expected object key at position $json_pos"
+        }
+        set key [json_parse_string]
+        json_skip_ws
+        if { [string index $json_text $json_pos] ne ":" } {
+          error "JSON: expected ':' at position $json_pos"
+        }
+        incr json_pos
+        dict set result $key [json_parse_value]
+        json_skip_ws
+        set c [string index $json_text $json_pos]
+        incr json_pos
+        if { $c eq "\}" } { return $result }
+        if { $c ne "," } { error "JSON: expected ',' or '\}' at position [expr {$json_pos-1}]" }
+      }
+    }
+    "\[" {
+      incr json_pos
+      set result [list]
+      json_skip_ws
+      if { [string index $json_text $json_pos] eq "\]" } {
+        incr json_pos
+        return $result
+      }
+      while 1 {
+        lappend result [json_parse_value]
+        json_skip_ws
+        set c [string index $json_text $json_pos]
+        incr json_pos
+        if { $c eq "\]" } { return $result }
+        if { $c ne "," } { error "JSON: expected ',' or '\]' at position [expr {$json_pos-1}]" }
+      }
+    }
+    "\"" {
+      return [json_parse_string]
+    }
+    default {
+      if { [regexp -start $json_pos -indices {\A(true|false|null)} $json_text match] } {
+        set word [string range $json_text {*}$match]
+        set json_pos [expr { [lindex $match 1] + 1 }]
+        return [dict get {true 1 false 0 null ""} $word]
+      }
+      if { [regexp -start $json_pos -indices {\A-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?} \
+              $json_text match] } {
+        set json_pos [expr { [lindex $match 1] + 1 }]
+        return [string range $json_text {*}$match]
+      }
+      error "JSON: unexpected character '$c' at position $json_pos"
+    }
+  }
+}
+
+# Parse a string literal starting at the current position (on the opening quote)
+proc ::cv_dashboard::json_parse_string {} {
+  variable json_text
+  variable json_pos
+  incr json_pos
+  set out ""
+  while 1 {
+    if { ![regexp -start $json_pos -indices {["\\]} $json_text match] } {
+      error "JSON: unterminated string"
+    }
+    set k [lindex $match 0]
+    append out [string range $json_text $json_pos [expr { $k - 1 }]]
+    if { [string index $json_text $k] eq "\"" } {
+      set json_pos [expr { $k + 1 }]
+      return $out
+    }
+    set c [string index $json_text [expr { $k + 1 }]]
+    set next [expr { $k + 2 }]
+    switch -- $c {
+      n { append out "\n" }
+      t { append out "\t" }
+      r { append out "\r" }
+      b { append out "\b" }
+      f { append out "\f" }
+      u {
+        scan [string range $json_text $next [expr { $next + 3 }]] %x cp
+        incr next 4
+        # Combine UTF-16 surrogate pairs
+        if { $cp >= 0xD800 && $cp <= 0xDBFF &&
+             [string range $json_text $next [expr { $next + 1 }]] eq "\\u" } {
+          scan [string range $json_text [expr { $next + 2 }] [expr { $next + 5 }]] %x lo
+          set cp [expr { 0x10000 + (($cp - 0xD800) << 10) + ($lo - 0xDC00) }]
+          incr next 6
+        }
+        append out [format %c $cp]
+      }
+      default { append out $c }
+    }
+    set json_pos $next
+  }
+}
+
+
+#################################################################
+# Requests
+#################################################################
+
+# Build the request for the given format
+# messages: list of {role content} pairs (role is user or assistant)
+# Returns {body headers} where headers is a list of "Name: value" strings
+proc ::cv_dashboard::llm_build_request { format model key system messages {max_tokens 16000} } {
+  set msgs [list]
+  if { $format eq "openai" } {
+    lappend msgs "\{\"role\":\"system\",\"content\":[json_string $system]\}"
+  }
+  foreach m $messages {
+    lassign $m role content
+    lappend msgs "\{\"role\":[json_string $role],\"content\":[json_string $content]\}"
+  }
+  set headers [list "Content-Type: application/json"]
+
+  if { $format eq "anthropic" } {
+    set body "\{\"model\":[json_string $model],\"max_tokens\":$max_tokens"
+    append body ",\"system\":[json_string $system]"
+    append body ",\"messages\":\[[join $msgs ,]\]"
+    # Claude 5 models: let the API retry on another model if a request is declined
+    if { [regexp {^claude-(opus-5|sonnet-5|haiku-5|fable-5|mythos-5)} $model] } {
+      append body ",\"fallbacks\":\"default\""
+      lappend headers "anthropic-beta: server-side-fallback-2026-07-01"
+    }
+    append body "\}"
+    lappend headers "anthropic-version: 2026-10-21"
+    if { $key ne "" } { lappend headers "x-api-key: $key" }
+  } else {
+    set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\]\}"
+    if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
+  }
+  return [list $body $headers]
+}
+
+
+# Extract the reply text from a decoded response
+# Returns {status text}: status is ok, truncated, or error (text is then the message)
+proc ::cv_dashboard::llm_parse_response { format response } {
+  if { [catch { set r [json_decode $response] } err] } {
+    return [list error "Could not parse the response ($err):\n[string range $response 0 500]"]
+  }
+  # Some servers (e.g. Google Gemini) wrap error objects in a one-element array
+  if { [string index [string trimleft $response] 0] eq "\[" && [llength $r] == 1 } {
+    set r [lindex $r 0]
+  }
+  if { [catch {dict size $r}] } {
+    return [list error "Unexpected response:\n[string range $response 0 500]"]
+  }
+  if { [dict exists $r error] } {
+    set e [dict get $r error]
+    if { ![catch {dict exists $e message}] && [dict exists $e message] } {
+      return [list error [dict get $e message]]
+    }
+    return [list error $e]
+  }
+  if { $format eq "anthropic" } {
+    set text ""
+    if { [dict exists $r content] } {
+      foreach block [dict get $r content] {
+        if { [dict exists $block type] && [dict get $block type] eq "text" } {
+          append text [dict get $block text]
+        }
+      }
+    }
+    set stop ""
+    catch { set stop [dict get $r stop_reason] }
+    if { $stop eq "refusal" } {
+      return [list error "The model declined this request."]
+    }
+    if { $stop eq "max_tokens" } {
+      return [list truncated $text]
+    }
+    return [list ok $text]
+  } else {
+    if { [catch {
+      set choice [lindex [dict get $r choices] 0]
+      set text [dict get $choice message content]
+    }] } {
+      return [list error "Unexpected response:\n[string range $response 0 500]"]
+    }
+    set finish ""
+    catch { set finish [dict get $choice finish_reason] }
+    if { $finish eq "length" } {
+      return [list truncated $text]
+    }
+    return [list ok $text]
+  }
+}
+
+
+# API key for the current settings
+# Provider-specific environment variables are only used for that provider's own host,
+# to avoid sending a key to a different service
+proc ::cv_dashboard::llm_get_key {} {
+  if { $::cv_dashboard::llm_key ne "" } {
+    return $::cv_dashboard::llm_key
+  }
+  if { [info exists ::env(COLVARS_LLM_API_KEY)] } {
+    return $::env(COLVARS_LLM_API_KEY)
+  }
+  set url $::cv_dashboard::llm_url
+  if { [string match "https://api.anthropic.com/*" $url] && [info exists ::env(ANTHROPIC_API_KEY)] } {
+    return $::env(ANTHROPIC_API_KEY)
+  }
+  if { [string match "https://api.openai.com/*" $url] && [info exists ::env(OPENAI_API_KEY)] } {
+    return $::env(OPENAI_API_KEY)
+  }
+  if { [string match "https://generativelanguage.googleapis.com/*" $url] && [info exists ::env(GEMINI_API_KEY)] } {
+    return $::env(GEMINI_API_KEY)
+  }
+  return ""
+}
+
+
+# Send a request asynchronously with the current settings
+# callback is called with two extra arguments: status (ok, truncated, error) and text
+proc ::cv_dashboard::llm_send { system messages callback } {
+  if { $::cv_dashboard::llm_chan ne "" } {
+    {*}$callback error "A request is already running."
+    return
+  }
+  if { [auto_execok curl] eq "" } {
+    {*}$callback error "The curl program was not found. It is needed to contact the language model."
+    return
+  }
+  set format $::cv_dashboard::llm_format
+  set url $::cv_dashboard::llm_url
+  set model $::cv_dashboard::llm_model
+  if { $url eq "" } {
+    {*}$callback error "Please set the endpoint URL in the Settings tab of the Dashboard."
+    return
+  }
+  if { $model eq "" } {
+    {*}$callback error "Please set the model name in the Settings tab of the Dashboard\
+      (for a local Ollama server, one of the names listed by \"ollama list\")."
+    return
+  }
+
+  lassign [llm_build_request $format $model [llm_get_key] $system $messages \
+             $::cv_dashboard::llm_max_tokens] body headers
+
+  # Request body goes to a temporary file (created readable only by the user)
+  if { [catch {
+    set fh [file tempfile ::cv_dashboard::llm_bodyfile colvars_dashboard.json]
+    fconfigure $fh -encoding utf-8 -translation lf
+    puts -nonewline $fh $body
+    close $fh
+  } err] } {
+    set ::cv_dashboard::llm_bodyfile ""
+    {*}$callback error "Could not write temporary file: $err"
+    return
+  }
+
+  # Headers (including the key) are fed to curl as a config on standard input,
+  # so that they do not appear in the process list
+  set config ""
+  foreach h $headers {
+    append config "header = \"[string map {\\ \\\\ \" \\\"} $h]\"\n"
+  }
+
+  set cmd [list | {*}[auto_execok curl] -sS --max-time $::cv_dashboard::llm_timeout \
+             -w "\n%{http_code}" -K - --data-binary @$::cv_dashboard::llm_bodyfile $url \
+             << $config 2>@1]
+  if { [catch {
+    set chan [open $cmd r]
+    fconfigure $chan -encoding utf-8 -translation lf -blocking 0
+  } err] } {
+    llm_cleanup
+    {*}$callback error "Could not run curl: $err"
+    return
+  }
+  set ::cv_dashboard::llm_chan $chan
+  set ::cv_dashboard::llm_output ""
+  set ::cv_dashboard::llm_callback $callback
+  fileevent $chan readable [list ::cv_dashboard::llm_readable $format]
+}
+
+
+proc ::cv_dashboard::llm_readable { format } {
+  set chan $::cv_dashboard::llm_chan
+  append ::cv_dashboard::llm_output [read $chan]
+  if { ![eof $chan] } { return }
+
+  # curl exits with nonzero status on errors; the messages are in the output (2>@1)
+  fconfigure $chan -blocking 1
+  catch { close $chan }
+  set output $::cv_dashboard::llm_output
+  set callback $::cv_dashboard::llm_callback
+  llm_cleanup
+
+  # Last line is the HTTP status code added by -w
+  set nl [string last "\n" $output]
+  set code [string trim [string range $output [expr { $nl + 1 }] end]]
+  set response [string range $output 0 [expr { $nl - 1 }]]
+
+  if { $code eq "000" || ![string is integer -strict $code] } {
+    {*}$callback error "Could not reach $::cv_dashboard::llm_url\n[string trim $response]"
+    return
+  }
+  lassign [llm_parse_response $format $response] status text
+  if { $status ne "error" && $code >= 400 } {
+    set status error
+    set text "HTTP error $code:\n[string range $response 0 500]"
+  } elseif { $status eq "error" && $code >= 400 } {
+    set text "HTTP error $code: $text"
+  }
+  {*}$callback $status $text
+}
+
+
+proc ::cv_dashboard::llm_cleanup {} {
+  set ::cv_dashboard::llm_chan ""
+  set ::cv_dashboard::llm_output ""
+  set ::cv_dashboard::llm_callback ""
+  if { $::cv_dashboard::llm_bodyfile ne "" } {
+    catch { file delete $::cv_dashboard::llm_bodyfile }
+    set ::cv_dashboard::llm_bodyfile ""
+  }
+}
+
+
+proc ::cv_dashboard::llm_cancel {} {
+  if { $::cv_dashboard::llm_chan eq "" } { return }
+  set chan $::cv_dashboard::llm_chan
+  set callback $::cv_dashboard::llm_callback
+  fileevent $chan readable {}
+  # Non-blocking close does not wait for the curl process
+  catch { close $chan }
+  llm_cleanup
+  {*}$callback error "Request cancelled."
+}
+
+
+#################################################################
+# Prompt and context
+#################################################################
+
+# System prompt: instructions file followed by the Dashboard templates
+proc ::cv_dashboard::llm_system_prompt {} {
+  set path [file join $::cv_dashboard::template_dir llm_prompt.txt]
+  if { [catch {
+    set f [open $path]
+    fconfigure $f -encoding utf-8
+    set prompt [read $f]
+    close $f
+  } err] } {
+    set prompt "You write configuration input for the Colvars module.\
+Reply with one fenced ```colvars code block containing the complete new editor contents.\n"
+    puts "Warning: could not read $path: $err"
+  }
+  # Features of this Colvars build
+  set lepton [llm_lepton_available]
+  append prompt "\n# This Colvars build\n\n"
+  if { $lepton eq "1" } {
+    append prompt "customFunction is available (Lepton library): use it when the user asks for\
+an algebraic function of components (ratios, products, switching functions...). For\
+simple sums and differences, componentCoeff is enough.\n"
+  } elseif { $lepton eq "0" } {
+    append prompt "customFunction is NOT available (this build lacks the Lepton library): never\
+use it. For sums and differences of components, use componentCoeff; if the user needs\
+another function, say that it requires a Colvars build with Lepton.\n"
+  } else {
+    append prompt "It is not known whether customFunction is available: use it only if the\
+user asks for it, and prefer componentCoeff for sums and differences of components.\n"
+  }
+
+  # Validated examples
+  set files [list llm_reference.txt]
+  if { $lepton eq "1" } { lappend files llm_reference_lepton.txt }
+  foreach name $files {
+    set path [file join $::cv_dashboard::template_dir $name]
+    if { [catch {
+      set f [open $path]
+      fconfigure $f -encoding utf-8
+      append prompt "\n" [read $f]
+      close $f
+    } err] } {
+      puts "Warning: could not read $path: $err"
+    }
+  }
+  return $prompt
+}
+
+
+# Whether the Colvars module supports customFunction (built with Lepton)
+# Returns 1, 0, or "" if unknown (no module). There is no command to query this, so
+# a small colvar using customFunction is defined and deleted.
+proc ::cv_dashboard::llm_lepton_available {} {
+  if { $::cv_dashboard::llm_lepton ne "" } {
+    return $::cv_dashboard::llm_lepton
+  }
+  if { [catch { cv version }] } {
+    return ""
+  }
+  set probe "colvar {
+    name __cv_dashboard_lepton_probe
+    customFunction x
+    distance {
+        name x
+        group1 {
+            dummyAtom (0.0, 0.0, 0.0)
+        }
+        group2 {
+            dummyAtom (1.0, 0.0, 0.0)
+        }
+    }
+}"
+  if { [catch { cv config $probe } err] } {
+    if { [string match -nocase "*lepton*" $err] } {
+      set ::cv_dashboard::llm_lepton 0
+    }
+  } else {
+    set ::cv_dashboard::llm_lepton 1
+  }
+  catch { cv colvar __cv_dashboard_lepton_probe delete }
+  return $::cv_dashboard::llm_lepton
+}
+
+
+proc ::cv_dashboard::llm_truncate { text max } {
+  if { [string length $text] > $max } {
+    return "[string range $text 0 $max]\n... (truncated)"
+  }
+  return $text
+}
+
+
+# Short description of an atom for labels
+proc ::cv_dashboard::llm_atom_desc { molid index } {
+  set sel [atomselect $molid "index $index"]
+  lassign [lindex [$sel get {serial name resname resid segname chain}] 0] serial name resname resid seg chain
+  $sel delete
+  return "atom $serial (index $index): $name $resname $resid segname '$seg' chain '$chain'"
+}
+
+
+# Summary of the molecule and Dashboard state, sent with the first request
+proc ::cv_dashboard::llm_molecule_context {} {
+  set molid $::cv_dashboard::mol
+  set ctx ""
+  if { $molid < 0 || [lsearch [molinfo list] $molid] < 0 } {
+    return "No molecule is loaded.\n"
+  }
+
+  set all [atomselect $molid all]
+  append ctx "Molecule: [molinfo $molid get name] ([$all num] atoms,\
+[molinfo $molid get numframes] frames, current frame [molinfo $molid get frame])\n"
+
+  # Files containing coordinates of all atoms, usable as refPositionsFile
+  set coord_files [list]
+  foreach file [lindex [molinfo $molid get filename] 0] type [lindex [molinfo $molid get filetype] 0] {
+    if { $type eq "pdb" || $type eq "xyz" } {
+      lappend coord_files $file
+    }
+  }
+  if { [llength $coord_files] > 0 } {
+    append ctx "Coordinate files with all atoms, loaded in VMD: [join $coord_files {, }]\n"
+  }
+
+  foreach cat { protein nucleic water lipid ion } {
+    set sel [atomselect $molid $cat]
+    set n [$sel num]
+    $sel delete
+    if { $n > 0 } { append ctx "  $cat: $n atoms\n" }
+  }
+
+  # Segments with residue ranges
+  set segs [lsort -unique [$all get segname]]
+  append ctx "Segments (segname: chain, resid range, residues):\n"
+  set i 0
+  foreach seg $segs {
+    if { [incr i] > 30 } { append ctx "  ... ([llength $segs] segments in total)\n"; break }
+    set sel [atomselect $molid "segname \"$seg\""]
+    set resids [lsort -integer -unique [$sel get resid]]
+    set chains [lsort -unique [$sel get chain]]
+    set resnames [lsort -unique [$sel get resname]]
+    if { [llength $resnames] > 12 } {
+      set resnames "[lrange $resnames 0 11] ..."
+    }
+    append ctx "  '$seg': chain $chains, resid [lindex $resids 0] to [lindex $resids end],\
+[llength $resids] residues ($resnames)\n"
+    $sel delete
+  }
+  $all delete
+
+  # Residue names outside common categories (ligands, cofactors...), with atom names
+  set other [atomselect $molid "not (protein or nucleic or water or lipid or ion)"]
+  if { [$other num] > 0 } {
+    append ctx "Other residues (resname: count, atom names of the first copy):\n"
+    set resnames [lsort -unique [$other get resname]]
+    set i 0
+    foreach rn $resnames {
+      if { [incr i] > 12 } { append ctx "  ... ([llength $resnames] residue names in total)\n"; break }
+      set sel [atomselect $molid "resname \"$rn\""]
+      set residues [lsort -unique [$sel get residue]]
+      $sel delete
+      set first [atomselect $molid "residue [lindex $residues 0]"]
+      set names [$first get name]
+      $first delete
+      if { [llength $names] > 80 } { set names "[lrange $names 0 79] ..." }
+      append ctx "  $rn: [llength $residues] ($names)\n"
+    }
+  }
+  $other delete
+
+  # Selection texts of representations
+  set numreps [molinfo $molid get numreps]
+  if { $numreps > 0 } {
+    append ctx "VMD representations (selection texts):\n"
+    for { set i 0 } { $i < $numreps } { incr i } {
+      append ctx "  [lindex [molinfo $molid get [list [list selection $i]]] 0]\n"
+    }
+  }
+
+  # Labels picked by the user
+  foreach { obj n } { Atoms 1 Bonds 2 Angles 3 Dihedrals 4 } {
+    set labels [list]
+    foreach l [label list $obj] {
+      if { [lindex $l 2] == "hide" } { continue }
+      set atoms [list]
+      for { set k 0 } { $k < $n } { incr k } {
+        lassign [lindex $l $k] m index
+        if { $m != $molid } { continue }
+        lappend atoms [llm_atom_desc $m $index]
+      }
+      if { [llength $atoms] == $n } { lappend labels [join $atoms "; "] }
+    }
+    if { [llength $labels] > 0 } {
+      append ctx "VMD labels ($obj):\n"
+      foreach l [lrange $labels 0 19] { append ctx "  $l\n" }
+    }
+  }
+  return $ctx
+}
+
+
+# Colvars state: units, existing colvars and biases
+proc ::cv_dashboard::llm_colvars_context {} {
+  set ctx ""
+  set units ""
+  catch { set units [cv units] }
+  if { $units eq "" } { set units real }
+  append ctx "Colvars unit system: $units\n"
+
+  set cfg ""
+  foreach cv [run_cv list] {
+    append cfg "colvar {[get_cv_config $cv]}\n"
+  }
+  foreach bias [run_cv list biases] {
+    lassign [get_bias_keyword_config $bias] keyword config
+    if { $keyword == {} } { continue }
+    append cfg "$keyword {$config}\n"
+  }
+  if { $cfg eq "" } {
+    append ctx "No colvars or biases are currently defined.\n"
+  } else {
+    append ctx "Currently defined colvars and biases:\n```colvars\n[llm_truncate $cfg 6000]\n```\n"
+  }
+  return $ctx
+}
+
+
+#################################################################
+# Assistant panel in editor windows
+#################################################################
+
+# Create the assistant panel as child of parent; text_widget is the editor text
+# type: colvar or bias
+proc ::cv_dashboard::llm_panel { parent text_widget type } {
+  set f $parent.assistant
+  ttk::labelframe $f -text "AI assistant (describe what you want)" -padding 2 \
+    -style cv.TLabelframe -labelanchor n
+
+  tk::text $f.request -height 3 -width 40 -wrap word -undo 1 -background white -font "Helvetica 11"
+  bind $f.request <Control-Return> "::cv_dashboard::llm_generate $type; break"
+  bind $f.request <Tab> "focus \[tk_focusNext %W\]; break"
+
+  ttk::button $f.generate -text "Generate \[Ctrl-Enter\]" -padding "2 0 2 0" \
+    -command [list ::cv_dashboard::llm_generate $type]
+  ttk::button $f.cancel -text "Stop" -padding "2 0 2 0" -command ::cv_dashboard::llm_cancel \
+    -state disabled
+  ttk::button $f.new -text "New conversation" -padding "2 0 2 0" \
+    -command [list ::cv_dashboard::llm_new_conversation $type]
+
+  tk::text $f.reply -height 4 -width 40 -wrap word -font "Helvetica 10" -relief flat \
+    -background [ttk::style lookup TFrame -background] -state disabled
+  ttk::label $f.status -font $::cv_dashboard::font -text ""
+
+  grid $f.request -row 0 -column 0 -columnspan 3 -sticky nsew -pady 2 -padx 2
+  grid $f.generate -row 1 -column 0 -sticky ew -pady 2 -padx 2
+  grid $f.cancel -row 1 -column 1 -sticky ew -pady 2 -padx 2
+  grid $f.new -row 1 -column 2 -sticky ew -pady 2 -padx 2
+  grid $f.status -row 2 -column 0 -columnspan 3 -sticky w -pady 0 -padx 2
+  grid $f.reply -row 3 -column 0 -columnspan 3 -sticky nsew -pady 2 -padx 2
+  grid columnconfigure $f 0 -weight 1
+  grid columnconfigure $f 1 -weight 1
+  grid columnconfigure $f 2 -weight 1
+
+  set ::cv_dashboard::llm_panels($type) [list $f $text_widget]
+  set ::cv_dashboard::llm_history($type) [list]
+  llm_status $type "Model: $::cv_dashboard::llm_model (change in the Settings tab)"
+  return $f
+}
+
+
+proc ::cv_dashboard::llm_status { type msg } {
+  if { ![info exists ::cv_dashboard::llm_panels($type)] } { return }
+  set f [lindex $::cv_dashboard::llm_panels($type) 0]
+  if { [winfo exists $f] } { $f.status configure -text $msg }
+}
+
+
+proc ::cv_dashboard::llm_show_reply { type text } {
+  set f [lindex $::cv_dashboard::llm_panels($type) 0]
+  if { ![winfo exists $f] } { return }
+  $f.reply configure -state normal
+  $f.reply delete 1.0 end
+  $f.reply insert 1.0 $text
+  $f.reply configure -state disabled
+}
+
+
+proc ::cv_dashboard::llm_new_conversation { type } {
+  set ::cv_dashboard::llm_history($type) [list]
+  llm_show_reply $type ""
+  llm_status $type "New conversation"
+}
+
+
+proc ::cv_dashboard::llm_generate { type } {
+  lassign $::cv_dashboard::llm_panels($type) f text_widget
+  set request [string trim [$f.request get 1.0 end-1c]]
+  if { $request eq "" } { return }
+
+  if { !$::cv_dashboard::llm_privacy_ok } {
+    set answer [tk_messageBox -icon info -type okcancel -parent [winfo toplevel $f] \
+      -title "Colvars Dashboard: AI assistant" \
+      -message "Your request will be sent to $::cv_dashboard::llm_url" \
+      -detail "It includes a summary of the loaded molecule (residue and atom names, selections,\
+labels), the currently defined colvars and biases, and the text of the editor.\n\n\
+Generated configurations can be wrong: always check them before use."]
+    if { $answer ne "ok" } { return }
+    set ::cv_dashboard::llm_privacy_ok 1
+  }
+
+  # Molecule summary goes with the first message of a conversation only
+  set content ""
+  if { [llength $::cv_dashboard::llm_history($type)] == 0 } {
+    append content "# Context\n[llm_molecule_context]\n"
+    append content "This is the [expr {$type eq "bias" ? "bias" : "colvar"}] editor of the Dashboard.\n"
+  }
+  append content "[llm_colvars_context]\n"
+  set current [$text_widget get 1.0 end-1c]
+  if { [string trim $current] eq "" } {
+    append content "The editor is currently empty.\n"
+  } else {
+    append content "Current editor content:\n```colvars\n[llm_truncate $current 8000]\n```\n"
+  }
+  append content "\n# Request\n$request\n"
+
+  set messages $::cv_dashboard::llm_history($type)
+  lappend messages [list user $content]
+
+  $f.generate configure -state disabled
+  $f.cancel configure -state normal
+  llm_status $type "Waiting for $::cv_dashboard::llm_model..."
+  llm_send [llm_system_prompt] $messages \
+    [list ::cv_dashboard::llm_done $type $messages $request]
+}
+
+
+# Callback after a request completes
+proc ::cv_dashboard::llm_done { type messages request status text } {
+  lassign $::cv_dashboard::llm_panels($type) f text_widget
+  if { ![winfo exists $f] } { return }
+  $f.generate configure -state normal
+  $f.cancel configure -state disabled
+
+  if { $status eq "error" } {
+    llm_status $type "Error"
+    tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent [winfo toplevel $f] \
+      -message "The request failed." -detail [string range $text 0 1000]
+    return
+  }
+
+  # Keep the conversation for follow-up requests
+  lappend messages [list assistant $text]
+  set ::cv_dashboard::llm_history($type) $messages
+
+  # First fenced code block is the new editor content; the rest is explanation
+  if { [regexp {```[A-Za-z]*[ \t]*\n(.*?)```} $text block cfg] } {
+    set explanation [string trim [string map [list $block ""] $text]]
+    $text_widget configure -autoseparators 0
+    $text_widget edit separator
+    $text_widget delete 1.0 end
+    $text_widget insert 1.0 $cfg
+    $text_widget edit separator
+    $text_widget configure -autoseparators 1
+    $f.request delete 1.0 end
+    set msg "Editor updated: review, then Apply (Ctrl-z to undo)"
+  } else {
+    set explanation [string trim $text]
+    set msg "No configuration in the reply"
+  }
+  if { $status eq "truncated" } {
+    append msg " - reply was truncated"
+  }
+  llm_status $type $msg
+  llm_show_reply $type $explanation
+}
+
+
+# Settings tab: test the connection with a minimal request
+proc ::cv_dashboard::llm_test_connection {} {
+  llm_send "Reply with the single word OK." [list [list user "Test"]] ::cv_dashboard::llm_test_done
+}
+
+proc ::cv_dashboard::llm_test_done { status text } {
+  if { $status eq "error" } {
+    tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
+      -message "Connection test failed." -detail [string range $text 0 1000]
+  } else {
+    tk_messageBox -icon info -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
+      -message "Connection OK" -detail "$::cv_dashboard::llm_model replied: [string range $text 0 200]"
+  }
+}
+
+
+proc ::cv_dashboard::llm_apply_preset { combo } {
+  set name [$combo get]
+  lassign [dict get $::cv_dashboard::llm_presets $name] format url model
+  set ::cv_dashboard::llm_preset $name
+  set ::cv_dashboard::llm_format $format
+  set ::cv_dashboard::llm_url $url
+  set ::cv_dashboard::llm_model $model
+  llm_list_models 0
+}
+
+
+#################################################################
+# List of available models
+#################################################################
+
+# URL of the model list, derived from the chat endpoint URL
+# (.../chat/completions or .../messages -> .../models)
+proc ::cv_dashboard::llm_models_url { format url } {
+  if { ![regsub {/(chat/completions|messages)/?$} $url /models murl] } {
+    return ""
+  }
+  if { $format eq "anthropic" } {
+    # The default page size is small
+    append murl "?limit=1000"
+  }
+  return $murl
+}
+
+
+# Extract model names from a model list response
+# Returns {ok names} or {error message}
+proc ::cv_dashboard::llm_parse_models { format response } {
+  if { [catch { set r [json_decode $response] } err] } {
+    return [list error "Could not parse the response ($err)"]
+  }
+  if { [string index [string trimleft $response] 0] eq "\[" && [llength $r] == 1 } {
+    set r [lindex $r 0]
+  }
+  if { [catch {dict size $r}] } {
+    return [list error "Unexpected response:\n[string range $response 0 500]"]
+  }
+  if { [dict exists $r error] } {
+    set e [dict get $r error]
+    if { ![catch {dict exists $e message}] && [dict exists $e message] } {
+      return [list error [dict get $e message]]
+    }
+    return [list error $e]
+  }
+  if { ![dict exists $r data] } {
+    return [list error "Unexpected response:\n[string range $response 0 500]"]
+  }
+  set names [list]
+  foreach m [dict get $r data] {
+    if { [catch { set id [dict get $m id] }] } { continue }
+    # Google lists names as models/<name>
+    regsub {^models/} $id {} id
+    lappend names $id
+  }
+  if { $format ne "anthropic" } {
+    # Anthropic lists the newest models first; others have no useful order
+    set names [lsort -dictionary $names]
+  }
+  return [list ok $names]
+}
+
+
+# Query the model list from the current endpoint, asynchronously
+# With interactive = 1, errors are shown in a dialog; otherwise only in the Settings tab
+proc ::cv_dashboard::llm_list_models { interactive } {
+  set status_label .cv_dashboard_window.tabs.settings.llm_models_status
+  if { $::cv_dashboard::llm_models_chan ne "" } {
+    # Abandon the previous query (e.g. the preset was changed again)
+    fileevent $::cv_dashboard::llm_models_chan readable {}
+    catch { close $::cv_dashboard::llm_models_chan }
+    set ::cv_dashboard::llm_models_chan ""
+  }
+  set format $::cv_dashboard::llm_format
+  set murl [llm_models_url $format $::cv_dashboard::llm_url]
+  if { [auto_execok curl] eq "" } {
+    llm_models_done $interactive error "The curl program was not found."
+    return
+  }
+  if { $murl eq "" } {
+    llm_models_done $interactive error \
+      "Cannot find the model list: the endpoint URL should end with /chat/completions or /messages."
+    return
+  }
+  set key [llm_get_key]
+  set config ""
+  if { $format eq "anthropic" } {
+    append config "header = \"anthropic-version: 2026-10-21\"\n"
+    if { $key ne "" } { append config "header = \"x-api-key: [string map {\\ \\\\ \" \\\"} $key]\"\n" }
+  } elseif { $key ne "" } {
+    append config "header = \"Authorization: Bearer [string map {\\ \\\\ \" \\\"} $key]\"\n"
+  }
+  set cmd [list | {*}[auto_execok curl] -sS --max-time 20 -w "\n%{http_code}" -K - $murl << $config 2>@1]
+  if { [catch {
+    set chan [open $cmd r]
+    fconfigure $chan -encoding utf-8 -translation lf -blocking 0
+  } err] } {
+    llm_models_done $interactive error "Could not run curl: $err"
+    return
+  }
+  set ::cv_dashboard::llm_models_chan $chan
+  set ::cv_dashboard::llm_models_output ""
+  catch { $status_label configure -text "Listing models..." }
+  fileevent $chan readable [list ::cv_dashboard::llm_models_readable $chan $format $interactive]
+}
+
+
+proc ::cv_dashboard::llm_models_readable { chan format interactive } {
+  append ::cv_dashboard::llm_models_output [read $chan]
+  if { ![eof $chan] } { return }
+  fconfigure $chan -blocking 1
+  catch { close $chan }
+  set ::cv_dashboard::llm_models_chan ""
+  set output $::cv_dashboard::llm_models_output
+  set ::cv_dashboard::llm_models_output ""
+
+  set nl [string last "\n" $output]
+  set code [string trim [string range $output [expr { $nl + 1 }] end]]
+  set response [string range $output 0 [expr { $nl - 1 }]]
+  if { $code eq "000" || ![string is integer -strict $code] } {
+    llm_models_done $interactive error "Could not reach the server\n[string trim $response]"
+    return
+  }
+  lassign [llm_parse_models $format $response] status result
+  if { $status eq "error" && $code >= 400 } {
+    set result "HTTP error $code: $result"
+  }
+  llm_models_done $interactive $status $result
+}
+
+
+proc ::cv_dashboard::llm_models_done { interactive status result } {
+  set settings .cv_dashboard_window.tabs.settings
+  if { $status eq "ok" } {
+    set ::cv_dashboard::llm_models $result
+    catch { $settings.llm_model configure -values $result }
+    catch { $settings.llm_models_status configure -text "[llength $result] model[expr {[llength $result] == 1 ? "" : "s"}] available" }
+    # Local servers only list models that the user installed: pick one if none is set
+    if { $::cv_dashboard::llm_model eq "" && [string match "Ollama*" $::cv_dashboard::llm_preset] } {
+      set ::cv_dashboard::llm_model [lindex $result 0]
+    }
+  } else {
+    set ::cv_dashboard::llm_models [list]
+    catch { $settings.llm_model configure -values {} }
+    catch { $settings.llm_models_status configure -text "Could not list models" }
+    if { $interactive } {
+      tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
+        -message "Could not list the available models." -detail [string range $result 0 1000]
+    }
+  }
+}

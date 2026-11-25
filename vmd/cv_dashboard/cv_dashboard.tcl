@@ -101,6 +101,7 @@ source [file join $script_dir cv_dashboard_editor.tcl]
 source [file join $script_dir cv_dashboard_plots.tcl]
 source [file join $script_dir cv_dashboard_display.tcl]
 source [file join $script_dir cv_dashboard_settings.tcl]
+source [file join $script_dir cv_dashboard_llm.tcl]
 
 
 proc cv_dashboard {} {

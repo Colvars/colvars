@@ -12,6 +12,17 @@ or by typing `cv_dashboard` in the VMD terminal.
 Complete documentation is available here:
 http://colvars.github.io/colvars-refman-vmd/colvars-refman-vmd.html#sec:dashboard
 
+## AI assistant
+
+The colvar and bias editors can generate configurations from a plain-language description, using
+a large language model (Anthropic, OpenAI, Google AI Studio, any OpenAI-compatible server, or a local
+model through Ollama). Choose the provider and model in the Settings tab; set the API key there or in the
+`COLVARS_LLM_API_KEY` environment variable. The `curl` program must be available.
+A summary of the loaded molecule and the current configuration is sent with each request.
+The generated text replaces the editor contents and must be reviewed before pressing Apply.
+The instructions given to the model are in `templates/llm_prompt.txt`.
+See http://colvars.github.io/colvars-refman-vmd/colvars-refman-vmd.html#sec:dashboard_ai_assistant
+
 ## Updating the Dashboard manually
 
 The plugin can be updated manually to access recent features that are not yet included in official

@@ -1,0 +1,32 @@
+## Custom function of several components (requires Lepton)
+
+    colvar {
+        name d_ratio
+        customFunction d1 / d2
+        distance {
+            name d1
+            group1 {
+                # auto-updating selection: "resid 1 and name CA"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 5 and name CA"
+                atomNumbers 1
+            }
+        }
+        distance {
+            name d2
+            group1 {
+                # auto-updating selection: "resid 1 and name CA"
+                atomNumbers 1
+            }
+            group2 {
+                # auto-updating selection: "resid 10 and name CA"
+                atomNumbers 1
+            }
+        }
+    }
+
+Components are referred to by their name in customFunction. Lepton syntax: + - * / ^,
+sqrt, exp, log, sin, cos, tan, abs, min, max, step, delta, select. Several functions
+can be given (customFunction lines) for a vector colvar.

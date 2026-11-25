@@ -123,6 +123,56 @@ proc ::cv_dashboard::createSettingsWindow { } {
   grid [ttk::entry $settings.nbins -textvariable ::cv_dashboard::nbins] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
   set ::cv_dashboard::nbins 60
 
+  # AI assistant settings
+
+  incr gridrow
+  grid [ttk::separator $settings.sepllm -orient horizontal] -row $gridrow -column 0 -columnspan 3 -pady 5 -sticky ew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_text -font $::cv_dashboard::font -text "AI assistant settings" -anchor n] \
+       -row $gridrow -column 0 -columnspan 3 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_preset_text -font $::cv_dashboard::font -text "Provider preset:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::combobox $settings.llm_preset -justify left -state readonly \
+    -values [dict keys $::cv_dashboard::llm_presets]] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  $settings.llm_preset set $::cv_dashboard::llm_preset
+  bind $settings.llm_preset <<ComboboxSelected>> [list ::cv_dashboard::llm_apply_preset $settings.llm_preset]
+  grid [ttk::button $settings.llm_test -text "Test connection" -command ::cv_dashboard::llm_test_connection -padding "2 0 2 0"] \
+    -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_format_text -font $::cv_dashboard::font -text "API format:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::combobox $settings.llm_format -justify left -state readonly -values {anthropic openai} \
+    -textvariable ::cv_dashboard::llm_format] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $settings.llm_format_unit -font $::cv_dashboard::font -text "(openai: any compatible server)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_url_text -font $::cv_dashboard::font -text "Endpoint URL:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $settings.llm_url -textvariable ::cv_dashboard::llm_url] -row $gridrow -column 1 -columnspan 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_model_text -font $::cv_dashboard::font -text "Model:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  # Editable: the list from the server is a convenience, any name can be typed
+  grid [ttk::combobox $settings.llm_model -textvariable ::cv_dashboard::llm_model \
+    -values $::cv_dashboard::llm_models] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::button $settings.llm_models_list -text "List models" -command {::cv_dashboard::llm_list_models 1} \
+    -padding "2 0 2 0"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_models_status -font $::cv_dashboard::font -text ""] \
+    -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_key_text -font $::cv_dashboard::font -text "API key:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $settings.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $settings.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set COLVARS_LLM_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $settings.llm_timeout_text -font $::cv_dashboard::font -text "Timeout:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $settings.llm_timeout -textvariable ::cv_dashboard::llm_timeout] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $settings.llm_timeout_unit -font $::cv_dashboard::font -text "seconds"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
   grid columnconfigure $settings 0 -weight 1
   grid columnconfigure $settings 1 -weight 1
   grid columnconfigure $settings 2 -weight 1
