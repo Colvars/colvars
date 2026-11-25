@@ -36,6 +36,8 @@ namespace eval ::cv_dashboard {
   variable llm_callback   ""
   variable llm_history          ;# array indexed by editor type: list of {role content}
   array set llm_history {}
+  variable llm_apply_error      ;# array indexed by editor type: error of the last failed Apply
+  array set llm_apply_error {}
 }
 
 
@@ -677,6 +679,8 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
 
   ttk::button $f.generate -text "Generate \[Ctrl-Enter\]" -padding "2 0 2 0" \
     -command [list ::cv_dashboard::llm_generate $type]
+  ttk::button $f.fix -text "Fix error" -padding "2 0 2 0" -state disabled \
+    -command [list ::cv_dashboard::llm_fix $type]
   ttk::button $f.cancel -text "Stop" -padding "2 0 2 0" -command ::cv_dashboard::llm_cancel \
     -state disabled
   ttk::button $f.new -text "New conversation" -padding "2 0 2 0" \
@@ -686,18 +690,18 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
     -background [ttk::style lookup TFrame -background] -state disabled
   ttk::label $f.status -font $::cv_dashboard::font -text ""
 
-  grid $f.request -row 0 -column 0 -columnspan 3 -sticky nsew -pady 2 -padx 2
+  grid $f.request -row 0 -column 0 -columnspan 4 -sticky nsew -pady 2 -padx 2
   grid $f.generate -row 1 -column 0 -sticky ew -pady 2 -padx 2
-  grid $f.cancel -row 1 -column 1 -sticky ew -pady 2 -padx 2
-  grid $f.new -row 1 -column 2 -sticky ew -pady 2 -padx 2
-  grid $f.status -row 2 -column 0 -columnspan 3 -sticky w -pady 0 -padx 2
-  grid $f.reply -row 3 -column 0 -columnspan 3 -sticky nsew -pady 2 -padx 2
-  grid columnconfigure $f 0 -weight 1
-  grid columnconfigure $f 1 -weight 1
-  grid columnconfigure $f 2 -weight 1
+  grid $f.fix -row 1 -column 1 -sticky ew -pady 2 -padx 2
+  grid $f.cancel -row 1 -column 2 -sticky ew -pady 2 -padx 2
+  grid $f.new -row 1 -column 3 -sticky ew -pady 2 -padx 2
+  grid $f.status -row 2 -column 0 -columnspan 4 -sticky w -pady 0 -padx 2
+  grid $f.reply -row 3 -column 0 -columnspan 4 -sticky nsew -pady 2 -padx 2
+  foreach c { 0 1 2 3 } { grid columnconfigure $f $c -weight 1 }
 
   set ::cv_dashboard::llm_panels($type) [list $f $text_widget]
   set ::cv_dashboard::llm_history($type) [list]
+  set ::cv_dashboard::llm_apply_error($type) ""
   llm_status $type "Model: $::cv_dashboard::llm_model (change in the Settings tab)"
   return $f
 }
@@ -717,6 +721,43 @@ proc ::cv_dashboard::llm_show_reply { type text } {
   $f.reply delete 1.0 end
   $f.reply insert 1.0 $text
   $f.reply configure -state disabled
+}
+
+
+# Called by edit_apply when applying the editor content failed
+proc ::cv_dashboard::llm_apply_failed { type message } {
+  if { ![info exists ::cv_dashboard::llm_panels($type)] } { return }
+  set f [lindex $::cv_dashboard::llm_panels($type) 0]
+  if { ![winfo exists $f] } { return }
+  if { [string trim $message] eq "" } { set message "(no error message)" }
+  set ::cv_dashboard::llm_apply_error($type) $message
+  $f.fix configure -state normal
+  llm_status $type "Apply failed: the error will be sent with the next request (or press Fix error)"
+}
+
+
+# Ask the model to correct the configuration after a failed Apply
+proc ::cv_dashboard::llm_fix { type } {
+  lassign $::cv_dashboard::llm_panels($type) f text_widget
+  if { [string trim [$f.request get 1.0 end-1c]] eq "" } {
+    $f.request insert 1.0 "Correct the configuration so that it applies without this error."
+  }
+  llm_generate $type
+}
+
+
+# Which existing objects the editor content replaces when applied, for the model
+proc ::cv_dashboard::llm_editing_context { type } {
+  set kind [expr { $type eq "bias" ? "bias" : "colvar" }]
+  if { [llength $::cv_dashboard::being_edited] > 0 } {
+    set ctx "This editor was opened on existing objects, which are replaced when it is applied:\
+[join [lmap n $::cv_dashboard::being_edited { list $kind $n }] {, }].\n"
+  } else {
+    set ctx "This editor was opened to create new objects.\n"
+  }
+  append ctx "Other existing objects that the editor content redefines (same name) are\
+replaced after the user confirms; existing objects not in the editor are left unchanged.\n"
+  return $ctx
 }
 
 
@@ -750,11 +791,17 @@ Generated configurations can be wrong: always check them before use."]
     append content "This is the [expr {$type eq "bias" ? "bias" : "colvar"}] editor of the Dashboard.\n"
   }
   append content "[llm_colvars_context]\n"
+  append content [llm_editing_context $type]
   set current [$text_widget get 1.0 end-1c]
   if { [string trim $current] eq "" } {
     append content "The editor is currently empty.\n"
   } else {
     append content "Current editor content:\n```colvars\n[llm_truncate $current 8000]\n```\n"
+  }
+  set apply_error $::cv_dashboard::llm_apply_error($type)
+  if { $apply_error ne "" } {
+    append content "\n# Error\nApplying the current editor content failed with this error from\
+Colvars:\n```\n[llm_truncate [string trim $apply_error] 3000]\n```\n"
   }
   append content "\n# Request\n$request\n"
 
@@ -786,6 +833,9 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
   # Keep the conversation for follow-up requests
   lappend messages [list assistant $text]
   set ::cv_dashboard::llm_history($type) $messages
+  # The Apply error (if any) was sent with this request
+  set ::cv_dashboard::llm_apply_error($type) ""
+  $f.fix configure -state disabled
 
   # First fenced code block is the new editor content; the rest is explanation
   if { [regexp {```[A-Za-z]*[ \t]*\n(.*?)```} $text block cfg] } {

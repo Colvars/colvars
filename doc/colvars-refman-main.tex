@@ -220,6 +220,7 @@ These automatically generated colvars can be used as-is, or customized using the
 
 The configuration editor can be started with the ``Edit'' or ``New'' buttons.
 Using the ``Edit'' button, the configuration of selected variables is loaded, and those variables will be replaced when applying the new configuration.
+If the new configuration defines another existing colvar or bias with the same name, the Dashboard asks for confirmation before replacing it; if applying fails, all replaced objects are restored.
 
 The editor window offers links to online documentation, as well as helpers to write correct configuration files.
 
@@ -268,6 +269,9 @@ Pressing ``Generate'' (or Ctrl-Enter) sends the request to a large language mode
 The previous contents can be restored with Ctrl-z.
 Nothing is applied automatically: the generated configuration should be reviewed, then applied with the ``Apply'' button as usual, so that it is checked by the Colvars module.
 Follow-up requests (``now add a harmonic restraint on it'') refine the current text, until ``New conversation'' is pressed or the editor is closed.
+Existing configuration can be modified as well: either open the objects to be changed in the editor (``Edit''), or describe the change in any editor.
+When applied, the editor content replaces the objects that were opened in it; any other existing colvar or bias that it defines again with the same name is replaced after confirmation, and other existing objects are left unchanged.
+If applying fails, the error message from Colvars is sent with the next request; the ``Fix error'' button asks the assistant to correct the configuration.
 
 To avoid relying on atom numbers invented by the model, the assistant is instructed to describe atoms with VMD selection texts in auto-updating selections (see above), which the Dashboard converts into atom numbers when the configuration is applied.
 Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
