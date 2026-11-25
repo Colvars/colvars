@@ -314,6 +314,8 @@ The difference is the scaling factor unit, which is \AA{}ngstr\"om per Colvars f
 
 Note that the energy of history-dependent biases such as ABF or metadynamics may not be updated in VMD.
 However, values of the bias energy from a previous simulation can be displayed if a state file has been loaded with \texttt{cv load} (section~\ref{sec:cv_scripting}), or in the case of ABF, if \refkey{inputPrefix}{abf|inputPrefix} was specified.
+Because VMD does not define a simulation temperature, the Dashboard sets the target temperature of the Colvars module to 300~K before applying a configuration, if none was set; this allows defining biases that need a temperature, such as OPES.
+A different value can be given with \texttt{cv targettemperature} (section~\ref{sec:cv_scripting}).
 
 Hitting the Save button will save the configuration of any bias listed in this tab, except the harmonic wall biases that are created automatically from a colvar for which the lower or upper wall options are specified.
 
