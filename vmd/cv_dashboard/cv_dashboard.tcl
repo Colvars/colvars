@@ -432,7 +432,25 @@ proc ::cv_dashboard::substitute_atomselects { cfg_in } {
   set lines [split $cfg_in "\n"]
   set cfg ""
   set seltext ""
+  set ref_frame ""
   foreach line $lines {
+    # Reference positions: a comment "# reference positions: frame N" followed by
+    # a refPositionsFile line, which is replaced with a file containing all atoms in frame N
+    if { $ref_frame != "" && [regexp -nocase {^(\s*)refPositionsFile\M} $line match spaces] } {
+      set file [write_ref_xyz $ref_frame]
+      if { $file == "" } {
+        append cfg $line "\n"
+      } else {
+        append cfg "${spaces}refPositionsFile $file\n"
+      }
+      set ref_frame ""
+      continue
+    }
+    if { [regexp -nocase {^\s*# reference positions: frame (\S+)} $line match ref_frame] } {
+      append cfg $line "\n"
+      continue
+    }
+
     # If we:
     # 1) remember a seltext from previous line, and
     # 2) are processing a line starting with "atom" (atom selection keyword)
@@ -459,6 +477,58 @@ Keeping atom numbers from existing configuration."
     regexp {^\s*# auto-updating selection: "(.*)"} $line match seltext
   }
   return $cfg
+}
+
+
+# Open a file for writing in the current directory, or if that fails, in a temporary
+# directory. Returns {channel path}, or an empty list
+proc ::cv_dashboard::open_output_file { name } {
+  if { ![catch { set f [open $name w] }] } {
+    return [list $f $name]
+  }
+  foreach var { TMPDIR TMP TEMP HOME } {
+    if { [info exists ::env($var)] } {
+      set path [file join $::env($var) $name]
+      if { ![catch { set f [open $path w] }] } {
+        return [list $f $path]
+      }
+    }
+  }
+  return {}
+}
+
+
+# Write the coordinates of all atoms of the current molecule in the given frame
+# to an XYZ file, usable as refPositionsFile for any atom group
+# Returns the file name, or "" on error (after warning the user)
+proc ::cv_dashboard::write_ref_xyz { frame } {
+  set molid $::cv_dashboard::mol
+  set nf [molinfo $molid get numframes]
+  if { $frame == "last" } { set frame [expr { $nf - 1 }] }
+  if { ![string is integer -strict $frame] || $frame < 0 || $frame >= $nf } {
+    tk_messageBox -icon warning -title "Colvars Dashboard Warning" -parent .cv_dashboard_window \
+      -message "Cannot write reference positions for frame \"$frame\": molecule $molid has $nf frames.\
+Keeping the existing refPositionsFile line."
+    return ""
+  }
+  set name "Colvars_ref_mol${molid}_frame${frame}.xyz"
+  set out [open_output_file $name]
+  if { [llength $out] == 0 } {
+    tk_messageBox -icon warning -title "Colvars Dashboard Warning" -parent .cv_dashboard_window \
+      -message "Cannot write reference positions file $name. Keeping the existing refPositionsFile line."
+    return ""
+  }
+  lassign $out f path
+  set all [atomselect $molid all frame $frame]
+  puts $f [$all num]
+  puts $f "Created by Colvars Dashboard: all atoms in frame $frame of molecule [molinfo $molid get name]"
+  foreach coords [$all get {x y z}] name [$all get name] {
+    lassign $coords x y z
+    puts $f [format "%s %10.4f %10.4f %10.4f" $name $x $y $z]
+  }
+  close $f
+  $all delete
+  return $path
 }
 
 
