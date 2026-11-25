@@ -202,9 +202,13 @@ proc ::cv_dashboard::createWindow {} {
   # Create and hide Biases tab
   createBiasesTab
 
+  # Create and hide AI assistant tab
+  createAssistantTab
+
   $w.tabs add $w.tabs.main -text "Actions" -sticky news
   $w.tabs add $w.tabs.biases -text "Biases" -sticky news
   $w.tabs add $w.tabs.settings -text "Settings" -sticky news
+  $w.tabs add $w.tabs.assistant -text "AI assistant" -sticky news
   # $w.tabs add $w.tabs.stats -text "Force/energy stats" -sticky news
 
   grid columnconfigure $main 0 -weight 1

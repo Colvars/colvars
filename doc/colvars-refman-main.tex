@@ -277,11 +277,11 @@ To avoid relying on atom numbers invented by the model, the assistant is instruc
 Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
 The assistant is told whether this build of Colvars supports custom functions (\texttt{customFunction}, which requires the Lepton library), so that it only suggests them when they can be used.
 
-The model is configured in the \textit{Settings} tab of the Dashboard.
+The model is configured in the \textit{AI assistant} tab of the Dashboard.
 Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), and a local Ollama server.
 Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio, vLLM or llama.cpp) can be used by choosing the ``openai'' format and entering its URL and model name.
 When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
-The API key can be typed in the Settings tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
+The API key can be typed in the AI assistant tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
 \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY} and \texttt{GEMINI\_API\_KEY} are also used, but only for the respective providers' own endpoints.
 Requests are sent using the \texttt{curl} program, which must be available in the executable path.
 
