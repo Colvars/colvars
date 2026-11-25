@@ -278,15 +278,20 @@ Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken 
 The assistant is told whether this build of Colvars supports custom functions (\texttt{customFunction}, which requires the Lepton library), so that it only suggests them when they can be used.
 
 The model is configured in the \textit{AI assistant} tab of the Dashboard.
-Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), and a local Ollama server.
+Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), and a local Ollama server (native Ollama API).
 Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio, vLLM or llama.cpp) can be used by choosing the ``openai'' format and entering its URL and model name.
 When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
 The API key can be typed in the AI assistant tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
 \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY} and \texttt{GEMINI\_API\_KEY} are also used, but only for the respective providers' own endpoints.
 Requests are sent using the \texttt{curl} program, which must be available in the executable path.
 
+Local models served by Ollama often run with a small context window (a few thousand tokens), which is smaller than a typical request: the server then silently discards the beginning of the request, including the instructions, and the replies are poor.
+With the ``ollama'' API format, the Dashboard requests a context window large enough for each request, up to the \textit{Max context} setting (16384 tokens by default) and to the model's own maximum; larger values need more GPU memory.
+With any format, if the server reports that it read clearly fewer tokens than were sent, the assistant shows a warning.
+For Ollama's OpenAI-compatible endpoint, the context size can be increased when starting the server, e.g. \texttt{OLLAMA\_CONTEXT\_LENGTH=16384 ollama serve}.
+
 Each request includes a summary of the molecule loaded in VMD (segments, residue names, atom names of non-standard residues, representations and labels), the currently defined colvars and biases, and the contents of the editor; these data are sent to the configured service.
-The instructions given to the model are in the file \texttt{templates/llm\_prompt.txt} within the Dashboard's directory, and can be adapted; the Dashboard templates are appended to them as examples.
+The instructions given to the model are in the file \texttt{templates/llm\_prompt.txt} within the Dashboard's directory, and can be adapted; they are followed by examples of correct syntax, from \texttt{templates/llm\_reference.txt}.
 Generated configurations can contain errors, even when they are accepted by the Colvars module: always check that each variable measures the intended quantity, for example using the visualization features below.
 
 \cvsubsec{Plotting and visualizing collective variables}{sec:dashboard_visualization}
