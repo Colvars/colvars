@@ -325,11 +325,11 @@ proc ::cv_dashboard::llm_send { system messages callback } {
   set url $::cv_dashboard::llm_url
   set model $::cv_dashboard::llm_model
   if { $url eq "" } {
-    {*}$callback error "Please set the endpoint URL in the Settings tab of the Dashboard."
+    {*}$callback error "Please set the endpoint URL in the AI assistant tab of the Dashboard."
     return
   }
   if { $model eq "" } {
-    {*}$callback error "Please set the model name in the Settings tab of the Dashboard\
+    {*}$callback error "Please set the model name in the AI assistant tab of the Dashboard\
       (for a local Ollama server, one of the names listed by \"ollama list\")."
     return
   }
@@ -702,7 +702,7 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   set ::cv_dashboard::llm_panels($type) [list $f $text_widget]
   set ::cv_dashboard::llm_history($type) [list]
   set ::cv_dashboard::llm_apply_error($type) ""
-  llm_status $type "Model: $::cv_dashboard::llm_model (change in the Settings tab)"
+  llm_status $type "Model: $::cv_dashboard::llm_model (change in the AI assistant tab)"
   return $f
 }
 
@@ -860,7 +860,7 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
 }
 
 
-# Settings tab: test the connection with a minimal request
+# AI assistant tab: test the connection with a minimal request
 proc ::cv_dashboard::llm_test_connection {} {
   llm_send "Reply with the single word OK." [list [list user "Test"]] ::cv_dashboard::llm_test_done
 }
@@ -943,9 +943,9 @@ proc ::cv_dashboard::llm_parse_models { format response } {
 
 
 # Query the model list from the current endpoint, asynchronously
-# With interactive = 1, errors are shown in a dialog; otherwise only in the Settings tab
+# With interactive = 1, errors are shown in a dialog; otherwise only in the AI assistant tab
 proc ::cv_dashboard::llm_list_models { interactive } {
-  set status_label .cv_dashboard_window.tabs.settings.llm_models_status
+  set status_label .cv_dashboard_window.tabs.assistant.llm_models_status
   if { $::cv_dashboard::llm_models_chan ne "" } {
     # Abandon the previous query (e.g. the preset was changed again)
     fileevent $::cv_dashboard::llm_models_chan readable {}
@@ -1011,7 +1011,7 @@ proc ::cv_dashboard::llm_models_readable { chan format interactive } {
 
 
 proc ::cv_dashboard::llm_models_done { interactive status result } {
-  set settings .cv_dashboard_window.tabs.settings
+  set settings .cv_dashboard_window.tabs.assistant
   if { $status eq "ok" } {
     set ::cv_dashboard::llm_models $result
     catch { $settings.llm_model configure -values $result }
@@ -1029,4 +1029,66 @@ proc ::cv_dashboard::llm_models_done { interactive status result } {
         -message "Could not list the available models." -detail [string range $result 0 1000]
     }
   }
+}
+
+#################################################################
+# AI assistant tab of the main window (language model settings)
+#################################################################
+
+proc ::cv_dashboard::createAssistantTab { } {
+  set tab .cv_dashboard_window.tabs.assistant
+  grid [frame $tab] -column 0 -columnspan 3 -sticky nsew
+
+  set gridrow 0
+  incr gridrow
+  grid [ttk::label $tab.llm_text -font $::cv_dashboard::font -anchor n -justify center \
+    -text "Language model used by the AI assistant of the colvar and bias editors"] \
+    -row $gridrow -column 0 -columnspan 3 -pady 4 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_preset_text -font $::cv_dashboard::font -text "Provider preset:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::combobox $tab.llm_preset -justify left -state readonly \
+    -values [dict keys $::cv_dashboard::llm_presets]] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  $tab.llm_preset set $::cv_dashboard::llm_preset
+  bind $tab.llm_preset <<ComboboxSelected>> [list ::cv_dashboard::llm_apply_preset $tab.llm_preset]
+  grid [ttk::button $tab.llm_test -text "Test connection" -command ::cv_dashboard::llm_test_connection -padding "2 0 2 0"] \
+    -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_format_text -font $::cv_dashboard::font -text "API format:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::combobox $tab.llm_format -justify left -state readonly -values {anthropic openai} \
+    -textvariable ::cv_dashboard::llm_format] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_format_unit -font $::cv_dashboard::font -text "(openai: any compatible server)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_url_text -font $::cv_dashboard::font -text "Endpoint URL:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $tab.llm_url -textvariable ::cv_dashboard::llm_url] -row $gridrow -column 1 -columnspan 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_model_text -font $::cv_dashboard::font -text "Model:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  # Editable: the list from the server is a convenience, any name can be typed
+  grid [ttk::combobox $tab.llm_model -textvariable ::cv_dashboard::llm_model \
+    -values $::cv_dashboard::llm_models] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::button $tab.llm_models_list -text "List models" -command {::cv_dashboard::llm_list_models 1} \
+    -padding "2 0 2 0"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_models_status -font $::cv_dashboard::font -text ""] \
+    -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_key_text -font $::cv_dashboard::font -text "API key:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $tab.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set COLVARS_LLM_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_timeout_text -font $::cv_dashboard::font -text "Timeout:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $tab.llm_timeout -textvariable ::cv_dashboard::llm_timeout] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_timeout_unit -font $::cv_dashboard::font -text "seconds"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  grid columnconfigure $tab 0 -weight 1
+  grid columnconfigure $tab 1 -weight 1
+  grid columnconfigure $tab 2 -weight 1
+
+  grid remove $tab
 }
