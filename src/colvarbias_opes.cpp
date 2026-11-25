@@ -1163,7 +1163,9 @@ int colvarbias_opes::update_opes() {
 }
 
 void colvarbias_opes::save_state() {
-  if (cvmodule->step_absolute() % cvmodule->restart_out_freq == 0) {
+  // restart_out_freq is zero when restart files are not written (e.g. in VMD)
+  if (cvmodule->restart_out_freq &&
+      (cvmodule->step_absolute() % cvmodule->restart_out_freq == 0)) {
     m_saved_zed = m_zed;
     m_saved_sum_weights = m_sum_weights;
     m_saved_sum_weights2 = m_sum_weights2;
