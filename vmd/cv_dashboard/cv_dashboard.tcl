@@ -43,6 +43,9 @@ namespace eval ::cv_dashboard {
   variable being_edited
   variable backup_cfg
   variable filetype        "refPositionsFile"
+  # Target temperature (K) given to the Colvars module, which VMD otherwise leaves undefined
+  # (needed by some biases, e.g. OPES); not used if the module already has a temperature
+  variable default_temperature 300.0
   variable colvar_configs  [dict create] ;# dictionary mapping names to cfg strings
   variable bias_configs    [dict create]
   variable global_config   [dict create]
@@ -191,6 +194,10 @@ proc ::cv_dashboard::run_cv args  {
     set args [lrange $args 0 end-1]
   }
 
+  if { [lsearch -exact {config configfile load loadfromstring} [lindex $args 0]] >= 0 } {
+    set_default_temperature
+  }
+
   if [catch { cv {*}$args } res] {
     set short_cmd [string range $args 0 200]
     set short_message [string range $res 0 200]
@@ -199,6 +206,17 @@ proc ::cv_dashboard::run_cv args  {
     return -1
   }
   return $res
+}
+
+
+# Give the module a target temperature if it has none (VMD does not define one)
+proc ::cv_dashboard::set_default_temperature {} {
+  # Older Colvars versions do not have the targetTemperature command
+  catch {
+    if { [cv targettemperature] == 0.0 } {
+      cv targettemperature $::cv_dashboard::default_temperature
+    }
+  }
 }
 
 
