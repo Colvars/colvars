@@ -15,7 +15,7 @@ namespace eval ::cv_dashboard {
     "Anthropic" [list anthropic "https://api.anthropic.com/v1/messages" "claude-sonnet-5-5"] \
     "OpenAI" [list openai "https://api.openai.com/v1/chat/completions" ""] \
     "Google AI Studio" [list openai "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" ""] \
-    "Ollama (local)" [list openai "http://localhost:11434/v1/chat/completions" ""] \
+    "Ollama (local)" [list ollama "http://localhost:11434/api/chat" ""] \
     "Custom (OpenAI-compatible)" [list openai "" ""] ]
   variable llm_lepton     ""  ;# Lepton support of the Colvars module: 1, 0, or unknown
   variable llm_models_chan   ""
@@ -28,6 +28,13 @@ namespace eval ::cv_dashboard {
   variable llm_key        ""     ;# kept in memory only, never written to disk
   variable llm_timeout    300    ;# seconds
   variable llm_max_tokens 16000  ;# Anthropic format only
+  variable llm_max_context 16384 ;# largest context window requested from Ollama (tokens)
+  variable llm_model_context     ;# array: maximum context of Ollama models, by URL and name
+  array set llm_model_context {}
+  variable llm_sent_chars 0      ;# size of the last request, to detect truncated input
+  variable llm_num_ctx 0         ;# context window requested from Ollama in the last request
+  variable llm_input_warning ""  ;# warning about truncated input for the last reply
+  variable llm_input_warned 0    ;# the warning dialog was shown in this session
 
   variable llm_privacy_ok 0      ;# user acknowledged that data is sent to the endpoint
   variable llm_chan       ""     ;# channel of the running request, if any
@@ -200,9 +207,11 @@ proc ::cv_dashboard::json_parse_string {} {
 # Build the request for the given format
 # messages: list of {role content} pairs (role is user or assistant)
 # Returns {body headers} where headers is a list of "Name: value" strings
-proc ::cv_dashboard::llm_build_request { format model key system messages {max_tokens 16000} } {
+# format: anthropic, openai, or ollama (native Ollama API)
+# num_ctx: context window requested from Ollama (0: server default)
+proc ::cv_dashboard::llm_build_request { format model key system messages {max_tokens 16000} {num_ctx 0} } {
   set msgs [list]
-  if { $format eq "openai" } {
+  if { $format ne "anthropic" } {
     lappend msgs "\{\"role\":\"system\",\"content\":[json_string $system]\}"
   }
   foreach m $messages {
@@ -223,6 +232,13 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
     append body "\}"
     lappend headers "anthropic-version: 2026-10-21"
     if { $key ne "" } { lappend headers "x-api-key: $key" }
+  } elseif { $format eq "ollama" } {
+    set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\],\"stream\":false"
+    if { $num_ctx > 0 } {
+      append body ",\"options\":\{\"num_ctx\":$num_ctx\}"
+    }
+    append body "\}"
+    if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
   } else {
     set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\]\}"
     if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
@@ -232,7 +248,8 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
 
 
 # Extract the reply text from a decoded response
-# Returns {status text}: status is ok, truncated, or error (text is then the message)
+# Returns {status text prompt_tokens}: status is ok, truncated, or error (text is then the
+# message); prompt_tokens is the size of the input read by the model (0 if not reported)
 proc ::cv_dashboard::llm_parse_response { format response } {
   if { [catch { set r [json_decode $response] } err] } {
     return [list error "Could not parse the response ($err):\n[string range $response 0 500]"]
@@ -251,7 +268,19 @@ proc ::cv_dashboard::llm_parse_response { format response } {
     }
     return [list error $e]
   }
+  set prompt_tokens 0
+  catch { set prompt_tokens [dict get $r usage prompt_tokens] }
+  catch { set prompt_tokens [dict get $r prompt_eval_count] }
   if { $format eq "anthropic" } {
+    catch {
+      set u [dict get $r usage]
+      set prompt_tokens [dict get $u input_tokens]
+      foreach k { cache_creation_input_tokens cache_read_input_tokens } {
+        if { [dict exists $u $k] && [string is integer -strict [dict get $u $k]] } {
+          incr prompt_tokens [dict get $u $k]
+        }
+      }
+    }
     set text ""
     if { [dict exists $r content] } {
       foreach block [dict get $r content] {
@@ -266,9 +295,19 @@ proc ::cv_dashboard::llm_parse_response { format response } {
       return [list error "The model declined this request."]
     }
     if { $stop eq "max_tokens" } {
-      return [list truncated $text]
+      return [list truncated $text $prompt_tokens]
     }
-    return [list ok $text]
+    return [list ok $text $prompt_tokens]
+  } elseif { $format eq "ollama" } {
+    if { [catch { set text [dict get $r message content] }] } {
+      return [list error "Unexpected response:\n[string range $response 0 500]"]
+    }
+    set done ""
+    catch { set done [dict get $r done_reason] }
+    if { $done eq "length" } {
+      return [list truncated $text $prompt_tokens]
+    }
+    return [list ok $text $prompt_tokens]
   } else {
     if { [catch {
       set choice [lindex [dict get $r choices] 0]
@@ -279,9 +318,9 @@ proc ::cv_dashboard::llm_parse_response { format response } {
     set finish ""
     catch { set finish [dict get $choice finish_reason] }
     if { $finish eq "length" } {
-      return [list truncated $text]
+      return [list truncated $text $prompt_tokens]
     }
-    return [list ok $text]
+    return [list ok $text $prompt_tokens]
   }
 }
 
@@ -334,8 +373,17 @@ proc ::cv_dashboard::llm_send { system messages callback } {
     return
   }
 
+  # Input size, to choose the Ollama context window and to detect truncated input
+  set chars [string length $system]
+  foreach m $messages { incr chars [string length [lindex $m 1]] }
+  set ::cv_dashboard::llm_sent_chars $chars
+  set ::cv_dashboard::llm_num_ctx 0
+  if { $format eq "ollama" } {
+    set ::cv_dashboard::llm_num_ctx [llm_ollama_num_ctx $url $model $chars]
+  }
+
   lassign [llm_build_request $format $model [llm_get_key] $system $messages \
-             $::cv_dashboard::llm_max_tokens] body headers
+             $::cv_dashboard::llm_max_tokens $::cv_dashboard::llm_num_ctx] body headers
 
   # Request body goes to a temporary file (created readable only by the user)
   if { [catch {
@@ -395,14 +443,88 @@ proc ::cv_dashboard::llm_readable { format } {
     {*}$callback error "Could not reach $::cv_dashboard::llm_url\n[string trim $response]"
     return
   }
-  lassign [llm_parse_response $format $response] status text
+  lassign [llm_parse_response $format $response] status text prompt_tokens
   if { $status ne "error" && $code >= 400 } {
     set status error
     set text "HTTP error $code:\n[string range $response 0 500]"
   } elseif { $status eq "error" && $code >= 400 } {
     set text "HTTP error $code: $text"
   }
+  set ::cv_dashboard::llm_input_warning ""
+  if { $status ne "error" } {
+    set ::cv_dashboard::llm_input_warning [llm_check_input_size $format $prompt_tokens]
+  }
   {*}$callback $status $text
+}
+
+
+# Estimated number of tokens for a text of this many characters
+proc ::cv_dashboard::llm_estimate_tokens { chars } {
+  return [expr { int(ceil($chars / 4.0)) }]
+}
+
+
+# Warning if the server read clearly less input than was sent, which happens when its
+# context window is too small (e.g. Ollama silently drops the start of the input,
+# where the instructions are). Returns "" if no problem is detected.
+proc ::cv_dashboard::llm_check_input_size { format prompt_tokens } {
+  set sent [llm_estimate_tokens $::cv_dashboard::llm_sent_chars]
+  if { ![string is integer -strict $prompt_tokens] || $prompt_tokens <= 0 } { return "" }
+  if { $prompt_tokens >= 0.6 * $sent } { return "" }
+  set msg "The model read only $prompt_tokens tokens of the input (about $sent were sent):\
+its context window is too small, so the instructions and context were cut and the reply\
+may be poor."
+  if { $format eq "ollama" } {
+    append msg " Increase \"Max context\" in the AI assistant tab (requested:\
+$::cv_dashboard::llm_num_ctx tokens), or start a New conversation to send less."
+  } elseif { [string match "*:11434/*" $::cv_dashboard::llm_url] } {
+    append msg " With Ollama, choose the \"Ollama (local)\" preset (native API, which sets\
+the context size), or start the server with a larger context,\
+e.g. OLLAMA_CONTEXT_LENGTH=16384 ollama serve."
+  } else {
+    append msg " Increase the context length of the model on the server."
+  }
+  return $msg
+}
+
+
+# Context window to request from Ollama for an input of this many characters:
+# enough for the input and the reply, in a few fixed sizes (changing the size reloads the
+# model), up to the Max context setting and the model's own maximum
+proc ::cv_dashboard::llm_ollama_num_ctx { url model chars } {
+  set need [expr { [llm_estimate_tokens $chars] + 4096 }]
+  set limit $::cv_dashboard::llm_max_context
+  if { ![string is integer -strict $limit] || $limit < 2048 } { set limit 16384 }
+  set model_max [llm_ollama_model_context $url $model]
+  if { $model_max > 0 && $model_max < $limit } { set limit $model_max }
+  set num_ctx 8192
+  while { $num_ctx < $need && $num_ctx < $limit } { set num_ctx [expr { 2 * $num_ctx }] }
+  if { $num_ctx > $limit } { set num_ctx $limit }
+  return $num_ctx
+}
+
+
+# Maximum context length of an Ollama model (from /api/show), 0 if unknown
+# The answer is cached; the query is short because the server is usually local
+proc ::cv_dashboard::llm_ollama_model_context { url model } {
+  set key "$url $model"
+  if { [info exists ::cv_dashboard::llm_model_context($key)] } {
+    return $::cv_dashboard::llm_model_context($key)
+  }
+  set max 0
+  if { [regsub {/api/chat/?$} $url /api/show show_url] && [auto_execok curl] ne "" } {
+    if { ![catch { exec {*}[auto_execok curl] -sS --max-time 5 $show_url \
+                     -d "\{\"model\":[json_string $model]\}" 2>@1 } out] &&
+         ![catch { set info [dict get [json_decode $out] model_info] }] } {
+      dict for { k v } $info {
+        if { [string match "*.context_length" $k] && [string is integer -strict $v] } {
+          set max $v
+        }
+      }
+    }
+  }
+  set ::cv_dashboard::llm_model_context($key) $max
+  return $max
 }
 
 
@@ -855,8 +977,23 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
   if { $status eq "truncated" } {
     append msg " - reply was truncated"
   }
+  set warning $::cv_dashboard::llm_input_warning
+  if { $warning ne "" } {
+    set msg "Warning: input was cut (context too small), see below"
+    set explanation "WARNING: $warning\n\n$explanation"
+    llm_warn_input_once [winfo toplevel $f] $warning
+  }
   llm_status $type $msg
   llm_show_reply $type $explanation
+}
+
+
+# Show the truncated-input warning in a dialog, once per session
+proc ::cv_dashboard::llm_warn_input_once { parent warning } {
+  if { $::cv_dashboard::llm_input_warned } { return }
+  set ::cv_dashboard::llm_input_warned 1
+  tk_messageBox -icon warning -title "Colvars Dashboard: AI assistant" -parent $parent \
+    -message "The model could not read the whole request." -detail $warning
 }
 
 
@@ -870,8 +1007,14 @@ proc ::cv_dashboard::llm_test_done { status text } {
     tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
       -message "Connection test failed." -detail [string range $text 0 1000]
   } else {
+    set detail "$::cv_dashboard::llm_model replied: [string range $text 0 200]"
+    if { $::cv_dashboard::llm_format eq "ollama" } {
+      set max [llm_ollama_model_context $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
+      append detail "\n\nContext window requested: up to $::cv_dashboard::llm_max_context tokens\
+(model maximum: [expr { $max > 0 ? $max : "unknown" }])."
+    }
     tk_messageBox -icon info -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
-      -message "Connection OK" -detail "$::cv_dashboard::llm_model replied: [string range $text 0 200]"
+      -message "Connection OK" -detail $detail
   }
 }
 
@@ -894,6 +1037,10 @@ proc ::cv_dashboard::llm_apply_preset { combo } {
 # URL of the model list, derived from the chat endpoint URL
 # (.../chat/completions or .../messages -> .../models)
 proc ::cv_dashboard::llm_models_url { format url } {
+  if { $format eq "ollama" } {
+    if { ![regsub {/api/chat/?$} $url /api/tags murl] } { return "" }
+    return $murl
+  }
   if { ![regsub {/(chat/completions|messages)/?$} $url /models murl] } {
     return ""
   }
@@ -924,12 +1071,19 @@ proc ::cv_dashboard::llm_parse_models { format response } {
     }
     return [list error $e]
   }
-  if { ![dict exists $r data] } {
+  # Ollama's native list is "models" with "name"; others are "data" with "id"
+  if { $format eq "ollama" && [dict exists $r models] } {
+    set list [dict get $r models]
+    set field name
+  } elseif { [dict exists $r data] } {
+    set list [dict get $r data]
+    set field id
+  } else {
     return [list error "Unexpected response:\n[string range $response 0 500]"]
   }
   set names [list]
-  foreach m [dict get $r data] {
-    if { [catch { set id [dict get $m id] }] } { continue }
+  foreach m $list {
+    if { [catch { set id [dict get $m $field] }] } { continue }
     # Google lists names as models/<name>
     regsub {^models/} $id {} id
     lappend names $id
@@ -960,7 +1114,7 @@ proc ::cv_dashboard::llm_list_models { interactive } {
   }
   if { $murl eq "" } {
     llm_models_done $interactive error \
-      "Cannot find the model list: the endpoint URL should end with /chat/completions or /messages."
+      "Cannot find the model list: the endpoint URL should end with /chat/completions, /messages, or /api/chat (Ollama)."
     return
   }
   set key [llm_get_key]
@@ -1031,6 +1185,7 @@ proc ::cv_dashboard::llm_models_done { interactive status result } {
   }
 }
 
+
 #################################################################
 # AI assistant tab of the main window (language model settings)
 #################################################################
@@ -1056,7 +1211,7 @@ proc ::cv_dashboard::createAssistantTab { } {
 
   incr gridrow
   grid [ttk::label $tab.llm_format_text -font $::cv_dashboard::font -text "API format:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
-  grid [ttk::combobox $tab.llm_format -justify left -state readonly -values {anthropic openai} \
+  grid [ttk::combobox $tab.llm_format -justify left -state readonly -values {anthropic openai ollama} \
     -textvariable ::cv_dashboard::llm_format] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
   grid [ttk::label $tab.llm_format_unit -font $::cv_dashboard::font -text "(openai: any compatible server)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
@@ -1085,6 +1240,11 @@ proc ::cv_dashboard::createAssistantTab { } {
   grid [ttk::label $tab.llm_timeout_text -font $::cv_dashboard::font -text "Timeout:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::entry $tab.llm_timeout -textvariable ::cv_dashboard::llm_timeout] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
   grid [ttk::label $tab.llm_timeout_unit -font $::cv_dashboard::font -text "seconds"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+
+  incr gridrow
+  grid [ttk::label $tab.llm_max_context_text -font $::cv_dashboard::font -text "Max context:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $tab.llm_max_context -textvariable ::cv_dashboard::llm_max_context] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_max_context_unit -font $::cv_dashboard::font -text "tokens (ollama format; uses GPU memory)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   grid columnconfigure $tab 0 -weight 1
   grid columnconfigure $tab 1 -weight 1
