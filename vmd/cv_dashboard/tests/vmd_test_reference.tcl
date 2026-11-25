@@ -1,0 +1,83 @@
+# Apply each example given to the AI assistant (templates/llm_reference*.txt) on
+# deca-alanine, and check the "# reference positions: frame N" comments
+# Run from this directory: vmd -e vmd_test_reference.tcl   (needs a display, e.g. xvfb-run)
+# OPES is skipped unless COLVARS_TEST_OPES is set: with Colvars versions that lack the fix
+# for restart frequency 0, it crashes VMD.
+
+# (vmd -e does not set [info script], hence the current directory)
+set test_name vmd_test_reference
+source [file join [expr { [info script] ne "" ? [file dirname [info script]] : [pwd] }] vmd_common.tcl]
+
+# Indented blocks of a reference file
+proc example_blocks { file } {
+  set f [open [file join $::dashdir templates $file]]
+  fconfigure $f -encoding utf-8
+  set blocks [list]
+  set current ""
+  foreach line [split [read $f] "\n"] {
+    if { [string match "    *" $line] } {
+      append current [string range $line 4 end] "\n"
+    } elseif { $current ne "" } {
+      lappend blocks $current
+      set current ""
+    }
+  }
+  close $f
+  if { $current ne "" } { lappend blocks $current }
+  return $blocks
+}
+
+# Selections of the examples that do not exist in deca-alanine
+set selection_map {
+  {"resname LIG and noh"} {"resid 1 and noh"}
+  {"protein and name CA and within 8 of (resname LIG)"} {"resid 6 to 10 and name CA"}
+  {"protein and name CA and within 10 of (resname LIG)"} {"resid 6 to 10 and name CA"}
+  {"lipid and name P"} {"resid 10 and name CA"}
+  {"protein and noh"} {"resid 6 to 10 and noh"}
+  {segname P1} {segname BH}
+  {psfSegID P1} {psfSegID BH}
+}
+
+set files [list llm_reference.txt]
+if { [::cv_dashboard::llm_lepton_available] eq "1" } {
+  lappend files llm_reference_lepton.txt
+} else {
+  puts "Lepton not available: customFunction examples skipped"
+}
+set blocks [list]
+foreach file $files { lappend blocks {*}[example_blocks $file] }
+
+# Colvars first, then biases (which refer to them)
+foreach pass { colvar bias } {
+  foreach block $blocks {
+    set is_colvar [string match "colvar *" $block]
+    if { ($pass eq "colvar") != $is_colvar } { continue }
+    if { [string match "opes_metad *" $block] && ![info exists env(COLVARS_TEST_OPES)] } {
+      puts "skip opes_metad example"
+      continue
+    }
+    regexp {\n\s*name\s+(\S+)} $block match name
+    set ::dialogs [list]
+    ::cv_dashboard::apply_config [string map $selection_map $block]
+    set defined [expr { $is_colvar ? [cv list] : [cv list biases] }]
+    check "example $pass $name" [list [expr { $name in $defined }] $::dialogs] [list 1 {}]
+  }
+}
+
+set values [colvar_values]
+check_close "rmsd from frame 0 in frame 0" [dict get $values rmsd_backbone] 0.0 1e-5
+check_close "phi of residue 5" [dict get $values phi5] -65.12 0.01
+check_close "end-to-end distance" [dict get $values d_grid] 14.77 0.01
+
+# Reference positions comment
+set cfg [::cv_dashboard::substitute_atomselects "  # reference positions: frame last\n  refPositionsFile x.xyz\n"]
+check "frame last" [string trim [lindex [split $cfg "\n"] 1]] "refPositionsFile Colvars_ref_mol0_frame1.xyz"
+set f [open Colvars_ref_mol0_frame1.xyz]
+check "XYZ file has all atoms" [gets $f] 104
+close $f
+set ::dialogs [list]
+set cfg [::cv_dashboard::substitute_atomselects "  # reference positions: frame 7\n  refPositionsFile x.xyz\n"]
+check "missing frame: line kept" [string trim [lindex [split $cfg "\n"] 1]] "refPositionsFile x.xyz"
+check_match "missing frame: warning" "*frame \"7\"*2 frames*" $::dialogs
+
+finish
