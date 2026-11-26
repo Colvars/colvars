@@ -48,10 +48,18 @@ on the loaded molecule and replaces the placeholder line with the real atom numb
     }
 
 - The comment must read exactly: # auto-updating selection: "<VMD selection text>"
-- Use standard VMD selection syntax: protein, nucleic, water, lipid, backbone, sidechain,
-  noh (heavy atoms), name, resname, resid, segname, chain, index, within 5 of ...,
-  same residue as ..., and, or, not. VMD "index" is 0-based; Colvars atomNumbers are
-  1-based (the Dashboard handles the conversion).
+- Use standard VMD selection syntax: name, resname, resid, segname, chain, index,
+  within 5 of ..., same residue as ..., and, or, not. VMD "index" is 0-based; Colvars
+  atomNumbers are 1-based (the Dashboard handles the conversion).
+- VMD has ready-made keywords for common sets of atoms; combine them with "and":
+  protein, nucleic, water, ions, lipid, hetero (not protein, nucleic or water),
+  backbone, sidechain, noh (heavy atoms), hydrogen, alpha (CA atoms),
+  polar, hydrophobic, acidic, basic, charged, neutral, aromatic, aliphatic (residue types).
+  Examples: "polar residues" -> "protein and polar"; their heavy atoms ->
+  "protein and polar and noh"; "acidic side chains" -> "acidic and sidechain";
+  "the ligand" -> "resname XXX" with XXX taken from the molecule summary.
+- The selection must describe the atoms that the user asks for. Never copy a selection from
+  the examples (they use made-up names such as LIG or P1).
 - Use only names (resname, segname, chain, residue ranges) that appear in the molecule
   summary you are given. If the atoms the user means are not clear from it, ask.
 - If the user gives explicit atom numbers or labeled atoms, use those as given.
@@ -132,6 +140,12 @@ A bias acts on one or more colvars, given by name:
   newHillFrequency; wellTempered, biasTemperature), opes_metad (barrier, newHillFrequency),
   abf (fullSamples; the colvars need width, lowerBoundary and upperBoundary), histogram.
 - Moving restraints use targetCenters and targetNumSteps (and optionally targetNumStages).
+- Words in requests and the matching block keywords:
+  restraint, restrain, keep at -> harmonic; walls, flat-bottom, keep within or below or
+  above -> harmonicWalls; constant force -> linear; steered MD, pulling, moving restraint
+  -> harmonic with targetCenters; metadynamics, metaD -> metadynamics; OPES -> opes_metad;
+  OPES explore, OPES-explore -> opes_metad with "explore on"; ABF, adaptive biasing force
+  -> abf; histogram, distribution -> histogram.
 - In VMD the Dashboard computes colvar values, gradients and bias energies on the loaded
   frames. It does not run dynamics, so simulation-only options (extendedLagrangian,
   time-dependent schedules) are accepted but have no effect in VMD.

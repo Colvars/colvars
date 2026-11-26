@@ -338,6 +338,9 @@ in the Dashboard, so write it for use in a simulation and tell the user):
         barrier 10.0
     }
 
+OPES explore (the "OPES explore" or "OPES-explore" variant): add "explore on" to the
+opes_metad block.
+
 Adaptive biasing force; the colvars need width, lowerBoundary, upperBoundary, and the
 system's total forces (not available for all components):
 

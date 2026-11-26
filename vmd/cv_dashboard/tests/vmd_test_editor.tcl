@@ -100,7 +100,7 @@ wait_request
 set f [open $::mock_log]
 fconfigure $f -encoding utf-8
 set request [::cv_dashboard::json_decode [lindex [split [string trim [read $f]] "\n"] end]]; list
-close $f
+close $f; list
 set sent [dict get [lindex [dict get $request body messages] end] content]; list
 check_match "fix: error sent" "*# Error*no valid components*" $sent
 check_match "fix: editor text sent" "*distanze*" $sent
@@ -143,6 +143,28 @@ check "slow: timer stopped" $::cv_dashboard::llm_tick_id ""
 check "slow: status updated" [string match "Waiting*" [$panel.status cget -text]] 0
 set ::cv_dashboard::llm_format anthropic
 set ::cv_dashboard::llm_url $base/vmd/v1/messages
+
+# Automatic check: the mistakes are sent back and the corrected configuration is used
+::cv_dashboard::llm_new_conversation colvar
+set ::cv_dashboard::llm_url $base/fixme/v1/messages
+$panel.request insert 1.0 "End-to-end distance"
+::cv_dashboard::llm_generate colvar
+wait_request
+after 300 { set ::waited 1 }
+vwait ::waited
+wait_request
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+set log [$panel.log get 1.0 end-1c]
+check_match "check: problems logged" "*Automatic check: 2 problem(s) found*(1 of 2)*\"bias*resname LIG*matches no atoms*" $log
+set f [open $::mock_log]
+fconfigure $f -encoding utf-8
+set request [::cv_dashboard::json_decode [lindex [split [string trim [read $f]] "\n"] end]]; list
+close $f; list
+set sent [dict get [lindex [dict get $request body messages] end] content]; list
+check_match "check: problems sent" "# Problems found by the Dashboard*bias*resname LIG*" $sent
+check_match "check: corrected config used" "*resid 10 and name CA*" [$editor.fr.text get 1.0 end]
+check "check: no bias block left" [string match "*bias \{*" [$editor.fr.text get 1.0 end]] 0
+check "check: no remaining problems" [string match "*problems remain*" $log] 0
 
 ::cv_dashboard::llm_new_conversation colvar
 check "new conversation: log cleared" [$panel.log get 1.0 end-1c] ""

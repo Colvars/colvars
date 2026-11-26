@@ -273,6 +273,8 @@ Follow-up requests (``now add a harmonic restraint on it'') refine the current t
 Existing configuration can be modified as well: either open the objects to be changed in the editor (``Edit''), or describe the change in any editor.
 When applied, the editor content replaces the objects that were opened in it; any other existing colvar or bias that it defines again with the same name is replaced after confirmation, and other existing objects are left unchanged.
 If applying fails, the error message from Colvars is sent with the next request; the ``Fix error'' button asks the assistant to correct the configuration.
+Before a generated configuration is placed in the editor, the Dashboard checks it for frequent mistakes of language models: unbalanced braces, top-level blocks that are neither \texttt{colvar} nor a bias keyword (such as a \texttt{bias \{...\}} block), biases acting on undefined colvars, and auto-updating selections that are invalid or match no atoms of the loaded molecule.
+Problems found are sent back to the model automatically, for up to two correction rounds; any that remain are listed in the conversation.
 
 To avoid relying on atom numbers invented by the model, the assistant is instructed to describe atoms with VMD selection texts in auto-updating selections (see above), which the Dashboard converts into atom numbers when the configuration is applied.
 Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
