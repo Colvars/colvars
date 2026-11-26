@@ -19,6 +19,7 @@ a large language model (Anthropic, OpenAI, Google AI Studio, any OpenAI-compatib
 model through Ollama). Choose the provider and model in the AI assistant tab; set the API key there or in
 the `COLVARS_LLM_API_KEY` environment variable. Online providers require the `curl` program; local
 servers (`http://` addresses) also work without it.
+If a local Ollama server is running when the Dashboard starts, it is selected by default.
 With Ollama, use the "Ollama (local)" preset: it sets a context window large enough for the requests
 (up to the "Max context" setting), whereas the server's default is often too small.
 A summary of the loaded molecule and the current configuration is sent with each request.

@@ -23,7 +23,9 @@ namespace eval ::cv_dashboard {
   variable llm_models_chan   ""
   variable llm_models_output ""
   variable llm_models        [list]
+  variable llm_default_preset "Anthropic" ;# unless a local Ollama server is found
   variable llm_preset     "Anthropic"
+  variable llm_ollama_probed 0   ;# the local Ollama server was looked for
   variable llm_format     "anthropic"
   variable llm_url        "https://api.anthropic.com/v1/messages"
   variable llm_model      "claude-sonnet-5-5"
@@ -1277,6 +1279,50 @@ proc ::cv_dashboard::llm_test_done { status text } {
 }
 
 
+# If a local Ollama server answers with at least one model, select it instead of the
+# default preset. The query runs in the background when the Dashboard is created, and the
+# settings are only changed if they still have their default values.
+# url: chat endpoint of the server (default: that of the Ollama preset)
+proc ::cv_dashboard::llm_detect_ollama { { url "" } } {
+  if { $::cv_dashboard::llm_ollama_probed } { return }
+  set ::cv_dashboard::llm_ollama_probed 1
+  if { $url eq "" } {
+    set url [lindex [dict get $::cv_dashboard::llm_presets "Ollama (local)"] 1]
+  }
+  set murl [llm_models_url ollama $url]
+  if { [catch { package require http }] } { return }
+  catch {
+    ::http::geturl $murl -timeout 2000 -binary 1 \
+      -command [list ::cv_dashboard::llm_detect_ollama_done $url]
+  }
+}
+
+
+proc ::cv_dashboard::llm_detect_ollama_done { url token } {
+  set output [llm_http_output $token]
+  ::http::cleanup $token
+  set nl [string last "\n" $output]
+  if { [string range $output [expr { $nl + 1 }] end] ne "200" } { return }
+  lassign [llm_parse_models ollama [string range $output 0 [expr { $nl - 1 }]]] status names
+  if { $status ne "ok" || [llength $names] == 0 } { return }
+  # Leave the settings alone if they were changed in the meantime
+  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
+    format default_url model
+  if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
+       $::cv_dashboard::llm_format ne $format || $::cv_dashboard::llm_url ne $default_url || \
+       $::cv_dashboard::llm_model ne $model || $::cv_dashboard::llm_models_chan ne "" } {
+    return
+  }
+  set ::cv_dashboard::llm_preset "Ollama (local)"
+  set ::cv_dashboard::llm_format ollama
+  set ::cv_dashboard::llm_url $url
+  set ::cv_dashboard::llm_model ""
+  catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
+  # Fills the model list and selects the first model
+  llm_models_done 0 ok $names
+}
+
+
 proc ::cv_dashboard::llm_apply_preset { combo } {
   set name [$combo get]
   lassign [dict get $::cv_dashboard::llm_presets $name] format url model
@@ -1542,4 +1588,6 @@ proc ::cv_dashboard::createAssistantTab { } {
   grid columnconfigure $tab 2 -weight 1
 
   grid remove $tab
+
+  llm_detect_ollama
 }
