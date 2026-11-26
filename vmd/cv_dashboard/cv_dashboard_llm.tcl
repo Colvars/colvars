@@ -1024,12 +1024,134 @@ the configuration nor among the existing colvars."
       set n [$as num]
       $as delete
       if { $n == 0 } {
-        lappend problems "The selection \"$sel\" matches no atoms in the loaded molecule: write a\
-selection for the atoms that the user asked for, with names from the molecule summary."
+        set msg "The selection \"$sel\" matches no atoms in the loaded molecule"
+        set empty [llm_empty_selection_terms $sel]
+        if { [llength $empty] > 0 } {
+          append msg " (the molecule has no atoms at all matching:\
+\"[join $empty {", "}]\")"
+        }
+        append msg ": write a selection for the atoms that the user asked for, with names from the\
+molecule summary. If the molecule does not contain such atoms, do not write a configuration:\
+tell the user."
+        lappend problems $msg
       }
     }
   }
   return $problems
+}
+
+
+# Load the colvar and bias blocks of a configuration in the Colvars module as a test, then
+# delete them: Colvars checks all keywords and values. Names get a temporary suffix, so that
+# existing objects are not affected; global keywords are left out.
+# Returns the error message of Colvars, or "" if the configuration loaded without error
+# (or if the test cannot be done, e.g. outside of VMD).
+proc ::cv_dashboard::llm_dry_run { text } {
+  if { [info commands cv] eq "" || [info commands ::cv_dashboard::substitute_atomselects] eq "" } {
+    return ""
+  }
+  if { [catch { cv version }] && [catch { cv molid $::cv_dashboard::mol }] } { return "" }
+  set suffix "__dryrun"
+
+  # Atom numbers and reference coordinate files, as when applying
+  if { [catch { set text [substitute_atomselects $text] }] } { return "" }
+  lassign [llm_config_blocks $text] blocks error
+  if { $error ne "" } { return "" }
+
+  # Names defined by the configuration
+  set names [list]
+  foreach b $blocks {
+    lassign $b keyword body
+    if { [regexp -nocase -line {^\s*name\s+(\S+)} [llm_block_top_level $body] -> name] } {
+      lappend names $name
+    }
+  }
+  set map [list]
+  foreach n $names { lappend map $n "$n$suffix" }
+
+  # Rename the objects, and the colvars that the biases use (top level of each block only:
+  # components may have names too)
+  set dry ""
+  set has_opes 0
+  foreach b $blocks {
+    lassign $b keyword body
+    if { [string equal -nocase $keyword opes_metad] } { set has_opes 1 }
+    set out ""
+    set depth 0
+    foreach line [split $body "\n"] {
+      if { $depth == 0 } {
+        if { [regexp -nocase {^(\s*name\s+)(\S+)(.*)$} $line -> pre name post] && $name in $names } {
+          set line "$pre$name$suffix$post"
+        } elseif { [regexp -nocase {^(\s*colvars\s+)(.*)$} $line -> pre list] } {
+          set line "$pre[join [lmap c $list { expr { $c in $names ? "$c$suffix" : $c } }] { }]"
+        }
+      }
+      append out "$line\n"
+      incr depth [expr { [regexp -all {\{} $line] - [regexp -all {\}} $line] }]
+    }
+    append dry "$keyword \{$out\}\n\n"
+  }
+  if { $dry eq "" } { return "" }
+
+  # Colvars versions before the fix of OPES with restart frequency 0 (as in VMD) crash
+  if { $has_opes } {
+    catch { cv config "colvarsRestartFrequency 1000000000" }
+  }
+  catch { set_default_temperature }
+
+  set cvs_before [cv list]
+  set biases_before [cv list biases]
+  set failed [catch { cv config $dry } message]
+  # Delete what the test created
+  foreach b [cv list biases] {
+    if { $b ni $biases_before } { catch { cv bias $b delete } }
+  }
+  foreach c [cv list] {
+    if { $c ni $cvs_before } { catch { cv colvar $c delete } }
+  }
+  if { !$failed } { return "" }
+  set message [string trim [string map [list $suffix ""] $message]]
+  if { $message eq "" } { set message "(no error message)" }
+  return $message
+}
+
+
+# Parts of an empty selection that match no atoms by themselves, when the selection is a
+# simple combination of terms with "and" or "or" (for a more precise message)
+proc ::cv_dashboard::llm_empty_selection_terms { sel } {
+  if { [regexp {[()]} $sel] || [regexp -nocase {\m(within|same|as|to)\M} $sel] } { return {} }
+  # Split on the words "and" and "or"
+  set terms [list]
+  set term [list]
+  foreach word [regexp -all -inline {\S+} $sel] {
+    if { [string tolower $word] in { and or } } {
+      lappend terms [join $term " "]
+      set term [list]
+    } else {
+      lappend term $word
+    }
+  }
+  lappend terms [join $term " "]
+  set empty [list]
+  foreach term $terms {
+    if { $term eq "" || [string equal -nocase [lindex $term 0] not] } { continue }
+    if { [catch { atomselect $::cv_dashboard::mol $term } as] } { continue }
+    if { [$as num] == 0 } { lappend empty $term }
+    $as delete
+  }
+  return $empty
+}
+
+
+# Lines of a block body outside of its nested blocks
+proc ::cv_dashboard::llm_block_top_level { body } {
+  set out ""
+  set depth 0
+  foreach line [split $body "\n"] {
+    if { $depth == 0 } { append out "$line\n" }
+    incr depth [expr { [regexp -all {\{} $line] - [regexp -all {\}} $line] }]
+  }
+  return $out
 }
 
 
@@ -1351,20 +1473,30 @@ proc ::cv_dashboard::llm_done { type messages request round status text } {
   set problems [list]
   if { $nblocks > 0 } {
     set problems [llm_check_config $cfg]
+    # Then the complete check by Colvars itself
+    if { [llength $problems] == 0 } {
+      set dry_error [llm_dry_run $cfg]
+      if { $dry_error ne "" } {
+        lappend problems "Colvars reported an error when loading the configuration as a\
+test:\n[llm_truncate $dry_error 1500]"
+      }
+    }
   }
   if { [llength $problems] > 0 } {
     set list "- [join $problems "\n- "]"
+    # Shorter version for the log (Colvars errors may list all available keywords)
+    set short "- [join [lmap p $problems { llm_truncate $p 400 }] "\n- "]"
     if { $round < $::cv_dashboard::llm_check_rounds && $status ne "truncated" } {
       incr round
       llm_log $type system "Automatic check: [llength $problems] problem(s) found, asking for\
-a correction ($round of $::cv_dashboard::llm_check_rounds):\n$list"
+a correction ($round of $::cv_dashboard::llm_check_rounds):\n$short"
       lappend messages [list user "# Problems found by the Dashboard\nThe configuration in your\
 last reply has these problems:\n$list\nCorrect them, and reply with the complete corrected\
 configuration.\n"]
       llm_dispatch $type $messages $request $round
       return
     }
-    llm_log $type system "Automatic check: problems remain, correct them before Apply:\n$list"
+    llm_log $type system "Automatic check: problems remain, correct them before Apply:\n$short"
     set msg "Editor updated, but the automatic check found problems (see the conversation)"
   }
 

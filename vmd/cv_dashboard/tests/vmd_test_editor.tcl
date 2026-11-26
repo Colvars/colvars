@@ -166,6 +166,33 @@ check_match "check: corrected config used" "*resid 10 and name CA*" [$editor.fr.
 check "check: no bias block left" [string match "*bias \{*" [$editor.fr.text get 1.0 end]] 0
 check "check: no remaining problems" [string match "*problems remain*" $log] 0
 
+# Test run in Colvars: errors that only Colvars detects are sent back; existing objects
+# (including end_to_end, defined again by the reply) are not affected
+::cv_dashboard::llm_new_conversation colvar
+set cvs_before [lsort [cv list]]
+set biases_before [lsort [cv list biases]]
+set ::cv_dashboard::llm_url $base/dryrun/v1/messages
+$panel.request insert 1.0 "End-to-end distance"
+::cv_dashboard::llm_generate colvar
+wait_request
+after 300 { set ::waited 1 }
+vwait ::waited
+wait_request
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+set log [$panel.log get 1.0 end-1c]
+check_match "dry run: error logged" "*(1 of 2):\n- Colvars reported an error*no valid components*" $log
+check "dry run: log shortened" [string match "*gspath*" $log] 0
+check "dry run: suffix removed" [string match "*__dryrun*" $log] 0
+check "dry run: corrected" [string match "*problems remain*" $log] 0
+check "dry run: objects unchanged" [list [lsort [cv list]] [lsort [cv list biases]]] \
+  [list $cvs_before $biases_before]
+check "empty terms" [::cv_dashboard::llm_empty_selection_terms "water and name OW or resname ALA"] {water {name OW}}
+check "empty terms: not analyzed with parentheses" [::cv_dashboard::llm_empty_selection_terms "(water)"] {}
+check_match "empty selection message" "*no atoms at all matching: \"water\"*tell the user*" \
+  [lindex [::cv_dashboard::llm_check_config [string map {"resid 10 and name CA" "water and name OH2"} [distance_cfg w 10]]] 0]
+check "dry run: direct test" [::cv_dashboard::llm_dry_run [distance_cfg end_to_end 10]] ""
+check "dry run: objects unchanged after direct test" [lsort [cv list]] $cvs_before
+
 ::cv_dashboard::llm_new_conversation colvar
 check "new conversation: log cleared" [$panel.log get 1.0 end-1c] ""
 ::cv_dashboard::edit_apply colvar
