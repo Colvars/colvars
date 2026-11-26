@@ -40,7 +40,7 @@ vmd -e vmd_test_editor.tcl
   comments. The OPES example is only applied if `COLVARS_TEST_OPES` is set, because Colvars
   versions without the fix for a zero restart frequency crash on it.
 - `vmd_test_editor.tcl`: replacing existing objects on Apply, restoring them after an error,
-  sending the error to the assistant ("Fix error"), with `mock_llm_server.py` as the model.
+  sending the error to the assistant ("Fix error"), the conversation log, with `mock_llm_server.py` as the model.
 - `vmd_test_ollama.tcl` (optional, about a minute): a real request to a local Ollama server
   (model from `OLLAMA_MODEL`, default `qwen2.5-coder:14b`). Its last checks depend on the
   quality of the model's reply.

@@ -902,16 +902,35 @@ proc ::cv_dashboard::llm_colvars_context {} {
 
 # Create the assistant panel as child of parent; text_widget is the editor text
 # type: colvar or bias
+# The conversation is shown in a scrolling log above the request box; the caller should
+# give the panel's grid row some weight so that the log expands with the window.
 proc ::cv_dashboard::llm_panel { parent text_widget type } {
   set f $parent.assistant
   ttk::labelframe $f -text "AI assistant (describe what you want)" -padding 2 \
     -style cv.TLabelframe -labelanchor n
 
+  tk::text $f.log -height 8 -width 40 -wrap word -font "Helvetica 10" -relief sunken \
+    -borderwidth 1 -background "#f0f0f0" -state disabled -cursor arrow \
+    -yscrollcommand [list $f.logsb set] -padx 4 -pady 2
+  ttk::scrollbar $f.logsb -orient vertical -command [list $f.log yview]
+  $f.log tag configure user_label -font "Helvetica 10 bold" -foreground "#1f4e9c" \
+    -spacing1 6
+  $f.log tag configure user -background "#dde6f5" -lmargin1 8 -lmargin2 8 -rmargin 4
+  $f.log tag configure assistant_label -font "Helvetica 10 bold" -foreground "#2e6b2e" \
+    -spacing1 6
+  $f.log tag configure assistant -lmargin1 8 -lmargin2 8 -rmargin 4
+  $f.log tag configure config -font "Helvetica 10 italic" -foreground "#2e6b2e" \
+    -lmargin1 8 -lmargin2 8
+  $f.log tag configure system -font "Helvetica 9 italic" -foreground "#707070" \
+    -spacing1 4 -lmargin1 0 -lmargin2 8
+  # Allow selecting and copying text from the read-only log
+  bind $f.log <1> [list focus $f.log]
+
   tk::text $f.request -height 3 -width 40 -wrap word -undo 1 -background white -font "Helvetica 11"
   bind $f.request <Control-Return> "::cv_dashboard::llm_generate $type; break"
   bind $f.request <Tab> "focus \[tk_focusNext %W\]; break"
 
-  ttk::button $f.generate -text "Generate \[Ctrl-Enter\]" -padding "2 0 2 0" \
+  ttk::button $f.generate -text "Send \[Ctrl-Enter\]" -padding "2 0 2 0" \
     -command [list ::cv_dashboard::llm_generate $type]
   ttk::button $f.fix -text "Fix error" -padding "2 0 2 0" -state disabled \
     -command [list ::cv_dashboard::llm_fix $type]
@@ -920,18 +939,18 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   ttk::button $f.new -text "New conversation" -padding "2 0 2 0" \
     -command [list ::cv_dashboard::llm_new_conversation $type]
 
-  tk::text $f.reply -height 4 -width 40 -wrap word -font "Helvetica 10" -relief flat \
-    -background [ttk::style lookup TFrame -background] -state disabled
   ttk::label $f.status -font $::cv_dashboard::font -text ""
 
-  grid $f.request -row 0 -column 0 -columnspan 4 -sticky nsew -pady 2 -padx 2
-  grid $f.generate -row 1 -column 0 -sticky ew -pady 2 -padx 2
-  grid $f.fix -row 1 -column 1 -sticky ew -pady 2 -padx 2
-  grid $f.cancel -row 1 -column 2 -sticky ew -pady 2 -padx 2
-  grid $f.new -row 1 -column 3 -sticky ew -pady 2 -padx 2
-  grid $f.status -row 2 -column 0 -columnspan 4 -sticky w -pady 0 -padx 2
-  grid $f.reply -row 3 -column 0 -columnspan 4 -sticky nsew -pady 2 -padx 2
+  grid $f.log -row 0 -column 0 -columnspan 4 -sticky nsew -pady 2 -padx {2 0}
+  grid $f.logsb -row 0 -column 4 -sticky ns -pady 2 -padx {0 2}
+  grid $f.request -row 1 -column 0 -columnspan 5 -sticky nsew -pady 2 -padx 2
+  grid $f.generate -row 2 -column 0 -sticky ew -pady 2 -padx 2
+  grid $f.fix -row 2 -column 1 -sticky ew -pady 2 -padx 2
+  grid $f.cancel -row 2 -column 2 -sticky ew -pady 2 -padx 2
+  grid $f.new -row 2 -column 3 -columnspan 2 -sticky ew -pady 2 -padx 2
+  grid $f.status -row 3 -column 0 -columnspan 5 -sticky w -pady 0 -padx 2
   foreach c { 0 1 2 3 } { grid columnconfigure $f $c -weight 1 }
+  grid rowconfigure $f 0 -weight 1
 
   set ::cv_dashboard::llm_panels($type) [list $f $text_widget]
   set ::cv_dashboard::llm_history($type) [list]
@@ -948,13 +967,42 @@ proc ::cv_dashboard::llm_status { type msg } {
 }
 
 
-proc ::cv_dashboard::llm_show_reply { type text } {
-  set f [lindex $::cv_dashboard::llm_panels($type) 0]
-  if { ![winfo exists $f] } { return }
-  $f.reply configure -state normal
-  $f.reply delete 1.0 end
-  $f.reply insert 1.0 $text
-  $f.reply configure -state disabled
+# Append a message to the conversation log
+# role: user, assistant, config (placeholder for a configuration placed in the editor),
+# or system (status and error events)
+proc ::cv_dashboard::llm_log { type role text } {
+  if { ![info exists ::cv_dashboard::llm_panels($type)] } { return }
+  set log [lindex $::cv_dashboard::llm_panels($type) 0].log
+  if { ![winfo exists $log] } { return }
+  set text [string trim $text]
+  $log configure -state normal
+  set start [expr { [$log index end-1c] eq "1.0" ? "" : "\n" }]
+  switch $role {
+    user {
+      $log insert end "${start}You\n" user_label "$text\n" user
+    }
+    assistant {
+      $log insert end "${start}Assistant\n" assistant_label
+      if { $text ne "" } { $log insert end "$text\n" assistant }
+    }
+    config {
+      $log insert end "$text\n" config
+    }
+    system {
+      $log insert end "$start$text\n" system
+    }
+  }
+  $log configure -state disabled
+  $log see end
+}
+
+
+proc ::cv_dashboard::llm_clear_log { type } {
+  set log [lindex $::cv_dashboard::llm_panels($type) 0].log
+  if { ![winfo exists $log] } { return }
+  $log configure -state normal
+  $log delete 1.0 end
+  $log configure -state disabled
 }
 
 
@@ -967,6 +1015,7 @@ proc ::cv_dashboard::llm_apply_failed { type message } {
   set ::cv_dashboard::llm_apply_error($type) $message
   $f.fix configure -state normal
   llm_status $type "Apply failed: the error will be sent with the next request (or press Fix error)"
+  llm_log $type system "Apply failed:\n[llm_truncate [string trim $message] 500]"
 }
 
 
@@ -997,7 +1046,7 @@ replaced after the user confirms; existing objects not in the editor are left un
 
 proc ::cv_dashboard::llm_new_conversation { type } {
   set ::cv_dashboard::llm_history($type) [list]
-  llm_show_reply $type ""
+  llm_clear_log $type
   llm_status $type "New conversation"
 }
 
@@ -1044,6 +1093,8 @@ Colvars:\n```\n[llm_truncate [string trim $apply_error] 3000]\n```\n"
 
   $f.generate configure -state disabled
   $f.cancel configure -state normal
+  $f.request delete 1.0 end
+  llm_log $type user $request
   llm_status $type "Waiting for $::cv_dashboard::llm_model..."
   llm_send [llm_system_prompt] $messages \
     [list ::cv_dashboard::llm_done $type $messages $request]
@@ -1059,6 +1110,12 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
 
   if { $status eq "error" } {
     llm_status $type "Error"
+    llm_log $type system "Request failed: [llm_truncate [string trim $text] 300]"
+    # Give the request back for editing or resending
+    if { [string trim [$f.request get 1.0 end-1c]] eq "" } {
+      $f.request insert 1.0 $request
+    }
+    if { $text eq "Request cancelled." } { return }
     tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent [winfo toplevel $f] \
       -message "The request failed." -detail [string range $text 0 1000]
     return
@@ -1080,23 +1137,27 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
     $text_widget insert 1.0 $cfg
     $text_widget edit separator
     $text_widget configure -autoseparators 1
-    $f.request delete 1.0 end
+    set nlines [llength [split [string trimright $cfg "\n"] "\n"]]
+    set placeholder "\[configuration placed in the editor, $nlines line[expr {$nlines == 1 ? "" : "s"}]\]"
     set msg "Editor updated: review, then Apply (Ctrl-z to undo)"
   } else {
     set explanation [string trim $text]
+    set placeholder ""
     set msg "No configuration in the reply"
   }
+  llm_log $type assistant $explanation
+  if { $placeholder ne "" } { llm_log $type config $placeholder }
   if { $status eq "truncated" } {
     append msg " - reply was truncated"
+    llm_log $type system "The reply was truncated (maximum output length reached)."
   }
   set warning $::cv_dashboard::llm_input_warning
   if { $warning ne "" } {
-    set msg "Warning: input was cut (context too small), see below"
-    set explanation "WARNING: $warning\n\n$explanation"
+    set msg "Warning: input was cut (context too small), see the conversation"
+    llm_log $type system "Warning: $warning"
     llm_warn_input_once [winfo toplevel $f] $warning
   }
   llm_status $type $msg
-  llm_show_reply $type $explanation
 }
 
 

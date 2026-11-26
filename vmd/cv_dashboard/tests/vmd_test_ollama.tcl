@@ -31,7 +31,7 @@ set panel .cv_dashboard_window.editor.fl.assistant
 $panel.request insert 1.0 "Radius of gyration of the CA atoms"
 ::cv_dashboard::llm_generate colvar
 wait_request
-puts "Reply:\n[$panel.reply get 1.0 end]"
+puts "Conversation:\n[$panel.log get 1.0 end]"
 check "context window larger than the Ollama default" [expr { $::cv_dashboard::llm_num_ctx > 4096 }] 1
 check "no truncated input" $::cv_dashboard::llm_input_warning ""
 check_match "editor updated" "Editor updated*" [$panel.status cget -text]
