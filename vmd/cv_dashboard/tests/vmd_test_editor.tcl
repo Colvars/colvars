@@ -56,6 +56,19 @@ check "initial state" [list [rounded_values] [cv list biases]] {{d 6.38} restr}
 
 # A new editor redefines the existing colvar d: replaced after confirmation, bias kept
 ::cv_dashboard::add_cv
+
+# Hint in the empty request box, hidden while it has the focus or contains text
+proc hint_shown {} { return [expr { [winfo manager $::panel.hint] eq "place" }] }
+check "hint: empty" [hint_shown] 1
+::cv_dashboard::llm_update_hint $panel 1
+check "hint: focused" [hint_shown] 0
+::cv_dashboard::llm_update_hint $panel 0
+$panel.request insert 1.0 "text"
+update
+check "hint: text inserted" [hint_shown] 0
+$panel.request delete 1.0 end
+update
+check "hint: emptied" [hint_shown] 1
 set_editor_text "[distance_cfg d 10]\n[distance_cfg e 3]"
 set ::dialogs [list]
 ::cv_dashboard::edit_apply colvar
