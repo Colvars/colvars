@@ -280,6 +280,7 @@ The assistant is told whether this build of Colvars supports custom functions (\
 
 The model is configured in the \textit{AI assistant} tab of the Dashboard.
 Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), and a local Ollama server (native Ollama API).
+If a local Ollama server (\texttt{http://localhost:11434}) is running and has at least one model when the Dashboard starts, the Ollama preset and its first model are selected; otherwise the default is Anthropic.
 Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio, vLLM or llama.cpp) can be used by choosing the ``openai'' format and entering its URL and model name.
 When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
 The API key can be typed in the AI assistant tab (it is kept in memory only, not saved), or set in the environment variable \texttt{COLVARS\_LLM\_API\_KEY}.
