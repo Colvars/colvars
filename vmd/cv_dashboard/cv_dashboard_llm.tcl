@@ -46,6 +46,7 @@ namespace eval ::cv_dashboard {
   variable llm_bodyfile   ""
   variable llm_callback   ""
   variable llm_tick_id    ""     ;# timer updating the status while a request runs
+  variable llm_check_rounds 2    ;# automatic correction rounds after a failed check
   variable llm_history          ;# array indexed by editor type: list of {role content}
   array set llm_history {}
   variable llm_apply_error      ;# array indexed by editor type: error of the last failed Apply
@@ -930,6 +931,108 @@ proc ::cv_dashboard::llm_colvars_context {} {
 }
 
 
+# Top-level blocks of a configuration, as a list of {keyword body} pairs
+# Returns {blocks error}; error is "" if the braces are balanced
+proc ::cv_dashboard::llm_config_blocks { text } {
+  # Comments may contain anything, including braces
+  regsub -all -line {#.*$} $text "" text
+  set blocks [list]
+  set depth 0
+  set start 0
+  set len [string length $text]
+  for { set i 0 } { $i < $len } { incr i } {
+    set c [string index $text $i]
+    if { $c eq "\{" } {
+      if { $depth == 0 } {
+        regexp {(\S*)\s*$} [string range $text 0 [expr { $i - 1 }]] -> keyword
+        set start $i
+      }
+      incr depth
+    } elseif { $c eq "\}" } {
+      incr depth -1
+      if { $depth < 0 } {
+        return [list $blocks "there is a closing brace \} without a matching opening brace"]
+      }
+      if { $depth == 0 } {
+        lappend blocks [list $keyword [string range $text [expr { $start + 1 }] [expr { $i - 1 }]]]
+      }
+    }
+  }
+  if { $depth > 0 } {
+    return [list $blocks "$depth closing brace(s) \} missing"]
+  }
+  return [list $blocks ""]
+}
+
+
+# Check a generated configuration for frequent mistakes of language models.
+# Returns a list of problems, as sentences for the model (empty if none found)
+proc ::cv_dashboard::llm_check_config { text } {
+  set problems [list]
+  set bias_keywords { abf abmd ALB harmonic harmonicWalls histogram histogramRestraint linear
+    metadynamics reweightaMD opes_metad }
+  lassign [llm_config_blocks $text] blocks error
+  if { $error ne "" } { lappend problems "Unbalanced braces: $error." }
+
+  set colvars [list]
+  catch { set colvars [run_cv list] }
+  foreach b $blocks {
+    lassign $b keyword body
+    if { [string equal -nocase $keyword colvar] && [regexp -nocase -line {^\s*name\s+(\S+)} $body -> name] } {
+      lappend colvars $name
+    }
+  }
+  foreach b $blocks {
+    lassign $b keyword body
+    if { [string equal -nocase $keyword colvar] } { continue }
+    if { [lsearch -nocase -exact $bias_keywords $keyword] < 0 } {
+      if { [string equal -nocase $keyword bias] } {
+        lappend problems "\"bias \{ ... \}\" is not valid: a bias block starts with the keyword\
+of its type, for example harmonic \{ ... \}, harmonicWalls \{ ... \}, metadynamics \{ ... \} or\
+opes_metad \{ ... \}."
+      } else {
+        lappend problems "\"$keyword \{ ... \}\" is not a valid top-level block: use colvar \{ ... \}\
+or a bias keyword ([join $bias_keywords {, }])."
+      }
+      continue
+    }
+    # Colvars used by a bias must exist
+    if { [regexp -nocase -line {^\s*colvars\s+(.*?)\s*$} $body -> names] } {
+      foreach name $names {
+        if { $name ni $colvars } {
+          lappend problems "The $keyword bias uses the colvar \"$name\", which is not defined in\
+the configuration nor among the existing colvars."
+        }
+      }
+    } else {
+      lappend problems "The $keyword bias has no \"colvars\" line listing the colvars it acts on."
+    }
+  }
+
+  # Atom selections must be valid and match atoms of the loaded molecule
+  if { [info commands atomselect] ne "" && [info exists ::cv_dashboard::mol] && \
+       $::cv_dashboard::mol >= 0 } {
+    set done [list]
+    foreach { match sel } [regexp -all -inline {#\s*auto-updating selection:\s*"([^"]*)"} $text] {
+      if { $sel in $done } { continue }
+      lappend done $sel
+      if { [catch { atomselect $::cv_dashboard::mol $sel } as] } {
+        lappend problems "The selection \"$sel\" is not valid VMD selection syntax\
+([lindex [split $as "\n"] 0])."
+        continue
+      }
+      set n [$as num]
+      $as delete
+      if { $n == 0 } {
+        lappend problems "The selection \"$sel\" matches no atoms in the loaded molecule: write a\
+selection for the atoms that the user asked for, with names from the molecule summary."
+      }
+    }
+  }
+  return $problems
+}
+
+
 #################################################################
 # Assistant panel in editor windows
 #################################################################
@@ -1150,16 +1253,25 @@ Colvars:\n```\n[llm_truncate [string trim $apply_error] 3000]\n```\n"
   set messages $::cv_dashboard::llm_history($type)
   lappend messages [list user $content]
 
-  $f.generate configure -state disabled
-  $f.cancel configure -state normal
   $f.request delete 1.0 end
   llm_log $type user $request
+  llm_dispatch $type $messages $request 0
+}
+
+
+# Send the conversation (messages) of editor type; request is the user's request,
+# round counts the automatic correction rounds
+proc ::cv_dashboard::llm_dispatch { type messages request round } {
+  lassign $::cv_dashboard::llm_panels($type) f text_widget
+  $f.generate configure -state disabled
+  $f.cancel configure -state normal
   llm_send [llm_system_prompt] $messages \
-    [list ::cv_dashboard::llm_done $type $messages $request]
+    [list ::cv_dashboard::llm_done $type $messages $request $round]
   if { $::cv_dashboard::llm_chan ne "" } {
     llm_tick $type $::cv_dashboard::llm_model $::cv_dashboard::llm_format [clock seconds]
   }
 }
+
 
 
 # Update the status with the time elapsed while a request runs, so that a slow reply
@@ -1181,7 +1293,7 @@ proc ::cv_dashboard::llm_tick { type model format start } {
 
 
 # Callback after a request completes
-proc ::cv_dashboard::llm_done { type messages request status text } {
+proc ::cv_dashboard::llm_done { type messages request round status text } {
   catch { after cancel $::cv_dashboard::llm_tick_id }
   set ::cv_dashboard::llm_tick_id ""
   lassign $::cv_dashboard::llm_panels($type) f text_widget
@@ -1193,7 +1305,7 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
     llm_status $type "Error"
     llm_log $type system "Request failed: [llm_truncate [string trim $text] 300]"
     # Give the request back for editing or resending
-    if { [string trim [$f.request get 1.0 end-1c]] eq "" } {
+    if { $round == 0 && [string trim [$f.request get 1.0 end-1c]] eq "" } {
       $f.request insert 1.0 $request
     }
     if { $text eq "Request cancelled." } { return }
@@ -1234,6 +1346,28 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
   }
   llm_log $type assistant $explanation
   if { $placeholder ne "" } { llm_log $type config $placeholder }
+
+  # Automatic check of the configuration; problems are sent back to the model
+  set problems [list]
+  if { $nblocks > 0 } {
+    set problems [llm_check_config $cfg]
+  }
+  if { [llength $problems] > 0 } {
+    set list "- [join $problems "\n- "]"
+    if { $round < $::cv_dashboard::llm_check_rounds && $status ne "truncated" } {
+      incr round
+      llm_log $type system "Automatic check: [llength $problems] problem(s) found, asking for\
+a correction ($round of $::cv_dashboard::llm_check_rounds):\n$list"
+      lappend messages [list user "# Problems found by the Dashboard\nThe configuration in your\
+last reply has these problems:\n$list\nCorrect them, and reply with the complete corrected\
+configuration.\n"]
+      llm_dispatch $type $messages $request $round
+      return
+    }
+    llm_log $type system "Automatic check: problems remain, correct them before Apply:\n$list"
+    set msg "Editor updated, but the automatic check found problems (see the conversation)"
+  }
+
   if { $status eq "truncated" } {
     append msg " - reply was truncated"
     llm_log $type system "The reply was truncated (maximum output length reached)."
