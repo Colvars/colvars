@@ -43,6 +43,7 @@ namespace eval ::cv_dashboard {
   variable llm_output     ""     ;# output accumulated from curl
   variable llm_bodyfile   ""
   variable llm_callback   ""
+  variable llm_tick_id    ""     ;# timer updating the status while a request runs
   variable llm_history          ;# array indexed by editor type: list of {role content}
   array set llm_history {}
   variable llm_apply_error      ;# array indexed by editor type: error of the last failed Apply
@@ -1095,14 +1096,36 @@ Colvars:\n```\n[llm_truncate [string trim $apply_error] 3000]\n```\n"
   $f.cancel configure -state normal
   $f.request delete 1.0 end
   llm_log $type user $request
-  llm_status $type "Waiting for $::cv_dashboard::llm_model..."
   llm_send [llm_system_prompt] $messages \
     [list ::cv_dashboard::llm_done $type $messages $request]
+  if { $::cv_dashboard::llm_chan ne "" } {
+    llm_tick $type $::cv_dashboard::llm_model $::cv_dashboard::llm_format [clock seconds]
+  }
+}
+
+
+# Update the status with the time elapsed while a request runs, so that a slow reply
+# (e.g. a local model being loaded) is not mistaken for a frozen interface
+proc ::cv_dashboard::llm_tick { type model format start } {
+  catch { after cancel $::cv_dashboard::llm_tick_id }
+  set ::cv_dashboard::llm_tick_id ""
+  if { $::cv_dashboard::llm_chan eq "" } { return }
+  set elapsed [expr { [clock seconds] - $start }]
+  set msg "Waiting for $model..."
+  if { $elapsed > 0 } { append msg " $elapsed s" }
+  if { $format eq "ollama" && $elapsed >= 10 } {
+    append msg " (the model may be loading)"
+  }
+  llm_status $type $msg
+  set ::cv_dashboard::llm_tick_id \
+    [after 1000 [list ::cv_dashboard::llm_tick $type $model $format $start]]
 }
 
 
 # Callback after a request completes
 proc ::cv_dashboard::llm_done { type messages request status text } {
+  catch { after cancel $::cv_dashboard::llm_tick_id }
+  set ::cv_dashboard::llm_tick_id ""
   lassign $::cv_dashboard::llm_panels($type) f text_widget
   if { ![winfo exists $f] } { return }
   $f.generate configure -state normal
