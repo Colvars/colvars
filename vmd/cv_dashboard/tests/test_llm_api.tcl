@@ -121,4 +121,17 @@ check "COLVARS_LLM_API_KEY for any host" [::cv_dashboard::llm_get_key] ckey
 set ::cv_dashboard::llm_key typed
 check "typed key first" [::cv_dashboard::llm_get_key] typed
 
+# Fenced code blocks in replies
+check "split: one block" [::cv_dashboard::llm_split_reply "Here:\n```colvars\nA\n  B\n```\nDone."] \
+  [list [list "A\n  B\n"] "Here:\nDone."]
+check "split: no block" [::cv_dashboard::llm_split_reply "Which atoms?"] [list {} "Which atoms?"]
+# Several blocks (the last one is used); the last one is not closed
+check "split: two blocks, unclosed" \
+  [::cv_dashboard::llm_split_reply "```colvars\nA\n```\n\nExpl `x`.\n\n```colvars\nB\n"] \
+  [list [list "A\n" "B\n"] "Expl `x`."]
+check "split: indented fence, other language tag" \
+  [::cv_dashboard::llm_split_reply "  ```tcl \nA\n  ```\nok"] [list [list "A\n"] ok]
+check "split: inline backticks are not fences" \
+  [::cv_dashboard::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
+
 finish
