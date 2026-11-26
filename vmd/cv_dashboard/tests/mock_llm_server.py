@@ -10,6 +10,7 @@ Endpoints (POST):
   /anth/...          Anthropic Messages response (with non-ASCII text)
   /vmd/...           Anthropic Messages response with a colvar for deca-alanine
   /fixme/...         Anthropic response with mistakes, corrected when the problems are sent
+  /dryrun/...        Anthropic response with an unknown component, corrected after the error
   /err/...           HTTP 401 with an Anthropic error object
   /slow/...          OpenAI response after 5 s (for timeouts and cancellation)
   /trunc/...         OpenAI response reporting only 10 input tokens (truncated input)
@@ -79,6 +80,13 @@ class Handler(BaseHTTPRequestHandler):
                 {'type': 'thinking', 'thinking': ''},
                 {'type': 'text', 'text': 'ok ```colvars\ncolvar {\n    name d\n}\n``` é'}],
                 'stop_reason': 'end_turn', 'usage': {'input_tokens': 20}})
+        elif p.startswith('/dryrun'):
+            # An error that only Colvars detects (unknown component), then a correct reply
+            last = body['messages'][-1]['content']
+            cfg = VMD_COLVAR if 'loading the configuration as a' in last else \
+                VMD_COLVAR.replace('distance {', 'distanze {')
+            self.reply(200, {'content': [{'type': 'text', 'text': '```colvars\n' + cfg + '```\n'}],
+                             'stop_reason': 'end_turn'})
         elif p.startswith('/fixme'):
             # A mistaken configuration, then a correct one once the problems are sent back
             last = body['messages'][-1]['content']
