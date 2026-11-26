@@ -402,6 +402,37 @@ proc ::cv_dashboard::llm_parse_response { format response } {
 # API key for the current settings
 # Provider-specific environment variables are only used for that provider's own host,
 # to avoid sending a key to a different service
+# Split a reply into its fenced code blocks and the remaining text (explanation)
+# Fences are lines starting with ```; a block left open runs to the end of the reply.
+# Returns {blocks explanation}
+proc ::cv_dashboard::llm_split_reply { text } {
+  set blocks [list]
+  set expl [list]
+  set in_block 0
+  foreach line [split $text "\n"] {
+    if { !$in_block } {
+      if { [regexp {^\s*```[A-Za-z0-9_+-]*\s*$} $line] } {
+        set in_block 1
+        set block [list]
+      } else {
+        lappend expl $line
+      }
+    } elseif { [regexp {^\s*```\s*$} $line] } {
+      set in_block 0
+      lappend blocks "[join $block "\n"]\n"
+    } else {
+      lappend block $line
+    }
+  }
+  if { $in_block && [string trim [join $block ""]] ne "" } {
+    lappend blocks "[string trimright [join $block "\n"]]\n"
+  }
+  # No more than one blank line in a row where blocks were removed
+  regsub -all {\n\s*\n(\s*\n)+} [join $expl "\n"] "\n\n" expl
+  return [list $blocks [string trim $expl]]
+}
+
+
 proc ::cv_dashboard::llm_get_key {} {
   if { $::cv_dashboard::llm_key ne "" } {
     return $::cv_dashboard::llm_key
@@ -1151,9 +1182,12 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
   set ::cv_dashboard::llm_apply_error($type) ""
   $f.fix configure -state disabled
 
-  # First fenced code block is the new editor content; the rest is explanation
-  if { [regexp {```[A-Za-z]*[ \t]*\n(.*?)```} $text block cfg] } {
-    set explanation [string trim [string map [list $block ""] $text]]
+  # The fenced code block is the new editor content; the rest is explanation.
+  # When there are several, the last one is used (usually a revision of the earlier ones)
+  lassign [llm_split_reply $text] blocks explanation
+  set nblocks [llength $blocks]
+  if { $nblocks > 0 } {
+    set cfg [lindex $blocks end]
     $text_widget configure -autoseparators 0
     $text_widget edit separator
     $text_widget delete 1.0 end
@@ -1162,9 +1196,12 @@ proc ::cv_dashboard::llm_done { type messages request status text } {
     $text_widget configure -autoseparators 1
     set nlines [llength [split [string trimright $cfg "\n"] "\n"]]
     set placeholder "\[configuration placed in the editor, $nlines line[expr {$nlines == 1 ? "" : "s"}]\]"
+    if { $nblocks > 1 } {
+      set placeholder "\[the reply contained $nblocks configurations; the last one\
+($nlines line[expr {$nlines == 1 ? "" : "s"}]) was placed in the editor\]"
+    }
     set msg "Editor updated: review, then Apply (Ctrl-z to undo)"
   } else {
-    set explanation [string trim $text]
     set placeholder ""
     set msg "No configuration in the reply"
   }

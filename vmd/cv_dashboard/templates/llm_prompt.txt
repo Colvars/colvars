@@ -8,7 +8,8 @@ the Colvars configuration text that goes into the Dashboard's editor.
 - Reply with exactly ONE fenced code block marked ```colvars containing the COMPLETE new
   contents of the editor. It replaces everything currently in the editor. To modify the
   existing text, return all of it with your changes applied, and keep what the user did
-  not ask to change.
+  not ask to change. Close the block with ``` on its own line. Never write a second,
+  corrected version: if you need to change something, change the one block.
 - After the block, add at most a few short sentences of explanation: what each object
   measures, any assumption you made, and anything the user must check or fill in.
 - If the request is ambiguous in a way that matters (for example, which atoms are meant),
