@@ -961,6 +961,15 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   tk::text $f.request -height 3 -width 40 -wrap word -undo 1 -background white -font "Helvetica 11"
   bind $f.request <Control-Return> "::cv_dashboard::llm_generate $type; break"
   bind $f.request <Tab> "focus \[tk_focusNext %W\]; break"
+  # Hint shown over the request box while it is empty and not focused
+  ttk::label $f.hint -foreground "#808080" -background white -font "Helvetica 11 italic" \
+    -justify left \
+    -text "Type here."
+  bind $f.hint <1> [list focus $f.request]
+  bind $f.request <FocusIn> [list ::cv_dashboard::llm_update_hint $f 1]
+  bind $f.request <FocusOut> [list ::cv_dashboard::llm_update_hint $f 0]
+  bind $f.request <<Modified>> [list ::cv_dashboard::llm_update_hint $f]
+  bind $f.request <Configure> "$f.hint configure -wraplength \[expr {%w - 12}\]"
 
   ttk::button $f.generate -text "Send \[Ctrl-Enter\]" -padding "2 0 2 0" \
     -command [list ::cv_dashboard::llm_generate $type]
@@ -981,6 +990,7 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   grid $f.cancel -row 2 -column 2 -sticky ew -pady 2 -padx 2
   grid $f.new -row 2 -column 3 -columnspan 2 -sticky ew -pady 2 -padx 2
   grid $f.status -row 3 -column 0 -columnspan 5 -sticky w -pady 0 -padx 2
+  llm_update_hint $f
   foreach c { 0 1 2 3 } { grid columnconfigure $f $c -weight 1 }
   grid rowconfigure $f 0 -weight 1
 
@@ -989,6 +999,21 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   set ::cv_dashboard::llm_apply_error($type) ""
   llm_status $type "Model: $::cv_dashboard::llm_model (change in the AI assistant tab)"
   return $f
+}
+
+
+# Show the hint in the request box of panel f only when it is empty and not focused
+# focused: 1 or 0 when called on focus events, otherwise taken from the current focus
+proc ::cv_dashboard::llm_update_hint { f { focused "" } } {
+  if { ![winfo exists $f.request] } { return }
+  # Reset the flag so that the next change generates <<Modified>> again
+  $f.request edit modified 0
+  if { $focused eq "" } { set focused [expr { [focus] eq "$f.request" }] }
+  if { !$focused && [$f.request get 1.0 end-1c] eq "" } {
+    place $f.hint -in $f.request -x 4 -y 2
+  } else {
+    place forget $f.hint
+  }
 }
 
 
