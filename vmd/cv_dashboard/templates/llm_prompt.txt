@@ -123,6 +123,9 @@ A bias acts on one or more colvars, given by name:
         forceConstant  <value>
     }
 
+- Each type of bias has its own block keyword (harmonic, harmonicWalls, metadynamics...),
+  at the top level, outside of colvar blocks. There is no "bias" keyword: never write
+  "bias { ... }" or a "type" option. Biases are not nested inside colvar blocks.
 - Common biases: harmonic (restraint), harmonicWalls (lowerWalls / upperWalls, forceConstant,
   or lowerWallConstant / upperWallConstant), linear, metadynamics (hillWeight, hillWidth,
   newHillFrequency; wellTempered, biasTemperature), opes_metad (barrier, newHillFrequency),
