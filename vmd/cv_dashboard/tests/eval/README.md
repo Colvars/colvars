@@ -1,0 +1,45 @@
+# Evaluation of the Dashboard's AI assistant
+
+Measures how well language models write Colvars configurations through the AI assistant
+of the Dashboard, on a fixed set of requests (`cases.tcl`). Used to compare models and to
+check that changes to the prompt, the examples or the automatic checks actually help.
+Runs take several minutes per model, and results vary between runs: this is not part of
+the regular tests.
+
+Requirements: VMD with a display (use `xvfb-run` without one), a local Ollama server with
+the models to evaluate, `tclsh` for the summary.
+
+```
+./run_eval.sh                 # both systems
+./run_eval.sh gabaa           # one system
+COLVARS_EVAL_MODELS=qwen2.5-coder:3b,qwen2.5-coder:7b COLVARS_EVAL_RUNS=3 ./run_eval.sh
+COLVARS_EVAL_CASES='*hydration*' ./run_eval.sh gabaa
+```
+
+Variables: `COLVARS_EVAL_MODELS` (Ollama model names, separated by commas; default
+`qwen2.5-coder:7b`), `COLVARS_EVAL_RUNS` (runs per case and model; default 3),
+`COLVARS_EVAL_CASES` (glob pattern on case ids), `COLVARS_EVAL_OUT` (output directory;
+default `eval_<date>` here), `COLVARS_EVAL_URL` (Ollama chat endpoint), `VMD`.
+
+## Test systems
+
+- `dala`: deca-alanine (`lammps/tests/library/common/da.psf`), 104 atoms.
+- `gabaa`: GABA-A receptor (`gabaa.psf`, `gabaa.dcd`, 3 frames): five protein subunits
+  (segments PROA to PROE), POPC/cholesterol membrane (MEMB) centered near z = -35 A, TIP3
+  water, sodium (SOD) and chloride (CLA) ions; 163601 atoms.
+
+## Scoring
+
+Each run starts from a reset Dashboard, sends the request (with the automatic correction
+rounds of the Dashboard), and records every reply. For each run:
+- `first_valid`: the first reply's configuration passes the automatic checks and loads in
+  Colvars (for impossible requests: the reply has no configuration);
+- `final_valid`: the same for the last reply, after the automatic corrections;
+- `content_ok`: the final configuration is valid and meets all the expectations of the case
+  (components, biases, option values, atoms selected; see `cases.tcl`). Selected atoms are
+  compared with expected VMD selections, with an overlap of at least 80%;
+- `rounds`, `seconds`: automatic correction rounds and time.
+
+Output, in `COLVARS_EVAL_OUT`: `results.tsv` (one line per run), `summary.txt` (per model,
+per case, and most frequent failures), `logs/` (conversation, final configuration and all
+replies of each run), `vmd_<system>.log`.

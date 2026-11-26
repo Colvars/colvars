@@ -46,3 +46,9 @@ vmd -e vmd_test_editor.tcl
   quality of the model's reply.
 
 Each script ends with a line `<test>: N checks, M failures`; failed checks start with `FAIL`.
+
+## Evaluation of language models
+
+`eval/` holds a separate evaluation of the AI assistant with local models (requests on
+deca-alanine and on a membrane protein system, scored automatically): see `eval/README.md`.
+It needs an Ollama server and takes several minutes per model.
