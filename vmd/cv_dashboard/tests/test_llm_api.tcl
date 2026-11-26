@@ -134,4 +134,25 @@ check "split: indented fence, other language tag" \
 check "split: inline backticks are not fences" \
   [::cv_dashboard::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
 
+# Automatic check of generated configurations (no VMD: selections are not checked)
+set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # auto-updating selection: \"protein and polar\"\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
+check "check: valid" [::cv_dashboard::llm_check_config $good] {}
+check "blocks" [lmap b [lindex [::cv_dashboard::llm_config_blocks $good] 0] { lindex $b 0 }] {colvar opes_metad}
+set bad [string map {opes_metad bias} $good]
+check_match "check: bias block" "{\"bias \{ ... \}\" is not valid*}" [::cv_dashboard::llm_check_config $bad]
+check_match "check: unknown block" "{\"restraint \{*not a valid top-level block*}" \
+  [::cv_dashboard::llm_check_config [string map {opes_metad restraint} $good]]
+check_match "check: unknown colvar" "*uses the colvar \"rgx\"*" \
+  [::cv_dashboard::llm_check_config [string map {"colvars rg" "colvars rgx"} $good]]
+check_match "check: no colvars line" "*has no \"colvars\" line*" \
+  [::cv_dashboard::llm_check_config [string map {"colvars rg" ""} $good]]
+check_match "check: missing brace" "*1 closing brace(s)*missing*" \
+  [lindex [::cv_dashboard::llm_check_config [string range $good 0 end-3]] 0]
+check_match "check: extra brace" "*without a matching opening brace*" \
+  [lindex [::cv_dashboard::llm_check_config "$good\n\}"] 0]
+check "check: braces in comments ignored" \
+  [::cv_dashboard::llm_check_config "# a \{ b\n$good"] {}
+check "check: keywords are case-insensitive" \
+  [::cv_dashboard::llm_check_config [string map {colvar Colvar opes_metad OPES_metad} $good]] {}
+
 finish

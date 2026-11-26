@@ -9,6 +9,7 @@ body).
 Endpoints (POST):
   /anth/...          Anthropic Messages response (with non-ASCII text)
   /vmd/...           Anthropic Messages response with a colvar for deca-alanine
+  /fixme/...         Anthropic response with mistakes, corrected when the problems are sent
   /err/...           HTTP 401 with an Anthropic error object
   /slow/...          OpenAI response after 5 s (for timeouts and cancellation)
   /trunc/...         OpenAI response reporting only 10 input tokens (truncated input)
@@ -78,6 +79,16 @@ class Handler(BaseHTTPRequestHandler):
                 {'type': 'thinking', 'thinking': ''},
                 {'type': 'text', 'text': 'ok ```colvars\ncolvar {\n    name d\n}\n``` é'}],
                 'stop_reason': 'end_turn', 'usage': {'input_tokens': 20}})
+        elif p.startswith('/fixme'):
+            # A mistaken configuration, then a correct one once the problems are sent back
+            last = body['messages'][-1]['content']
+            if '# Problems found by the Dashboard' in last:
+                text = 'Corrected:\n```colvars\n' + VMD_COLVAR + '```\n'
+            else:
+                text = ('```colvars\n' + VMD_COLVAR.replace('resid 10 and name CA', 'resname LIG')
+                        + 'bias {\n    name b\n    colvars end_to_end\n}\n```\n')
+            self.reply(200, {'content': [{'type': 'text', 'text': text}],
+                             'stop_reason': 'end_turn'})
         elif p.startswith('/vmd'):
             self.reply(200, {'content': [{'type': 'text', 'text':
                 'Here is the colvar:\n```colvars\n' + VMD_COLVAR + '```\n'
