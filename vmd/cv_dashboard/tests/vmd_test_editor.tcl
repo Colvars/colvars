@@ -117,6 +117,20 @@ check "failure: request restored" [$panel.request get 1.0 end-1c] "Add a harmoni
 check "failure: dialog" [llength $::dialogs] 1
 $panel.request delete 1.0 end
 
+# While a request runs, the status shows the elapsed time (/slow replies after 5 s)
+set ::cv_dashboard::llm_format openai
+set ::cv_dashboard::llm_url $base/slow/v1/chat/completions
+$panel.request insert 1.0 "Slow request"
+::cv_dashboard::llm_generate colvar
+after 2500 { set ::waited 1 }
+vwait ::waited
+check_match "slow: elapsed time" "Waiting for test-model... ? s" [$panel.status cget -text]
+wait_request
+check "slow: timer stopped" $::cv_dashboard::llm_tick_id ""
+check "slow: status updated" [string match "Waiting*" [$panel.status cget -text]] 0
+set ::cv_dashboard::llm_format anthropic
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+
 ::cv_dashboard::llm_new_conversation colvar
 check "new conversation: log cleared" [$panel.log get 1.0 end-1c] ""
 ::cv_dashboard::edit_apply colvar
