@@ -180,7 +180,10 @@ ${indent}${indent}group2 { atomNumbers 3 4 }\n${indent}}\n}\n"
   grid $templates -sticky ew
   grid $helpers -sticky ew
   grid $docs -sticky ew
+  grid configure $assistant -sticky nsew
   grid columnconfigure $w.editor.fl 0 -weight 1
+  # The conversation log takes the extra height
+  grid rowconfigure $w.editor.fl [dict get [grid info $assistant] -row] -weight 1
 
 
   # Right frame: text widget w scrollbar and Apply/Cancel buttons
@@ -700,16 +703,19 @@ proc ::cv_dashboard::edit_bias { {add false} {biases ""} {cvs ""} } {
   ############# AI assistant ######################################
   # Created before the text widget it updates, which it only needs by name
   grid [llm_panel $w.bias_editor $w.bias_editor.text bias] -row $gridrow -columnspan 3 \
-    -sticky ew -pady 2 -padx 2
+    -sticky nsew -pady 2 -padx 2
+  # The conversation log and the config text share the extra height
+  grid rowconfigure $w.bias_editor $gridrow -weight 1
   incr gridrow
 
-  tk::text $w.bias_editor.text -undo 1 -yscrollcommand [list $w.bias_editor.vsb set] -background white -font "Helvetica 12"
+  tk::text $w.bias_editor.text -height 15 -undo 1 -yscrollcommand [list $w.bias_editor.vsb set] -background white -font "Helvetica 12"
   ttk::scrollbar $w.bias_editor.vsb -orient vertical -command [list $w.bias_editor.text yview]
   $w.bias_editor.text insert 1.0 $cfg
   set ::cv_dashboard::being_edited $biases
 
   grid $w.bias_editor.text -row $gridrow -columnspan 3 -sticky nsew
   grid $w.bias_editor.vsb -row $gridrow -column 3 -sticky nsew
+  grid rowconfigure $w.bias_editor $gridrow -weight 1
   incr gridrow
 
   # Ctrl-s anywhere in the window saves/applies
@@ -734,7 +740,6 @@ proc ::cv_dashboard::edit_bias { {add false} {biases ""} {cvs ""} } {
   grid columnconfigure $w.bias_editor 0 -weight 1
   grid columnconfigure $w.bias_editor 1 -weight 1
   grid columnconfigure $w.bias_editor 2 -weight 1
-  grid rowconfigure $w.bias_editor 0 -weight 1
 }
 
 
