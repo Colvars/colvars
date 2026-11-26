@@ -95,6 +95,30 @@ check_match "fix: editing context sent" "*opened to create new objects*" $sent
 check_match "fix: request" "*# Request\nCorrect the configuration*" $sent
 check "fix: error cleared" [list $::cv_dashboard::llm_apply_error(colvar) [$panel.fix cget -state]] {{} disabled}
 check_match "fix: editor replaced" "colvar \{\n    name end_to_end*" [$editor.fr.text get 1.0 end]
+
+# Conversation log: Apply error, request, reply text and a placeholder for the config
+set log [$panel.log get 1.0 end-1c]
+check_match "log: apply error" "Apply failed:\n*no valid components*" $log
+check_match "log: request" "*\nYou\nCorrect the configuration so that it applies without this error.\n*" $log
+check_match "log: reply" "*\nAssistant\nHere is the colvar:*Distance between the CA atoms*" $log
+check_match "log: placeholder" "*\\\[configuration placed in the editor, * lines\\\]\n" $log
+check "log: config not shown" [expr { [string first "name end_to_end" $log] < 0 }] 1
+check "log: request box cleared" [$panel.request get 1.0 end-1c] ""
+
+# A failed request is logged and the request text is given back
+set ::cv_dashboard::llm_url $base/err/v1/messages
+$panel.request insert 1.0 "Add a harmonic restraint"
+set ::dialogs [list]
+::cv_dashboard::llm_generate colvar
+wait_request
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+check_match "log: request failed" "*\nRequest failed: *\n" [$panel.log get 1.0 end-1c]
+check "failure: request restored" [$panel.request get 1.0 end-1c] "Add a harmonic restraint"
+check "failure: dialog" [llength $::dialogs] 1
+$panel.request delete 1.0 end
+
+::cv_dashboard::llm_new_conversation colvar
+check "new conversation: log cleared" [$panel.log get 1.0 end-1c] ""
 ::cv_dashboard::edit_apply colvar
 check "fix: applied" [dict get [rounded_values] end_to_end] 14.77
 
