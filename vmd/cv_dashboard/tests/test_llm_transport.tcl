@@ -126,4 +126,46 @@ set ::hide_curl 1
 check "no curl: https refused" [lindex [send anthropic https://api.anthropic.com/v1/messages] 0] error
 check_match "no curl: message" "*curl program was not found*http://*" [lindex $::result 1]
 
+# Detection of a local Ollama server at startup
+proc default_settings {} {
+  set ::cv_dashboard::llm_ollama_probed 0
+  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
+    ::cv_dashboard::llm_format ::cv_dashboard::llm_url ::cv_dashboard::llm_model
+  set ::cv_dashboard::llm_preset $::cv_dashboard::llm_default_preset
+}
+proc settings {} {
+  return [list $::cv_dashboard::llm_preset $::cv_dashboard::llm_format \
+            $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
+}
+# Wait for the detection query (no callback: poll until the settings change or time out)
+proc detect { url } {
+  set before [settings]
+  ::cv_dashboard::llm_detect_ollama $url
+  set ::waited 0
+  proc poll { before n } {
+    if { [settings] ne $before || $n >= 30 } { set ::waited 1 } else {
+      after 100 [list poll $before [incr n]]
+    }
+  }
+  poll $before 0
+  vwait ::waited
+}
+default_settings
+detect $base/ollama/api/chat
+# (llm_models_done, which fills the model list and picks the first model, is replaced above)
+check "ollama detected" [settings] [list "Ollama (local)" ollama $base/ollama/api/chat ""]
+check "ollama models passed on" $::models {ok {llama3.1:8b qwen2.5-coder:14b}}
+default_settings
+set expected [settings]
+set ::cv_dashboard::llm_ollama_probed 1
+detect $base/ollama/api/chat
+check "ollama: looked for once only" [settings] $expected
+default_settings
+detect http://127.0.0.1:1/api/chat
+check "ollama: no server, defaults kept" [settings] $expected
+default_settings
+set ::cv_dashboard::llm_model my-model
+detect $base/ollama/api/chat
+check "ollama: changed settings kept" [lindex [settings] end] my-model
+
 finish
