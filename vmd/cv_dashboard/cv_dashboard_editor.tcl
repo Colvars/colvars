@@ -191,6 +191,8 @@ ${indent}${indent}group2 { atomNumbers 3 4 }\n${indent}}\n}\n"
   tk::text $w.editor.fr.text -undo 1 -yscrollcommand [list $w.editor.fr.vsb set] -background white -font "Helvetica 12" -wrap "none"
   ttk::scrollbar $w.editor.fr.vsb -orient vertical -command [list $w.editor.fr.text yview]
   $w.editor.fr.text insert 1.0 $cfg
+  # A starting template is not sent to the AI assistant
+  set ::cv_dashboard::llm_template(colvar) [expr { $mode eq "-new" ? $cfg : "" }]
   set ::cv_dashboard::being_edited $cvs
   grid $w.editor.fr.text -row 0 -columnspan 4 -sticky nsew
   grid $w.editor.fr.vsb -row 0 -column 4 -sticky nsew
@@ -711,6 +713,8 @@ proc ::cv_dashboard::edit_bias { {add false} {biases ""} {cvs ""} } {
   tk::text $w.bias_editor.text -height 15 -undo 1 -yscrollcommand [list $w.bias_editor.vsb set] -background white -font "Helvetica 12"
   ttk::scrollbar $w.bias_editor.vsb -orient vertical -command [list $w.bias_editor.text yview]
   $w.bias_editor.text insert 1.0 $cfg
+  # A starting template is not sent to the AI assistant
+  set ::cv_dashboard::llm_template(bias) [expr { $add ? $cfg : "" }]
   set ::cv_dashboard::being_edited $biases
 
   grid $w.bias_editor.text -row $gridrow -columnspan 3 -sticky nsew

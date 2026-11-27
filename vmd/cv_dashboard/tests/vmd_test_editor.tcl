@@ -223,6 +223,31 @@ check "fix: applied" [dict get [rounded_values] end_to_end] 14.77
 # Editing an existing colvar: the context says that it is replaced on Apply
 ::cv_dashboard::edit_cv -cvs e
 check_match "edit: context" "*opened on existing objects*colvar e*" [::cv_dashboard::llm_editing_context colvar]
+check "edit: existing objects are not a template" $::cv_dashboard::llm_template(colvar) ""
 ::cv_dashboard::edit_cancel colvar
+
+# The starting template of a new editor is not sent; once edited, the text is sent
+proc sent_editor_state { type panel } {
+  $panel.request insert 1.0 "Distance between residues 1 and 10"
+  ::cv_dashboard::llm_generate $type
+  wait_request
+  set content [lindex [dict get $::cv_dashboard::llm_last_request($type) messages] end 1]
+  if { [string match "*The editor is currently empty.*" $content] } { return empty }
+  if { [string match "*Current editor content:*" $content] } { return content }
+  return unknown
+}
+::cv_dashboard::add_cv
+::cv_dashboard::llm_new_conversation colvar
+set template [$editor.fr.text get 1.0 end-1c]
+check "template: recorded" [expr { $template ne "" && $template eq $::cv_dashboard::llm_template(colvar) }] 1
+check "template: colvar template not sent" [sent_editor_state colvar $panel] empty
+set_editor_text "$template\n# edited"
+check "template: edited template sent" [sent_editor_state colvar $panel] content
+::cv_dashboard::edit_cancel colvar
+
+::cv_dashboard::add_bias
+set bias_panel .cv_dashboard_window.bias_editor.assistant
+check "template: bias template not sent" [sent_editor_state bias $bias_panel] empty
+::cv_dashboard::edit_cancel bias
 
 finish
