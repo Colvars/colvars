@@ -83,7 +83,7 @@ foreach transport { curl tcl } {
   check "$t anthropic headers" [list [dict get $req headers x-api-key] [dict get $req headers anthropic-version]] \
     {SECRETKEY 2026-10-21}
   check "$t request text (UTF-8)" [dict get [lindex [dict get $req body messages] end] content] "request é ✓ \{\}"
-  check "$t no temporary file left" $::cv_dashboard::llm_bodyfile ""
+  check "$t no temporary file left" [array size ::cv_dashboard::llm_request_file] 0
 
   check "$t openai reply" [send openai $base/v1/chat/completions] {ok hello}
   check "$t bearer key" [dict get [last_request] headers Authorization] "Bearer SECRETKEY"
