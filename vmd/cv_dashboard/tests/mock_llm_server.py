@@ -14,13 +14,17 @@ Endpoints (POST):
   /err/...           HTTP 401 with an Anthropic error object
   /slow/...          OpenAI response after 5 s (for timeouts and cancellation)
   /trunc/...         OpenAI response reporting only 10 input tokens (truncated input)
+  /ctx/...           HTTP 400 with a llama.cpp context size error
   /ollama/api/chat   native Ollama response
   /ollama/api/show   native Ollama model information (context length 32768)
   anything else      OpenAI chat/completions response "hello"
 Endpoints (GET):
   /bad/...           HTTP 400 with an error wrapped in an array (as Google Gemini does)
+  /err/...           HTTP 401 with an Anthropic error object
+  /slow/...          OpenAI model list after 1 s
   /anth/.../models   Anthropic model list
   /ollama/api/tags   native Ollama model list
+  /empty/api/tags    native Ollama model list without models
   anything else      OpenAI model list
 """
 
@@ -72,7 +76,12 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path
         if p.startswith('/slow'):
             time.sleep(5)
-        if p.startswith('/err'):
+        if p.startswith('/ctx'):
+            self.reply(400, {'error': {'code': 400, 'type': 'exceed_context_size_error',
+                                       'message': 'request (9000 tokens) exceeds the available '
+                                                  'context size (4096 tokens), try increasing it',
+                                       'n_prompt_tokens': 9000, 'n_ctx': 4096}})
+        elif p.startswith('/err'):
             self.reply(401, {'type': 'error', 'error': {'type': 'authentication_error',
                                                         'message': 'invalid x-api-key'}})
         elif p.startswith('/anth'):
@@ -118,13 +127,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.log_request_data(None)
         p = self.path
-        if p.startswith('/bad'):
+        if p.startswith('/slow'):
+            time.sleep(1)
+        if p.startswith('/err'):
+            self.reply(401, {'type': 'error', 'error': {'type': 'authentication_error',
+                                                        'message': 'invalid x-api-key'}})
+        elif p.startswith('/bad'):
             self.reply(400, [{'error': {'code': 400, 'message': 'Please pass a valid API key',
                                         'status': 'INVALID_ARGUMENT'}}])
         elif p.startswith('/anth'):
             self.reply(200, {'data': [{'id': 'claude-opus-5-5', 'type': 'model'},
                                       {'id': 'claude-sonnet-5-5', 'type': 'model'}],
                              'has_more': False})
+        elif p == '/empty/api/tags':
+            self.reply(200, {'models': []})
         elif p == '/ollama/api/tags':
             self.reply(200, {'models': [{'name': 'qwen2.5-coder:14b'}, {'name': 'llama3.1:8b'}]})
         else:

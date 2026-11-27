@@ -16,16 +16,21 @@ namespace eval ::cv_dashboard {
   variable llm_presets [dict create \
     "Anthropic" [list anthropic "https://api.anthropic.com/v1/messages" "claude-sonnet-5-5"] \
     "OpenAI" [list openai "https://api.openai.com/v1/chat/completions" ""] \
-    "Google AI Studio" [list openai "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" ""] \
+    "Google AI Studio" [list openai "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" "gemini-3.1-flash-lite"] \
     "Ollama (local)" [list ollama "http://localhost:11434/api/chat" ""] \
+    "llama.cpp (local)" [list openai "http://localhost:8080/v1/chat/completions" ""] \
     "Custom (OpenAI-compatible)" [list openai "" ""] ]
   variable llm_lepton     ""  ;# Lepton support of the Colvars module: 1, 0, or unknown
   variable llm_models_chan   ""
-  variable llm_models_output ""
+  variable llm_get_output         ;# array: output accumulated from curl, by channel
+  array set llm_get_output {}
   variable llm_models        [list]
-  variable llm_default_preset "Anthropic" ;# unless a local Ollama server is found
+  variable llm_default_preset "Anthropic" ;# unless another provider answers at startup
   variable llm_preset     "Anthropic"
-  variable llm_ollama_probed 0   ;# the local Ollama server was looked for
+  variable llm_probed 0          ;# providers were probed at startup
+  variable llm_probe_id 0        ;# current round of probes (later answers of older ones are ignored)
+  variable llm_probe            ;# array: state of each probe in the current round
+  array set llm_probe {}
   variable llm_format     "anthropic"
   variable llm_url        "https://api.anthropic.com/v1/messages"
   variable llm_model      "claude-sonnet-5-5"
@@ -280,7 +285,57 @@ proc ::cv_dashboard::llm_abort { chan } {
     catch { fileevent $chan readable {} }
     # Non-blocking close does not wait for the curl process
     catch { close $chan }
+    unset -nocomplain ::cv_dashboard::llm_get_output($chan)
   }
+}
+
+
+# Start an asynchronous GET request, with curl or with the Tcl http package
+# headers: list of "Name: value" strings
+# When the request completes, callback is called with the handle and the output
+# (response text, then a line with the HTTP code) appended. Returns the handle (curl
+# channel or http token), to be passed to llm_abort to stop the request.
+# Errors (e.g. no way to reach this URL) are raised.
+proc ::cv_dashboard::llm_get_start { url headers timeout callback } {
+  set transport [llm_transport $url]
+  if { $transport eq "none" } {
+    error [llm_no_curl_message]
+  }
+  if { $transport eq "tcl" } {
+    return [llm_http_start $url $headers "" $timeout \
+              [list ::cv_dashboard::llm_get_http_done $callback]]
+  }
+  # Headers (possibly including a key) are fed to curl as a config on standard input,
+  # so that they do not appear in the process list
+  set config ""
+  foreach h $headers {
+    append config "header = \"[string map {\\ \\\\ \" \\\"} $h]\"\n"
+  }
+  set cmd [list | {*}[auto_execok curl] -sS --max-time $timeout -w "\n%{http_code}" -K - $url \
+             << $config 2>@1]
+  set chan [open $cmd r]
+  fconfigure $chan -encoding utf-8 -translation lf -blocking 0
+  set ::cv_dashboard::llm_get_output($chan) ""
+  fileevent $chan readable [list ::cv_dashboard::llm_get_readable $chan $callback]
+  return $chan
+}
+
+
+proc ::cv_dashboard::llm_get_readable { chan callback } {
+  append ::cv_dashboard::llm_get_output($chan) [read $chan]
+  if { ![eof $chan] } { return }
+  fconfigure $chan -blocking 1
+  catch { close $chan }
+  set output $::cv_dashboard::llm_get_output($chan)
+  unset ::cv_dashboard::llm_get_output($chan)
+  {*}$callback $chan $output
+}
+
+
+proc ::cv_dashboard::llm_get_http_done { callback token } {
+  set output [llm_http_output $token]
+  catch { ::http::cleanup $token }
+  {*}$callback $token $output
 }
 
 
@@ -440,10 +495,12 @@ proc ::cv_dashboard::llm_get_key {} {
   if { $::cv_dashboard::llm_key ne "" } {
     return $::cv_dashboard::llm_key
   }
-  if { [info exists ::env(COLVARS_LLM_API_KEY)] } {
-    return $::env(COLVARS_LLM_API_KEY)
-  }
-  set url $::cv_dashboard::llm_url
+  return [llm_provider_key $::cv_dashboard::llm_url]
+}
+
+
+# Key from the provider-specific environment variable for this URL, "" if none
+proc ::cv_dashboard::llm_provider_key { url } {
   if { [string match "https://api.anthropic.com/*" $url] && [info exists ::env(ANTHROPIC_API_KEY)] } {
     return $::env(ANTHROPIC_API_KEY)
   }
@@ -478,7 +535,7 @@ proc ::cv_dashboard::llm_send { system messages callback } {
   }
   if { $model eq "" } {
     {*}$callback error "Please set the model name in the AI assistant tab of the Dashboard\
-      (for a local Ollama server, one of the names listed by \"ollama list\")."
+      (for a local server, one of the names in the model list)."
     return
   }
 
@@ -588,6 +645,11 @@ proc ::cv_dashboard::llm_finish { format output callback } {
     set text "HTTP error $code:\n[string range $response 0 500]"
   } elseif { $status eq "error" && $code >= 400 } {
     set text "HTTP error $code: $text"
+  }
+  if { $status eq "error" && [string match "*exceeds the available context size*" $text] } {
+    # llama.cpp server: the context size is set when the server starts
+    append text "\n\nStart llama-server with a larger context (e.g. -c 16384), or start a\
+New conversation to send less."
   }
   set ::cv_dashboard::llm_input_warning ""
   if { $status ne "error" } {
@@ -1545,46 +1607,110 @@ proc ::cv_dashboard::llm_test_done { status text } {
 }
 
 
-# If a local Ollama server answers with at least one model, select it instead of the
-# default preset. The query runs in the background when the Dashboard is created, and the
-# settings are only changed if they still have their default values.
-# url: chat endpoint of the server (default: that of the Ollama preset)
-proc ::cv_dashboard::llm_detect_ollama { { url "" } } {
-  if { $::cv_dashboard::llm_ollama_probed } { return }
-  set ::cv_dashboard::llm_ollama_probed 1
-  if { $url eq "" } {
-    set url [lindex [dict get $::cv_dashboard::llm_presets "Ollama (local)"] 1]
+# Providers probed at startup, in order of preference: local servers first (requests stay
+# on this computer), then the online providers for which a key is set in their own
+# environment variable (so that no key is sent to another provider).
+# Returns a list of {preset url key}
+proc ::cv_dashboard::llm_probe_candidates {} {
+  set candidates [list]
+  foreach preset { "Ollama (local)" "llama.cpp (local)" } {
+    lappend candidates [list $preset [lindex [dict get $::cv_dashboard::llm_presets $preset] 1] ""]
   }
-  set murl [llm_models_url ollama $url]
-  if { [catch { package require http }] } { return }
-  catch {
-    ::http::geturl $murl -timeout 2000 -binary 1 \
-      -command [list ::cv_dashboard::llm_detect_ollama_done $url]
+  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" } {
+    set url [lindex [dict get $::cv_dashboard::llm_presets $preset] 1]
+    set key [llm_provider_key $url]
+    if { $key ne "" } { lappend candidates [list $preset $url $key] }
   }
+  return $candidates
 }
 
 
-proc ::cv_dashboard::llm_detect_ollama_done { url token } {
-  set output [llm_http_output $token]
-  ::http::cleanup $token
+# Select the first provider (in the order of the candidates) that answers with at least
+# one model, instead of the default preset. All candidates are queried at once in the
+# background when the Dashboard is created, with short time limits; the settings are only
+# changed if they still have their default values.
+# candidates: list of {preset url key}, url being the chat endpoint
+# (default: llm_probe_candidates)
+proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
+  if { $::cv_dashboard::llm_probed } { return }
+  set ::cv_dashboard::llm_probed 1
+  if { [llength $candidates] == 0 } {
+    set candidates [llm_probe_candidates]
+  }
+  set id [incr ::cv_dashboard::llm_probe_id]
+  array unset ::cv_dashboard::llm_probe
+  set ::cv_dashboard::llm_probe(candidates) $candidates
+  set i 0
+  foreach c $candidates {
+    lassign $c preset url key
+    set format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
+    set timeout [expr { [string match "*(local)" $preset] ? 2 : 5 }]
+    set ::cv_dashboard::llm_probe($i) pending
+    if { [catch {
+      set ::cv_dashboard::llm_probe(handle,$i) [llm_get_start [llm_models_url $format $url] \
+        [llm_models_headers $format $key] $timeout [list ::cv_dashboard::llm_probe_done $id $i $format]]
+    }] } {
+      set ::cv_dashboard::llm_probe($i) failed
+    }
+    incr i
+  }
+  llm_probe_select $id
+}
+
+
+proc ::cv_dashboard::llm_probe_done { id i format handle output } {
+  if { $id != $::cv_dashboard::llm_probe_id } { return }
+  unset -nocomplain ::cv_dashboard::llm_probe(handle,$i)
+  set ::cv_dashboard::llm_probe($i) failed
   set nl [string last "\n" $output]
-  if { [string range $output [expr { $nl + 1 }] end] ne "200" } { return }
-  lassign [llm_parse_models ollama [string range $output 0 [expr { $nl - 1 }]]] status names
-  if { $status ne "ok" || [llength $names] == 0 } { return }
-  # Leave the settings alone if they were changed in the meantime
-  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
-    format default_url model
-  if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
-       $::cv_dashboard::llm_format ne $format || $::cv_dashboard::llm_url ne $default_url || \
-       $::cv_dashboard::llm_model ne $model || $::cv_dashboard::llm_models_chan ne "" } {
+  if { [string trim [string range $output [expr { $nl + 1 }] end]] eq "200" } {
+    lassign [llm_parse_models $format [string range $output 0 [expr { $nl - 1 }]]] status names
+    if { $status eq "ok" && [llength $names] > 0 } {
+      set ::cv_dashboard::llm_probe($i) [list ok $names]
+    }
+  }
+  llm_probe_select $id
+}
+
+
+# Select the first candidate that answered, once all those before it have failed
+proc ::cv_dashboard::llm_probe_select { id } {
+  if { $id != $::cv_dashboard::llm_probe_id } { return }
+  set candidates $::cv_dashboard::llm_probe(candidates)
+  set chosen -1
+  for { set i 0 } { $i < [llength $candidates] } { incr i } {
+    # (not started yet if an answer came before all requests were sent)
+    if { ![info exists ::cv_dashboard::llm_probe($i)] } { return }
+    set state $::cv_dashboard::llm_probe($i)
+    if { $state eq "pending" } { return }
+    if { [lindex $state 0] eq "ok" } { set chosen $i; break }
+  }
+  # Stop the remaining probes
+  incr ::cv_dashboard::llm_probe_id
+  foreach name [array names ::cv_dashboard::llm_probe handle,*] {
+    llm_abort $::cv_dashboard::llm_probe($name)
+  }
+  if { $chosen < 0 } {
+    array unset ::cv_dashboard::llm_probe
     return
   }
-  set ::cv_dashboard::llm_preset "Ollama (local)"
-  set ::cv_dashboard::llm_format ollama
+  set names [lindex $::cv_dashboard::llm_probe($chosen) 1]
+  array unset ::cv_dashboard::llm_probe
+  lassign [lindex $candidates $chosen] preset url
+  # Leave the settings alone if they were changed in the meantime
+  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
+    default_format default_url default_model
+  if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
+       $::cv_dashboard::llm_format ne $default_format || $::cv_dashboard::llm_url ne $default_url || \
+       $::cv_dashboard::llm_model ne $default_model || $::cv_dashboard::llm_models_chan ne "" } {
+    return
+  }
+  set ::cv_dashboard::llm_preset $preset
+  set ::cv_dashboard::llm_format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
   set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model ""
+  set ::cv_dashboard::llm_model [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
   catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
-  # Fills the model list and selects the first model
+  # Fills the model list (and selects the first model of a local server)
   llm_models_done 0 ok $names
 }
 
@@ -1666,6 +1792,19 @@ proc ::cv_dashboard::llm_parse_models { format response } {
 }
 
 
+# Headers of a model list request
+proc ::cv_dashboard::llm_models_headers { format key } {
+  set headers [list]
+  if { $format eq "anthropic" } {
+    lappend headers "anthropic-version: 2026-10-21"
+    if { $key ne "" } { lappend headers "x-api-key: $key" }
+  } elseif { $key ne "" } {
+    lappend headers "Authorization: Bearer $key"
+  }
+  return $headers
+}
+
+
 # Query the model list from the current endpoint, asynchronously
 # With interactive = 1, errors are shown in a dialog; otherwise only in the AI assistant tab
 proc ::cv_dashboard::llm_list_models { interactive } {
@@ -1678,76 +1817,27 @@ proc ::cv_dashboard::llm_list_models { interactive } {
   }
   set format $::cv_dashboard::llm_format
   set murl [llm_models_url $format $::cv_dashboard::llm_url]
-  set transport [llm_transport $::cv_dashboard::llm_url]
-  if { $transport eq "none" } {
-    llm_models_done $interactive error [llm_no_curl_message]
-    return
-  }
   if { $murl eq "" } {
     llm_models_done $interactive error \
       "Cannot find the model list: the endpoint URL should end with /chat/completions, /messages, or /api/chat (Ollama)."
     return
   }
-  set key [llm_get_key]
-  set config ""
-  if { $format eq "anthropic" } {
-    append config "header = \"anthropic-version: 2026-10-21\"\n"
-    if { $key ne "" } { append config "header = \"x-api-key: [string map {\\ \\\\ \" \\\"} $key]\"\n" }
-  } elseif { $key ne "" } {
-    append config "header = \"Authorization: Bearer [string map {\\ \\\\ \" \\\"} $key]\"\n"
-  }
-  if { $transport eq "tcl" } {
-    set headers [list]
-    if { $format eq "anthropic" } {
-      lappend headers "anthropic-version: 2026-10-21"
-      if { $key ne "" } { lappend headers "x-api-key: $key" }
-    } elseif { $key ne "" } {
-      lappend headers "Authorization: Bearer $key"
-    }
-    if { [catch { set token [llm_http_start $murl $headers "" 20 \
-                               [list ::cv_dashboard::llm_models_http_done $format $interactive]] } err] } {
-      llm_models_done $interactive error "Could not send the request: $err"
-      return
-    }
-    set ::cv_dashboard::llm_models_chan $token
-    catch { $status_label configure -text "Listing models..." }
-    return
-  }
-  set cmd [list | {*}[auto_execok curl] -sS --max-time 20 -w "\n%{http_code}" -K - $murl << $config 2>@1]
   if { [catch {
-    set chan [open $cmd r]
-    fconfigure $chan -encoding utf-8 -translation lf -blocking 0
+    set ::cv_dashboard::llm_models_chan [llm_get_start $murl [llm_models_headers $format [llm_get_key]] \
+      20 [list ::cv_dashboard::llm_models_got $format $interactive]]
   } err] } {
-    llm_models_done $interactive error "Could not run curl: $err"
+    llm_models_done $interactive error $err
     return
   }
-  set ::cv_dashboard::llm_models_chan $chan
-  set ::cv_dashboard::llm_models_output ""
   catch { $status_label configure -text "Listing models..." }
-  fileevent $chan readable [list ::cv_dashboard::llm_models_readable $chan $format $interactive]
 }
 
 
-proc ::cv_dashboard::llm_models_readable { chan format interactive } {
-  append ::cv_dashboard::llm_models_output [read $chan]
-  if { ![eof $chan] } { return }
-  fconfigure $chan -blocking 1
-  catch { close $chan }
+proc ::cv_dashboard::llm_models_got { format interactive handle output } {
+  # Ignore a query that was abandoned
+  if { $handle ne $::cv_dashboard::llm_models_chan } { return }
   set ::cv_dashboard::llm_models_chan ""
-  set output $::cv_dashboard::llm_models_output
-  set ::cv_dashboard::llm_models_output ""
   llm_models_finish $format $interactive $output
-}
-
-
-proc ::cv_dashboard::llm_models_http_done { format interactive token } {
-  if { $token ne $::cv_dashboard::llm_models_chan } {
-    catch { ::http::cleanup $token }
-    return
-  }
-  set ::cv_dashboard::llm_models_chan ""
-  llm_models_finish $format $interactive [llm_http_output $token]
-  catch { ::http::cleanup $token }
 }
 
 
@@ -1774,7 +1864,7 @@ proc ::cv_dashboard::llm_models_done { interactive status result } {
     catch { $settings.llm_model configure -values $result }
     catch { $settings.llm_models_status configure -text "[llength $result] model[expr {[llength $result] == 1 ? "" : "s"}] available" }
     # Local servers only list models that the user installed: pick one if none is set
-    if { $::cv_dashboard::llm_model eq "" && [string match "Ollama*" $::cv_dashboard::llm_preset] } {
+    if { $::cv_dashboard::llm_model eq "" && [string match "*(local)" $::cv_dashboard::llm_preset] } {
       set ::cv_dashboard::llm_model [lindex $result 0]
     }
   } else {
@@ -1837,7 +1927,7 @@ proc ::cv_dashboard::createAssistantTab { } {
   incr gridrow
   grid [ttk::label $tab.llm_key_text -font $::cv_dashboard::font -text "API key:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::entry $tab.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
-  grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set COLVARS_LLM_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   incr gridrow
   grid [ttk::label $tab.llm_timeout_text -font $::cv_dashboard::font -text "Timeout:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
@@ -1855,5 +1945,5 @@ proc ::cv_dashboard::createAssistantTab { } {
 
   grid remove $tab
 
-  llm_detect_ollama
+  llm_probe_providers
 }
