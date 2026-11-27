@@ -46,6 +46,13 @@ failed ("VMD crashed"), and the evaluation continues; replies are written to the
 as they arrive, so that the configuration that caused the crash can be found. Starting
 `run_eval.sh` again with the same `COLVARS_EVAL_OUT` resumes an interrupted evaluation.
 
+To compare evaluations, e.g. before and after a change of the instructions:
+```
+tclsh compare.tcl before=eval_1/results.tsv after=eval_2/results.tsv
+```
+With 3 runs per case, differences of one run in a case are mostly noise: look at totals
+and at cases that change consistently across models.
+
 Output, in `COLVARS_EVAL_OUT`: `results.tsv` (one line per run), `summary.txt` (per model,
 per case, and most frequent failures), `logs/` (conversation, final configuration and all
 replies of each run), `vmd_<system>.log`.
