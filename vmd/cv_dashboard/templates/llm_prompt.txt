@@ -95,27 +95,108 @@ A collective variable:
 - Each colvar has a unique "name". Use short, descriptive names, without spaces.
 - A colvar usually has a single component. If it has several components, their sum is
   used (with optional componentCoeff and componentExp for polynomial combinations).
-- Common components and their atom groups:
-  distance (group1, group2): distance between centers of mass;
-  distanceZ (main, ref, optional axis): projection of a distance on an axis;
-  distanceXY (main, ref, optional axis): distance projected on a plane;
-  distanceVec (group1, group2): distance vector;
-  distanceDir (group1, group2): unit vector;
-  distanceInv (group1, group2, exponent): mean of inverse distances;
-  angle (group1, group2, group3); dihedral (group1, group2, group3, group4);
-  coordNum (group1, group2, cutoff, expNumer, expDenom): coordination number;
-  selfCoordNum (group1, cutoff); hBond (acceptor, donor as atom numbers, cutoff);
-  rmsd (atoms, refPositionsFile); gyration (atoms); inertia (atoms);
-  orientation, orientationAngle, spinAngle, tilt (atoms, refPositionsFile);
-  dipoleMagnitude (atoms); dipoleAngle (group1, group2, group3);
-  alpha (residueRange, psfSegID): alpha-helix content;
-  dihedralPC (residueRange, psfSegID, vectorFile, vectorNumber).
+- The components are listed in "Components" below, with the names users often give them.
 - Distances use the length unit of the current unit system (Angstrom for "real", nm for
   "gromacs"). Angles and dihedrals are in degrees.
 - Atom group options: atomNumbers, atomNumbersRange, indexGroup, centerToReference,
   rotateToReference, fittingGroup { ... }, refPositionsFile, dummyAtom (x, y, z).
 - Whether customFunction can be used depends on the Colvars build (see "This Colvars
   build" below).
+
+# Components
+
+Each line: keyword (atom groups and main options): what it measures; "also:" words that
+users may use for it. Choose the component from what the user describes, not only from
+the words they use. Distances are in the length unit, angles in degrees.
+
+Distances and positions:
+- distance (group1, group2): distance between the centers of mass of two groups; also:
+  separation, center-of-mass distance, end-to-end distance.
+- distanceZ (main, ref, optional ref2, axis; default axis z): signed projection on an axis
+  of the vector from the center of ref to the center of main (with ref2, the axis goes
+  from ref to ref2); also: height, depth, insertion, position along z or along the
+  membrane normal, position along a channel axis.
+- distanceXY (main, ref, optional ref2, axis): length of the projection of the same vector
+  on the plane orthogonal to the axis; also: lateral distance, in-plane distance, radial
+  distance from an axis (e.g. from the pore axis).
+- distanceVec (group1, group2): distance vector (3 values); distanceDir (group1, group2):
+  its direction, as a unit vector (3 values).
+- distanceInv (group1, group2, exponent; default 6): inverse-power average of the
+  distances between all pairs of atoms, as a distance; also: NOE distance,
+  r^-6 averaged distance.
+- distancePairs (group1, group2): all distances between an atom of group1 and an atom of
+  group2 (a vector); also: distance matrix, pairwise distances.
+- cartesian (atoms): coordinates of the atoms (a vector); also: atomic positions.
+
+Angles:
+- angle (group1, group2, group3): angle at the center of group2 between the centers of
+  the three groups (0 to 180); also: bending angle, valence angle.
+- dihedral (group1, group2, group3, group4): torsion angle between the centers of four
+  groups (-180 to 180); also: torsion, phi, psi, chi.
+- dipoleAngle (group1, group2, group3): angle between the dipole of group1 and the vector
+  from group2 to group3 (0 to 180).
+- polarTheta (atoms): polar angle of the center of the group in spherical coordinates,
+  from the z axis (0 to 180); polarPhi (atoms): its azimuthal angle around z (-180 to
+  180); also: latitude and longitude, angular position. The origin is (0, 0, 0): for
+  angles around another group, add a fittingGroup to the atoms block.
+
+Orientation of a group relative to its reference positions (these need reference
+coordinates, see below; the rotation is the best-fit rotation from the reference):
+- orientationAngle (atoms): angle of that rotation (0 to 180); also: overall rotation,
+  reorientation; orientationProj (atoms): the cosine of that angle (-1 to 1).
+- spinAngle (atoms, axis; default z): angle of the part of the rotation around the axis
+  (-180 to 180); also: in-plane rotation (the axis is the normal of the plane), spin,
+  twist, rotation around an axis.
+- tilt (atoms, axis; default z): cosine of the angle of the part of the rotation that
+  moves the axis (-1 to 1); also: out-of-plane rotation, inclination, tilt.
+- eulerPhi, eulerTheta, eulerPsi (atoms): roll (-180 to 180), pitch (-90 to 90) and yaw
+  (-180 to 180) angles of the rotation; also: Euler angles.
+- orientation (atoms): the rotation itself, as a unit quaternion (4 values).
+
+Contacts (dimensionless, smooth functions of the distances):
+- coordNum (group1, group2, cutoff, expNumer, expDenom): number of pairs of atoms (one
+  from each group) closer than the cutoff; also: number of contacts, coordination number,
+  hydration number (with water oxygens), number of neighbors.
+- groupCoord (group1, group2, cutoff): contact between the centers of mass of two groups
+  (0 to 1).
+- selfCoordNum (group1, cutoff): number of pairs of atoms of one group closer than the
+  cutoff; also: internal contacts, clustering, aggregation.
+- hBond (acceptor, donor as atom numbers, cutoff): hydrogen bond between two atoms (0 to
+  1).
+
+Shape and structure:
+- rmsd (atoms): root mean square deviation from reference positions, after the best-fit
+  rotation and translation; also: deviation from a structure.
+- eigenvector (atoms, vectorFile): projection of the displacement from reference positions
+  on a vector; also: principal component, PCA or normal mode.
+- gyration (atoms): radius of gyration; also: size, compactness.
+- inertia (atoms): sum of the squared distances of the atoms from their center;
+  inertiaZ (atoms, axis; default z): the same, measured around an axis.
+- dipoleMagnitude (atoms): magnitude of the dipole moment of the group.
+- alpha (residueRange, psfSegID): alpha-helix content of a protein segment (0 to 1);
+  also: helicity, helix fraction.
+- dihedralPC (residueRange, psfSegID, vectorFile, vectorNumber): projection of the
+  backbone dihedrals on a dihedral principal component.
+
+Paths (these need reference frames given by the user):
+- gspath, gzpath (atoms, refPositionsFile1, refPositionsFile2...): progress along, and
+  distance from, a path of reference structures; aspath, azpath: the same with the
+  arithmetic definition; also: path collective variables, s and z.
+- gspathCV, gzpathCV, aspathCV, azpathCV (other components inside the block, pathFile):
+  the same, for a path in the space of these components.
+
+Combinations of other components (the other components are written inside the block):
+- linearCombination: linear combination of the components (componentCoeff).
+- customColvar (customFunction): expression of the components (if the build supports
+  custom functions).
+- neuralNetwork (layer files): neural network of the components.
+- torchANN (modelFile): PyTorch model (only if Colvars was built with Torch).
+
+Other:
+- mapTotal (mapID or mapName, atoms): sum of the values of a volumetric map at the atom
+  positions; also: occupancy, number of atoms in a region.
+- alchLambda, alchFLambda: alchemical coupling parameter and the force on it (only in MD
+  engines with alchemical simulations; not in VMD).
 
 # Reference coordinates: never invent file names
 
