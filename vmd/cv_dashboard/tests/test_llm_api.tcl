@@ -170,4 +170,11 @@ check "check: braces in comments ignored" \
 check "check: keywords are case-insensitive" \
   [::cv_dashboard::llm_check_config [string map {colvar Colvar opes_metad OPES_metad} $good]] {}
 
+# Placeholders left for the user
+check "placeholders: none" [::cv_dashboard::llm_placeholders "colvar {\n  name d\n}"] {}
+check "placeholders: listed once" [::cv_dashboard::llm_placeholders \
+  "z > <<z of the plane>> and z < << z of the plane >>\nrefPositionsFile <<reference file>>"] \
+  {{z of the plane} {reference file}}
+check "placeholders: not across lines" [::cv_dashboard::llm_placeholders "<<a\nb>>"] {}
+
 finish
