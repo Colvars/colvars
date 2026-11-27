@@ -54,7 +54,10 @@ rounds of the Dashboard), and records every reply. For each run:
 - `final_valid`: the same for the last reply, after the automatic corrections;
 - `content_ok`: the final configuration is valid and meets all the expectations of the case
   (components, biases, option values, atoms selected; see `cases.tcl`). Selected atoms are
-  compared with expected VMD selections, with an overlap of at least 80%;
+  compared with expected VMD selections, with an overlap of at least 80%. Placeholders
+  `<<...>>` (values left for the user) count as failures, except in cases where the request
+  lacks information (`missing_info`): there, asking the user without a configuration, or
+  leaving placeholders for the missing values, is also correct;
 - `rounds`, `seconds`: automatic correction rounds and time.
 
 A generated configuration may crash VMD (this is how the evaluation found crashes in
