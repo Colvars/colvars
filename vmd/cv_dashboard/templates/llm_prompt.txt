@@ -106,8 +106,7 @@ A collective variable:
 # Components
 
 Each line: keyword (atom groups and main options): what it measures; "also:" words that
-users may use for it. Choose the component from what the user describes, not only from
-the words they use. Distances are in the length unit, angles in degrees.
+users may use for it. Distances are in the length unit, angles in degrees.
 
 Distances and positions:
 - distance (group1, group2): distance between the centers of mass of two groups; also:
