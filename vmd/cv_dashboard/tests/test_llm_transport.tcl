@@ -176,7 +176,7 @@ check "no curl: https refused" [lindex [send anthropic https://api.anthropic.com
 check_match "no curl: message" "*curl program was not found*http://*" [lindex $::result 1]
 
 # Providers probed at startup: which ones, with which keys
-foreach v { ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY } {
+foreach v { ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY MISTRAL_API_KEY DEEPSEEK_API_KEY } {
   unset -nocomplain env($v)
 }
 set ::cv_dashboard::llm_key ""
