@@ -355,7 +355,7 @@ proc ::cv_dashboard::atoms_from_sel { source } {
   editor_replace $w.editor.fr.text \
 "${indent3}# Remove 2nd \"#\" below to update atom IDs when applying cfg or changing molecule
 ${indent3}## auto-updating selection: \"$seltext\"
-${indent3}[sel2cvatoms $sel]\n"
+${indent3}[sel2cvatoms $sel $indent3]\n"
   $sel delete
 }
 
@@ -848,15 +848,26 @@ proc ::cv_dashboard::cvs_from_traj {} {
 # Create Colvars-style atom selection from VMD atomselect object
 # Many optimizations are possible by detecting special cases
 # e.g. multiple contiguous ranges and atomNamesResidueRange
-proc ::cv_dashboard::sel2cvatoms { sel } {
+# Atom selection keyword for the atoms of sel; indent is the indentation of the line
+# Long lists of atom numbers are written on several lines, inside braces: very long lines
+# are hard to read, and crash VMD when Colvars prints them (VMD's message buffer is 8 kB)
+proc ::cv_dashboard::sel2cvatoms { sel { indent "" } } {
 
   set ids [$sel get serial]
   set n [$sel num]
   if { ($n > 2) &&  [expr [lindex $ids end] - [lindex $ids 0] == $n - 1] } {
     return "atomNumbersRange [lindex $ids 0]-[lindex $ids end]"
-  } else {
-    return "atomNumbers [$sel get serial]"
   }
+  set per_line 20
+  if { $n <= $per_line } {
+    return "atomNumbers $ids"
+  }
+  set text "atomNumbers \{"
+  for { set i 0 } { $i < $n } { incr i $per_line } {
+    append text "\n$indent    [lrange $ids $i [expr { $i + $per_line - 1 }]]"
+  }
+  append text "\n$indent\}"
+  return $text
 }
 
 
@@ -915,7 +926,7 @@ ${indent}# alpha carbon RMSD with respect to frame 0 of molecule [molinfo $molid
 ${indent}name $name
 ${indent}rmsd {
 ${indent}${indent}atoms {
-${indent}${indent}${indent}[sel2cvatoms $ref_atoms]
+${indent}${indent}${indent}[sel2cvatoms $ref_atoms ${indent}${indent}${indent}]
 ${indent}${indent}}
 ${indent}${indent}refPositionsFile $refFileName
 ${indent}}
@@ -930,7 +941,7 @@ ${indent}# alpha carbon radius of gyration
 ${indent}name $name
 ${indent}gyration {
 ${indent}${indent}atoms {
-${indent}${indent}${indent}[sel2cvatoms $ref_atoms]
+${indent}${indent}${indent}[sel2cvatoms $ref_atoms ${indent}${indent}${indent}]
 ${indent}${indent}}
 ${indent}}
 }"
@@ -944,7 +955,7 @@ ${indent}# orientation quaternion of ${description} with respect to first frame
 ${indent}name $name
 ${indent}orientation {
 ${indent}${indent}atoms {
-${indent}${indent}${indent}[sel2cvatoms $ref_atoms]
+${indent}${indent}${indent}[sel2cvatoms $ref_atoms ${indent}${indent}${indent}]
 ${indent}${indent}}
 ${indent}${indent}refPositionsFile $refFileName
 ${indent}}
@@ -959,7 +970,7 @@ ${indent}# orientation angle of ${description} with respect to first frame
 ${indent}name $name
 ${indent}orientationAngle {
 ${indent}${indent}atoms {
-${indent}${indent}${indent}[sel2cvatoms $ref_atoms]
+${indent}${indent}${indent}[sel2cvatoms $ref_atoms ${indent}${indent}${indent}]
 ${indent}${indent}}
 ${indent}${indent}refPositionsFile $refFileName
 ${indent}}
@@ -976,7 +987,7 @@ ${indent}# magnitude of ${description} dipole
 ${indent}name $name
 ${indent}dipoleMagnitude {
 ${indent}${indent}atoms {
-${indent}${indent}${indent}[sel2cvatoms $all_atoms]
+${indent}${indent}${indent}[sel2cvatoms $all_atoms ${indent}${indent}${indent}]
 ${indent}${indent}}
 ${indent}}
 }"
