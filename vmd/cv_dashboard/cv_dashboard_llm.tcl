@@ -46,6 +46,7 @@ namespace eval ::cv_dashboard {
   variable llm_max_tokens 16000  ;# Anthropic format only
   variable llm_max_context 16384 ;# largest context window requested from Ollama (tokens)
   variable llm_ollama_max_output 4096 ;# longest reply from Ollama (tokens)
+  variable llm_ollama_options ""  ;# extra Ollama options, JSON members (used by the evaluation)
   variable llm_model_context     ;# array: maximum context of Ollama models, by URL and name
   array set llm_model_context {}
   variable llm_sent_chars 0      ;# size of the last request, to detect truncated input
@@ -380,6 +381,9 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
     append body ",\"options\":\{\"num_predict\":$::cv_dashboard::llm_ollama_max_output"
     if { $num_ctx > 0 } {
       append body ",\"num_ctx\":$num_ctx"
+    }
+    if { $::cv_dashboard::llm_ollama_options ne "" } {
+      append body ",$::cv_dashboard::llm_ollama_options"
     }
     append body "\}"
     append body "\}"
@@ -974,36 +978,6 @@ atom names of the first copy; heavy atoms only for large residues):\n"
     }
   }
   $other delete
-
-  # Geometry in the current frame, for selections and axes relative to parts of the system
-  append ctx "Geometry in the current frame (VMD coordinates, Angstrom):\n"
-  foreach cat { protein nucleic water lipid ion } {
-    set sel [atomselect $molid $cat]
-    if { [$sel num] > 0 } {
-      lassign [measure center $sel] x y z
-      lassign [measure minmax $sel] min max
-      append ctx [format "  %s: center (%.1f, %.1f, %.1f), z from %.1f to %.1f\n" $cat $x $y $z \
-                    [lindex $min 2] [lindex $max 2]]
-    }
-    $sel delete
-  }
-  # Membrane: leaflets from the positions of the lipid phosphorus atoms
-  set p [atomselect $molid "lipid and name P"]
-  if { [$p num] > 1 } {
-    set zs [$p get z]
-    set zmid [expr { [tcl::mathop::+ {*}$zs] / [llength $zs] }]
-    set upper [list]
-    set lower [list]
-    foreach z $zs { if { $z > $zmid } { lappend upper $z } else { lappend lower $z } }
-    if { [llength $upper] > 0 && [llength $lower] > 0 } {
-      set zu [expr { [tcl::mathop::+ {*}$upper] / [llength $upper] }]
-      set zl [expr { [tcl::mathop::+ {*}$lower] / [llength $lower] }]
-      append ctx [format "  membrane: center at z = %.1f; phosphorus atoms (lipid and name P) of\
-the upper leaflet at z = %.1f (z > %.1f), of the lower leaflet at z = %.1f (z < %.1f)\n" \
-                    $zmid $zu $zmid $zl $zmid]
-    }
-  }
-  $p delete
 
   # Selection texts of representations
   set numreps [molinfo $molid get numreps]

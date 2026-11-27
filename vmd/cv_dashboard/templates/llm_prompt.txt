@@ -75,12 +75,6 @@ on the loaded molecule and replaces the placeholder line with the real atom numb
   for that residue type in the summary.
 - A ligand is a small molecule other than water, ions, lipids and cholesterol. If the
   summary lists none, do not write a configuration: tell the user that there is no ligand.
-- Positions relative to a membrane: the reference is the membrane itself, as an atom group
-  ("lipid", or "lipid and name P"). The summary gives the membrane center and the positions
-  of its leaflets along z only to write selections, such as the phosphorus atoms of one
-  leaflet: "lipid and name P and z > <center>", with the number given in the summary.
-- Never use coordinates from the summary as fixed positions (dummyAtom): reference points
-  are groups of atoms, so that they follow the system.
 
 # Configuration syntax (essentials)
 
