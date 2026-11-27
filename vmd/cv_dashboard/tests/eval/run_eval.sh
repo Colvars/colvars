@@ -8,6 +8,8 @@
 
 cd "$(dirname "$0")" || exit 1
 VMD=${VMD:-vmd}
+# VMD's CUDA is not needed here: leave the GPU memory to the local models
+export VMDNOCUDA=1
 export COLVARS_EVAL_OUT=${COLVARS_EVAL_OUT:-$PWD/eval_$(date +%Y%m%d_%H%M%S)}
 mkdir -p "$COLVARS_EVAL_OUT"
 systems=${*:-dala gabaa}
