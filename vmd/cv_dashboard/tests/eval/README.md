@@ -40,6 +40,12 @@ rounds of the Dashboard), and records every reply. For each run:
   compared with expected VMD selections, with an overlap of at least 80%;
 - `rounds`, `seconds`: automatic correction rounds and time.
 
+A generated configuration may crash VMD (this is how the evaluation found crashes in
+Colvars and VMD): `run_eval.sh` then starts VMD again, the run in progress is recorded as
+failed ("VMD crashed"), and the evaluation continues; replies are written to the run's log
+as they arrive, so that the configuration that caused the crash can be found. Starting
+`run_eval.sh` again with the same `COLVARS_EVAL_OUT` resumes an interrupted evaluation.
+
 Output, in `COLVARS_EVAL_OUT`: `results.tsv` (one line per run), `summary.txt` (per model,
 per case, and most frequent failures), `logs/` (conversation, final configuration and all
 replies of each run), `vmd_<system>.log`.
