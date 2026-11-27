@@ -1,14 +1,17 @@
 # Evaluation of the AI assistant of the Dashboard on the cases of cases.tcl, for one test
-# system, with models served by a local Ollama server. See README.md; normally started by
-# run_eval.sh.
+# system, with models served by a local Ollama server (default) or another provider. See
+# README.md; normally started by run_eval.sh.
 #
 # Environment variables:
 #   COLVARS_EVAL_SYSTEM  dala or gabaa (required)
-#   COLVARS_EVAL_MODELS  Ollama model names, separated by commas (default qwen2.5-coder:7b)
+#   COLVARS_EVAL_MODELS  model names, separated by commas (default qwen2.5-coder:7b)
 #   COLVARS_EVAL_RUNS    runs per case and model (default 3)
 #   COLVARS_EVAL_CASES   glob pattern selecting case ids (default *)
 #   COLVARS_EVAL_OUT     output directory (results.tsv and one log per run), required
-#   COLVARS_EVAL_URL     Ollama chat endpoint (default http://localhost:11434/api/chat)
+#   COLVARS_EVAL_FORMAT  request format: ollama (default), openai or anthropic
+#   COLVARS_EVAL_URL     chat endpoint (default http://localhost:11434/api/chat); the key
+#                        comes from the provider's environment variable (e.g. GEMINI_API_KEY)
+#   COLVARS_EVAL_OPTIONS Ollama options (default "temperature":0,"seed":1)
 
 set evaldir [file dirname [file normalize [expr { [info script] ne "" ? [info script] : [file join [pwd] run_eval.tcl] }]]]
 set dashdir [file dirname [file dirname $evaldir]]
@@ -67,7 +70,7 @@ proc tk_messageBox { args } {
   return ok
 }
 
-set ::cv_dashboard::llm_format ollama
+set ::cv_dashboard::llm_format [env_or COLVARS_EVAL_FORMAT ollama]
 set ::cv_dashboard::llm_url [env_or COLVARS_EVAL_URL http://localhost:11434/api/chat]
 set ::cv_dashboard::llm_privacy_ok 1
 set ::cv_dashboard::llm_input_warned 1
