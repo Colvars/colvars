@@ -27,7 +27,8 @@ With Ollama, use the "Ollama (local)" preset: it sets a context window large eno
 With llama.cpp, set the context size when starting the server, e.g. `llama-server -m model.gguf -c 16384`.
 A summary of the loaded molecule and the current configuration is sent with each request.
 The generated text replaces the editor contents and must be reviewed before pressing Apply.
-The instructions given to the model are in `templates/llm_prompt.txt`.
+The instructions given to the model are in `templates/llm_prompt.txt`; "Show prompt" displays
+the last request in full, as sent to the model.
 See http://colvars.github.io/colvars-refman-vmd/colvars-refman-vmd.html#sec:dashboard_ai_assistant
 
 ## Updating the Dashboard manually

@@ -276,6 +276,7 @@ If applying fails, the error message from Colvars is sent with the next request;
 Before a generated configuration is placed in the editor, the Dashboard checks it for frequent mistakes of language models: unbalanced braces, top-level blocks that are neither \texttt{colvar} nor a bias keyword (such as a \texttt{bias \{...\}} block), biases acting on undefined colvars, and auto-updating selections that are invalid or match no atoms of the loaded molecule.
 If no such problem is found, the configuration is loaded in Colvars as a test (under temporary names, so that existing objects are not affected, and then deleted), so that all keywords and values are checked by Colvars itself; messages from this test appear in the VMD console.
 Problems found are sent back to the model automatically, for up to two correction rounds; any that remain are listed in the conversation.
+The ``Show prompt'' button displays the last request exactly as it was sent to the model (instructions, context and conversation, but not the API key), with its reply, and can save it to a file.
 
 To avoid relying on atom numbers invented by the model, the assistant is instructed to describe atoms with VMD selection texts in auto-updating selections (see above), which the Dashboard converts into atom numbers when the configuration is applied.
 Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
