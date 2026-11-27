@@ -45,6 +45,7 @@ namespace eval ::cv_dashboard {
   variable llm_timeout    300    ;# seconds
   variable llm_max_tokens 16000  ;# Anthropic format only
   variable llm_max_context 16384 ;# largest context window requested from Ollama (tokens)
+  variable llm_ollama_max_output 4096 ;# longest reply from Ollama (tokens)
   variable llm_model_context     ;# array: maximum context of Ollama models, by URL and name
   array set llm_model_context {}
   variable llm_sent_chars 0      ;# size of the last request, to detect truncated input
@@ -373,9 +374,12 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
     if { $key ne "" } { lappend headers "x-api-key: $key" }
   } elseif { $format eq "ollama" } {
     set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\],\"stream\":false"
+    # The reply is limited, so that a model repeating itself does not run until the timeout
+    append body ",\"options\":\{\"num_predict\":$::cv_dashboard::llm_ollama_max_output"
     if { $num_ctx > 0 } {
-      append body ",\"options\":\{\"num_ctx\":$num_ctx\}"
+      append body ",\"num_ctx\":$num_ctx"
     }
+    append body "\}"
     append body "\}"
     if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
   } else {
@@ -706,7 +710,7 @@ e.g. OLLAMA_CONTEXT_LENGTH=16384 ollama serve."
 # enough for the input and the reply, in a few fixed sizes (changing the size reloads the
 # model), up to the Max context setting and the model's own maximum
 proc ::cv_dashboard::llm_ollama_num_ctx { url model chars } {
-  set need [expr { [llm_estimate_tokens $chars] + 4096 }]
+  set need [expr { [llm_estimate_tokens $chars] + $::cv_dashboard::llm_ollama_max_output }]
   set limit $::cv_dashboard::llm_max_context
   if { ![string is integer -strict $limit] || $limit < 2048 } { set limit 16384 }
   set model_max [llm_ollama_model_context $url $model]
@@ -1073,7 +1077,13 @@ or a bias keyword ([join $bias_keywords {, }])."
     }
     # Colvars used by a bias must exist
     if { [regexp -nocase -line {^\s*colvars\s+(.*?)\s*$} $body -> names] } {
-      foreach name $names {
+      if { [string first "\{" $names] >= 0 } {
+        lappend problems "The \"colvars\" line of the $keyword bias must list the names of colvars\
+defined in colvar \{ ... \} blocks: components cannot be defined inside a bias."
+        continue
+      }
+      # Words, not a Tcl list: the text comes from the model
+      foreach name [regexp -all -inline {\S+} $names] {
         if { $name ni $colvars } {
           lappend problems "The $keyword bias uses the colvar \"$name\", which is not defined in\
 the configuration nor among the existing colvars."
@@ -1158,7 +1168,8 @@ proc ::cv_dashboard::llm_dry_run { text } {
         if { [regexp -nocase {^(\s*name\s+)(\S+)(.*)$} $line -> pre name post] && $name in $names } {
           set line "$pre$name$suffix$post"
         } elseif { [regexp -nocase {^(\s*colvars\s+)(.*)$} $line -> pre list] } {
-          set line "$pre[join [lmap c $list { expr { $c in $names ? "$c$suffix" : $c } }] { }]"
+          set line "$pre[join [lmap c [regexp -all -inline {\S+} $list] {
+            expr { $c in $names ? "$c$suffix" : $c } }] { }]"
         }
       }
       append out "$line\n"
@@ -1546,7 +1557,8 @@ proc ::cv_dashboard::llm_done { type messages request round status text } {
 
   # Automatic check of the configuration; problems are sent back to the model
   set problems [list]
-  if { $nblocks > 0 } {
+  # (an unexpected error in the checks must not leave the panel waiting)
+  if { $nblocks > 0 && [catch {
     set problems [llm_check_config $cfg]
     # Then the complete check by Colvars itself
     if { [llength $problems] == 0 } {
@@ -1556,6 +1568,9 @@ proc ::cv_dashboard::llm_done { type messages request round status text } {
 test:\n[llm_truncate $dry_error 1500]"
       }
     }
+  } err] } {
+    puts "Colvars Dashboard: error in the automatic check of the configuration: $err"
+    set problems [list]
   }
   if { [llength $problems] > 0 } {
     set list "- [join $problems "\n- "]"
