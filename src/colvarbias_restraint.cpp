@@ -338,7 +338,11 @@ colvarbias_restraint_centers_moving::colvarbias_restraint_centers_moving(colvarm
 
 int colvarbias_restraint_centers_moving::init(std::string const &conf)
 {
-  colvarbias_restraint_centers::init(conf);
+  int error_code = colvarbias_restraint_centers::init(conf);
+  if (error_code != COLVARS_OK) {
+    // The centers are needed below
+    return error_code;
+  }
 
   if (cvm::debug()) {
     cvmodule->log("colvarbias_restraint: parsing target centers.\n");
@@ -347,8 +351,8 @@ int colvarbias_restraint_centers_moving::init(std::string const &conf)
   size_t i;
   if (get_keyval(conf, "targetCenters", target_centers, colvar_centers)) {
     if (target_centers.size() != num_variables()) {
-      cvmodule->error("Error: number of target centers does not match "
-                 "that of collective variables.\n", COLVARS_INPUT_ERROR);
+      return cvmodule->error("Error: number of target centers does not match "
+                             "that of collective variables.\n", COLVARS_INPUT_ERROR);
     }
     b_chg_centers = true;
     for (i = 0; i < target_centers.size(); i++) {
@@ -543,7 +547,10 @@ colvarbias_restraint_k_moving::colvarbias_restraint_k_moving(colvarmodule* cvmod
 
 int colvarbias_restraint_k_moving::init(std::string const &conf)
 {
-  colvarbias_restraint_k::init(conf);
+  int error_code = colvarbias_restraint_k::init(conf);
+  if (error_code != COLVARS_OK) {
+    return error_code;
+  }
 
   get_keyval(conf, "decoupling", b_decoupling, b_decoupling);
   if (b_decoupling) {
@@ -708,10 +715,14 @@ colvarbias_restraint_harmonic::colvarbias_restraint_harmonic(colvarmodule *cvmod
 
 int colvarbias_restraint_harmonic::init(std::string const &conf)
 {
-  colvarbias_restraint::init(conf);
-  colvarbias_restraint_moving::init(conf);
-  colvarbias_restraint_centers_moving::init(conf);
-  colvarbias_restraint_k_moving::init(conf);
+  // Each step uses what the previous ones defined: stop at the first error
+  int error_code = colvarbias_restraint::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_moving::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_centers_moving::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_k_moving::init(conf);
+  if (error_code != COLVARS_OK) {
+    return error_code;
+  }
 
   cvmodule->cite_feature("Harmonic colvar bias implementation");
 
@@ -1313,10 +1324,14 @@ colvarbias_restraint_linear::colvarbias_restraint_linear(colvarmodule *cvmodule_
 
 int colvarbias_restraint_linear::init(std::string const &conf)
 {
-  colvarbias_restraint::init(conf);
-  colvarbias_restraint_moving::init(conf);
-  colvarbias_restraint_centers_moving::init(conf);
-  colvarbias_restraint_k_moving::init(conf);
+  // Each step uses what the previous ones defined: stop at the first error
+  int error_code = colvarbias_restraint::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_moving::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_centers_moving::init(conf);
+  if (error_code == COLVARS_OK) error_code = colvarbias_restraint_k_moving::init(conf);
+  if (error_code != COLVARS_OK) {
+    return error_code;
+  }
 
   cvmodule->cite_feature("harmonicWalls colvar bias implementation");
 
