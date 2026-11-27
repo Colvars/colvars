@@ -80,6 +80,8 @@ namespace eval ::cv_dashboard {
   array set llm_history {}
   variable llm_apply_error      ;# array indexed by editor type: error of the last failed Apply
   array set llm_apply_error {}
+  variable llm_template         ;# array indexed by editor type: template the editor opened with
+  array set llm_template { colvar "" bias "" }
 }
 
 
@@ -1539,7 +1541,10 @@ Generated configurations can be wrong: always check them before use."]
   append content "[llm_colvars_context]\n"
   append content [llm_editing_context $type]
   set current [$text_widget get 1.0 end-1c]
-  if { [string trim $current] eq "" } {
+  # The starting template of a new editor is an example for people: the model writes the
+  # configuration from scratch
+  if { [string trim $current] eq "" ||
+       [string trim $current] eq [string trim $::cv_dashboard::llm_template($type)] } {
     append content "The editor is currently empty.\n"
   } else {
     append content "Current editor content:\n```colvars\n[llm_truncate $current 8000]\n```\n"

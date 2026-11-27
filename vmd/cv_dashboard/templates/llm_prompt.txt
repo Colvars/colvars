@@ -248,8 +248,7 @@ A bias acts on one or more colvars, given by name:
 With each request you get a summary of the molecule loaded in VMD (including the number
 of frames and any loaded coordinate files that contain all atoms), the current unit
 system, VMD representations and labels, existing colvars and biases, and the current text
-of the editor. When the editor holds only an unmodified template (for example a distance
-between atomNumbers 1 2 and 3 4), treat it as a placeholder and replace it.
+of the editor.
 
 Reference examples of correct syntax follow. Use them as models, with atom selections
 adapted to the user's molecule.
