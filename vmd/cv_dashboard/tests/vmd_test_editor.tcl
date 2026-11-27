@@ -190,6 +190,18 @@ check "empty terms" [::cv_dashboard::llm_empty_selection_terms "water and name O
 check "empty terms: not analyzed with parentheses" [::cv_dashboard::llm_empty_selection_terms "(water)"] {}
 check_match "empty selection message" "*no atoms at all matching: \"water\"*tell the user*" \
   [lindex [::cv_dashboard::llm_check_config [string map {"resid 10 and name CA" "water and name OH2"} [distance_cfg w 10]]] 0]
+# Long lists of atom numbers are written on several lines, and replaced again as a whole
+set rg_cfg "colvar {\n    name rg_bb\n    gyration {\n        atoms {\n            # auto-updating selection: \"name N CA C\"\n            atomNumbers 1\n        }\n    }\n}\n"
+set once [::cv_dashboard::substitute_atomselects $rg_cfg]
+check_match "atom list on several lines" "*atomNumbers \{\n                1 *\n            \}\n*" $once
+check "no long lines" [expr { [tcl::mathfunc::max {*}[lmap l [split $once \n] { string length $l }]] < 120 }] 1
+check "substituted again: same text" [string trimright [::cv_dashboard::substitute_atomselects $once]] [string trimright $once]
+::cv_dashboard::apply_config $once
+set bb [atomselect top "name N CA C"]
+check_close "atom list read by Colvars" [cv colvar rg_bb value] [measure rgyr $bb] 1e-6
+$bb delete
+cv colvar rg_bb delete
+
 check "dry run: direct test" [::cv_dashboard::llm_dry_run [distance_cfg end_to_end 10]] ""
 check "dry run: objects unchanged after direct test" [lsort [cv list]] $cvs_before
 

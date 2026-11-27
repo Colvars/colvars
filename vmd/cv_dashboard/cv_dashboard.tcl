@@ -479,7 +479,13 @@ proc ::cv_dashboard::substitute_atomselects { cfg_in } {
   set cfg ""
   set seltext ""
   set ref_frame ""
+  # Lines of a multi-line atom list being replaced: depth of braces still open
+  set skip_depth 0
   foreach line $lines {
+    if { $skip_depth > 0 } {
+      incr skip_depth [expr { [regexp -all {\{} $line] - [regexp -all {\}} $line] }]
+      continue
+    }
     # Reference positions: a comment "# reference positions: frame N" followed by
     # a refPositionsFile line, which is replaced with a file containing all atoms in frame N
     if { $ref_frame != "" && [regexp -nocase {^(\s*)refPositionsFile\M} $line match spaces] } {
@@ -512,7 +518,9 @@ Keeping atom numbers from existing configuration."
         set seltext ""
       } else {
         # Replace keyword, keeping indenting spaces
-        append cfg "${spaces}[sel2cvatoms $sel]\n"
+        append cfg "${spaces}[sel2cvatoms $sel $spaces]\n"
+        # Also replace the following lines of a list of atom numbers in braces
+        set skip_depth [expr { [regexp -all {\{} $line] - [regexp -all {\}} $line] }]
         # Forget seltext for next lines
         set seltext ""
       }
