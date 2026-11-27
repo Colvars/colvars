@@ -18,7 +18,7 @@ runs, in a plain Tcl shell (Tcl 8.6):
 - `test_llm_transport.tcl`: requests to a mock server (`mock_llm_server.py`, needs
   `python3`), through `curl` and through Tcl's `http` package (used without `curl`):
   replies, errors, timeout, cancellation, model lists, Ollama context window, warning
-  about truncated input.
+  about truncated input, choice of the provider at startup.
 
 Each test can also be run alone, e.g. `tclsh test_json.tcl`. A test script exits with a
 non-zero status if a check fails.
@@ -44,6 +44,9 @@ vmd -e vmd_test_editor.tcl
 - `vmd_test_ollama.tcl` (optional, about a minute): a real request to a local Ollama server
   (model from `OLLAMA_MODEL`, default `qwen2.5-coder:14b`). Its last checks depend on the
   quality of the model's reply.
+- `vmd_test_llamacpp.tcl` (optional, about a minute): the same with a llama.cpp server,
+  started beforehand with a large enough context (`llama-server -m model.gguf -c 16384`);
+  the chat endpoint is taken from `LLAMACPP_URL` (default `http://localhost:8080/v1/chat/completions`).
 
 Each script ends with a line `<test>: N checks, M failures`; failed checks start with `FAIL`.
 
