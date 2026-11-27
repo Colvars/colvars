@@ -932,8 +932,15 @@ proc ::cv_dashboard::llm_molecule_context {} {
     append ctx "  '$seg': chain $chains, resid [lindex $resids 0] to [lindex $resids end],\
 [llength $resids] residues ($resnames)\n"
     $sel delete
+    foreach c $chains { lappend chain_segs($c) $seg }
   }
   $all delete
+  foreach c [lsort [array names chain_segs]] {
+    if { [llength $chain_segs($c)] > 1 } {
+      append ctx "  (chain $c is shared by segments [join $chain_segs($c) {, }]: select one of\
+them by segname)\n"
+    }
+  }
 
   # Residue types other than protein and nucleic acids (water, ions, lipids, ligands...),
   # with the atom names to use in selections
@@ -1161,8 +1168,8 @@ the configuration nor among the existing colvars."
 \"[join $empty {", "}]\")"
         }
         append msg ": write a selection for the atoms that the user asked for, with names from the\
-molecule summary. If the molecule does not contain such atoms, do not write a configuration:\
-tell the user."
+molecule summary (check the atom names listed there for that residue type). Only if the\
+molecule does not contain such atoms at all, do not write a configuration: tell the user."
         lappend problems $msg
       }
     }
