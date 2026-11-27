@@ -51,15 +51,19 @@ compile_namd_target() {
 
     local ret_code
 
-    if [ -d /opt/charm ] ; then
-        rm -f charm
-        ln -s /opt/charm charm
-    else
-        echo "Error: Missing charm folder." >& 2
-        return 1
+    if [ -z "${CHARM_HOME}" ] ; then
+        if  [ -d /opt/charm ] ; then
+            # Location in the CI container
+            export CHARM_HOME=/opt/charm
+        fi
+        if [ -z "${CHARM_HOME}" ] && [ ! -d charm ] ; then
+            echo "Error: Missing charm folder." >& 2
+            return 1
+        fi
     fi
 
     local -a cmd=(./config ${dirname})
+    local CHARM_ARCH=""
 
     if [ "${dirname_prefix}" = "Linux-${arch_string}-g++-debug" ] ; then
         cat > arch/Linux-${arch_string}-g++-debug.arch <<EOF
@@ -74,11 +78,11 @@ EOF
     fi
 
     if [ "${label}" = "multicore" ] ; then
-        cmd+=(--charm-arch multicore-linux-${charm_arch_string})
+        CHARM_ARCH="multicore-linux-${charm_arch_string}"
     fi
 
     if [ "${label}" = "multicore-cuda" ] ; then
-        cmd+=(--charm-arch multicore-linux-${charm_arch_string})
+        CHARM_ARCH="multicore-linux-${charm_arch_string}"
         if [ -z "${CUDA_HOME}" ] ; then
             if hash nvcc >& /dev/null ; then
                 CUDA_HOME=$(which nvcc)
@@ -101,12 +105,17 @@ EOF
     fi
 
     if [ "${label}" = "mpi" ] ; then
-        cmd+=(--charm-arch mpi-linux-${charm_arch_string}-smp)
+        CHARM_ARCH="mpi-linux-${charm_arch_string}-smp"
     fi
 
     if [ "${label}" = "netlrts" ] ; then
-        cmd+=(--charm-arch netlrts-linux-${charm_arch_string}-smp)
+        CHARM_ARCH="netlrts-linux-${charm_arch_string}-smp"
     fi
+
+    if [ -n "${CHARM_HOME}" ] ; then
+        cmd+=(--charm-base ${CHARM_HOME})
+    fi
+    cmd+=(--charm-arch ${CHARM_ARCH})
 
     if [ -z "${TCL_HOME}" ] ; then
         if [ -f /usr/local/include/tcl.h ] ; then
