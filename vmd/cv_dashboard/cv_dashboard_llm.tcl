@@ -60,6 +60,8 @@ namespace eval ::cv_dashboard {
   variable llm_callback   ""
   variable llm_tick_id    ""     ;# timer updating the status while a request runs
   variable llm_check_rounds 2    ;# automatic correction rounds after a failed check
+  variable llm_last_request     ;# array indexed by editor type: last request sent, as a dict
+  array set llm_last_request {}
   variable llm_history          ;# array indexed by editor type: list of {role content}
   array set llm_history {}
   variable llm_apply_error      ;# array indexed by editor type: error of the last failed Apply
@@ -1345,7 +1347,10 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   grid $f.fix -row 2 -column 1 -sticky ew -pady 2 -padx 2
   grid $f.cancel -row 2 -column 2 -sticky ew -pady 2 -padx 2
   grid $f.new -row 2 -column 3 -columnspan 2 -sticky ew -pady 2 -padx 2
-  grid $f.status -row 3 -column 0 -columnspan 5 -sticky w -pady 0 -padx 2
+  grid $f.status -row 3 -column 0 -columnspan 3 -sticky w -pady 0 -padx 2
+  ttk::button $f.show -text "Show prompt" -style cv_link.TButton -padding "2 0 2 0" \
+    -command [list ::cv_dashboard::llm_show_prompt $type]
+  grid $f.show -row 3 -column 3 -columnspan 2 -sticky e -pady 0 -padx 2
   llm_update_hint $f
   foreach c { 0 1 2 3 } { grid columnconfigure $f $c -weight 1 }
   grid rowconfigure $f 0 -weight 1
@@ -1416,6 +1421,84 @@ proc ::cv_dashboard::llm_clear_log { type } {
   $log configure -state normal
   $log delete 1.0 end
   $log configure -state disabled
+}
+
+
+# Text of a recorded request (see llm_dispatch): everything sent to the model, and its reply
+proc ::cv_dashboard::llm_format_prompt { req } {
+  set chars [string length [dict get $req system]]
+  foreach m [dict get $req messages] { incr chars [string length [lindex $m 1]] }
+  set text "Request sent on [dict get $req time] to [dict get $req url]\n"
+  append text "Model: [dict get $req model] (API format: [dict get $req format])\n"
+  if { [dict get $req round] > 0 } {
+    append text "Automatic correction round [dict get $req round]\n"
+  }
+  append text "Size: $chars characters (about [llm_estimate_tokens $chars] tokens)\n"
+  append text "The API key and HTTP headers are not shown.\n"
+  append text "\n========== System prompt ==========\n\n[dict get $req system]\n"
+  set i 0
+  foreach m [dict get $req messages] {
+    lassign $m role content
+    append text "\n========== Message [incr i]: $role ==========\n\n$content\n"
+  }
+  if { [dict get $req status] eq "" } {
+    append text "\n========== Reply: not received yet ==========\n"
+  } else {
+    append text "\n========== Reply ([dict get $req status]) ==========\n\n[dict get $req reply]\n"
+  }
+  return $text
+}
+
+
+# Window showing the last request of an editor's assistant, for transparency and debugging
+proc ::cv_dashboard::llm_show_prompt { type } {
+  set w .cv_dashboard_window.prompt_$type
+  if { ![info exists ::cv_dashboard::llm_last_request($type)] } {
+    tk_messageBox -icon info -title "Colvars Dashboard: AI assistant" \
+      -parent [winfo toplevel [lindex $::cv_dashboard::llm_panels($type) 0]] \
+      -message "No request was sent from this editor yet."
+    return
+  }
+  set text [llm_format_prompt $::cv_dashboard::llm_last_request($type)]
+  if { ![winfo exists $w] } {
+    toplevel $w
+    tk::text $w.text -width 100 -height 40 -wrap word -font TkFixedFont \
+      -yscrollcommand [list $w.sb set] -background white
+    ttk::scrollbar $w.sb -orient vertical -command [list $w.text yview]
+    # Read-only, but text can be selected and copied
+    bind $w.text <1> [list focus $w.text]
+    ttk::button $w.save -text "Save..." -padding "2 0 2 0" \
+      -command [list ::cv_dashboard::llm_save_prompt $type]
+    ttk::button $w.close -text "Close" -padding "2 0 2 0" -command [list destroy $w]
+    grid $w.text -row 0 -column 0 -columnspan 2 -sticky nsew
+    grid $w.sb -row 0 -column 2 -sticky ns
+    grid $w.save -row 1 -column 0 -sticky e -pady 2 -padx 2
+    grid $w.close -row 1 -column 1 -sticky w -pady 2 -padx 2
+    grid rowconfigure $w 0 -weight 1
+    grid columnconfigure $w 0 -weight 1
+    grid columnconfigure $w 1 -weight 1
+  }
+  wm title $w "Last request to the AI assistant ([expr { $type eq "bias" ? "bias" : "colvar" }] editor)"
+  $w.text configure -state normal
+  $w.text delete 1.0 end
+  $w.text insert 1.0 $text
+  $w.text configure -state disabled
+  raise $w
+}
+
+
+proc ::cv_dashboard::llm_save_prompt { type } {
+  set file [tk_getSaveFile -parent .cv_dashboard_window.prompt_$type \
+    -title "Save the request" -initialfile "colvars_assistant_request.txt"]
+  if { $file eq "" } { return }
+  if { [catch {
+    set f [open $file w]
+    fconfigure $f -encoding utf-8
+    puts -nonewline $f [llm_format_prompt $::cv_dashboard::llm_last_request($type)]
+    close $f
+  } err] } {
+    tk_messageBox -icon error -title "Colvars Dashboard" -message "Could not save the file: $err"
+  }
 }
 
 
@@ -1516,7 +1599,14 @@ proc ::cv_dashboard::llm_dispatch { type messages request round } {
   lassign $::cv_dashboard::llm_panels($type) f text_widget
   $f.generate configure -state disabled
   $f.cancel configure -state normal
-  llm_send [llm_system_prompt] $messages \
+  set system [llm_system_prompt]
+  # Kept for "Show prompt"
+  set ::cv_dashboard::llm_last_request($type) [dict create \
+    time [clock format [clock seconds] -format "%Y-%m-%d %H:%M:%S"] \
+    format $::cv_dashboard::llm_format url $::cv_dashboard::llm_url \
+    model $::cv_dashboard::llm_model round $round system $system messages $messages \
+    status "" reply ""]
+  llm_send $system $messages \
     [list ::cv_dashboard::llm_done $type $messages $request $round]
   if { $::cv_dashboard::llm_chan ne "" } {
     llm_tick $type $::cv_dashboard::llm_model $::cv_dashboard::llm_format [clock seconds]
@@ -1547,6 +1637,10 @@ proc ::cv_dashboard::llm_tick { type model format start } {
 proc ::cv_dashboard::llm_done { type messages request round status text } {
   catch { after cancel $::cv_dashboard::llm_tick_id }
   set ::cv_dashboard::llm_tick_id ""
+  if { [info exists ::cv_dashboard::llm_last_request($type)] } {
+    dict set ::cv_dashboard::llm_last_request($type) status $status
+    dict set ::cv_dashboard::llm_last_request($type) reply $text
+  }
   lassign $::cv_dashboard::llm_panels($type) f text_widget
   if { ![winfo exists $f] } { return }
   $f.generate configure -state normal

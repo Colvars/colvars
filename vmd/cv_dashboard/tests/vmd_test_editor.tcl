@@ -118,6 +118,16 @@ check_match "log: placeholder" "*\\\[configuration placed in the editor, * lines
 check "log: config not shown" [expr { [string first "name end_to_end" $log] < 0 }] 1
 check "log: request box cleared" [$panel.request get 1.0 end-1c] ""
 
+# The last request can be shown in full
+set shown [::cv_dashboard::llm_format_prompt $::cv_dashboard::llm_last_request(colvar)]
+check_match "prompt: header" "Request sent on * to $base/vmd/v1/messages\nModel: test-model*" $shown
+check_match "prompt: system prompt" "*========== System prompt ==========\n\nYou are the configuration assistant*" $shown
+check_match "prompt: message with the error" "*========== Message 1: user ==========*# Error*no valid components*" $shown
+check_match "prompt: reply" "*========== Reply (ok) ==========\n\nHere is the colvar:*" $shown
+::cv_dashboard::llm_show_prompt colvar
+check "prompt: window" [string trim [.cv_dashboard_window.prompt_colvar.text get 1.0 end]] [string trim $shown]
+destroy .cv_dashboard_window.prompt_colvar
+
 # A failed request is logged and the request text is given back
 set ::cv_dashboard::llm_url $base/err/v1/messages
 $panel.request insert 1.0 "Add a harmonic restraint"
