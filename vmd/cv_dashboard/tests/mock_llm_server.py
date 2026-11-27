@@ -11,6 +11,7 @@ Endpoints (POST):
   /vmd/...           Anthropic Messages response with a colvar for deca-alanine
   /fixme/...         Anthropic response with mistakes, corrected when the problems are sent
   /dryrun/...        Anthropic response with an unknown component, corrected after the error
+  /placeholder/...   Anthropic response with a placeholder <<...>> in a selection
   /err/...           HTTP 401 with an Anthropic error object
   /slow/...          OpenAI response after 5 s (for timeouts and cancellation)
   /trunc/...         OpenAI response reporting only 10 input tokens (truncated input)
@@ -96,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
                 VMD_COLVAR.replace('distance {', 'distanze {')
             self.reply(200, {'content': [{'type': 'text', 'text': '```colvars\n' + cfg + '```\n'}],
                              'stop_reason': 'end_turn'})
+        elif p.startswith('/placeholder'):
+            cfg = VMD_COLVAR.replace('resid 10 and name CA', 'name CA and z > <<z of the reference plane>>')
+            self.reply(200, {'content': [{'type': 'text', 'text':
+                '```colvars\n' + cfg + '```\nGive the z position of the reference plane.'}],
+                'stop_reason': 'end_turn'})
         elif p.startswith('/fixme'):
             # A mistaken configuration, then a correct one once the problems are sent back
             last = body['messages'][-1]['content']

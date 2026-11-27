@@ -250,4 +250,25 @@ set bias_panel .cv_dashboard_window.bias_editor.assistant
 check "template: bias template not sent" [sent_editor_state bias $bias_panel] empty
 ::cv_dashboard::edit_cancel bias
 
+# Placeholders: shown to the user (not sent back to the model), no test run, Apply refused
+::cv_dashboard::add_cv
+::cv_dashboard::llm_new_conversation colvar
+set ::cv_dashboard::llm_url $base/placeholder/v1/messages
+$panel.request insert 1.0 "Distance of residue 1 from a plane"
+::cv_dashboard::llm_generate colvar
+wait_request
+set ::cv_dashboard::llm_url $base/vmd/v1/messages
+check "placeholder: no correction round" [dict get $::cv_dashboard::llm_last_request(colvar) round] 0
+check_match "placeholder: logged" "*1 placeholder(s) to replace before Apply: <<z of the reference plane>>*" \
+  [$panel.log get 1.0 end-1c]
+check "placeholder: highlighted" [$editor.fr.text get {*}[$editor.fr.text tag ranges placeholder]] \
+  "<<z of the reference plane>>"
+check_match "placeholder: status" "*replace the highlighted placeholders*" [$panel.status cget -text]
+set ::dialogs [list]
+set cvs_before [lsort [cv list]]
+::cv_dashboard::edit_apply colvar
+check_match "placeholder: Apply refused" "Replace the placeholders*" [lindex $::dialogs 0]
+check "placeholder: nothing applied" [list [lsort [cv list]] [winfo exists $editor]] [list $cvs_before 1]
+::cv_dashboard::edit_cancel colvar
+
 finish
