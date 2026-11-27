@@ -19,7 +19,14 @@ COLVARS_EVAL_CASES='*hydration*' ./run_eval.sh gabaa
 Variables: `COLVARS_EVAL_MODELS` (Ollama model names, separated by commas; default
 `qwen2.5-coder:7b`), `COLVARS_EVAL_RUNS` (runs per case and model; default 3),
 `COLVARS_EVAL_CASES` (glob pattern on case ids), `COLVARS_EVAL_OUT` (output directory;
-default `eval_<date>` here), `COLVARS_EVAL_URL` (Ollama chat endpoint), `VMD`.
+default `eval_<date>` here), `COLVARS_EVAL_URL` (Ollama chat endpoint),
+`COLVARS_EVAL_OPTIONS` (Ollama options added to each request, as JSON members; default
+`"temperature":0,"seed":1`), `VMD`.
+
+Sampling is deterministic by default, so that two evaluations differ because of the change
+being measured rather than by chance; repeated runs of a case then give mostly the same
+reply, and one run per case is enough for comparisons (`COLVARS_EVAL_RUNS=1`). Users of
+the Dashboard get the default sampling of the model, which this does not measure.
 
 ## Test systems
 
