@@ -19,6 +19,10 @@
 #     uses <colvar>          a bias acts on this colvar
 #     not_defined <colvar>   this colvar is not defined again
 #     noconfig               the reply has no configuration (the request is impossible)
+#     missing_info           the request lacks information that the context does not give:
+#                            also correct are a reply without configuration (the model asks),
+#                            or a configuration with placeholders <<...>> (then selections
+#                            are not compared)
 # Expected selections are evaluated with "subst" (e.g. [membrane_center]).
 # Every final configuration must also pass the automatic checks and load in Colvars,
 # except for noconfig cases.
@@ -83,6 +87,7 @@ case gabaa rotation_b {
 case gabaa membrane_thickness {
   request "membrane thickness: distance along z between the phosphorus atoms of the two leaflets"
   expect {
+    missing_info
     {component distanceZ}
     {selection "lipid and name P and z > [membrane_center]"}
     {selection "lipid and name P and z < [membrane_center]"}

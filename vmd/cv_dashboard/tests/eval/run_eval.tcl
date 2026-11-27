@@ -218,7 +218,7 @@ proc check_expectation { exp cfg } {
       if { [lindex $args 0] in [colvar_names $cfg] } { return "[lindex $args 0] defined again" }
       return ""
     }
-    noconfig {
+    noconfig - missing_info {
       return ""
     }
   }
@@ -233,9 +233,10 @@ proc reply_config { text } {
 }
 
 # Problems found by the automatic checks and the test run in Colvars
+# (without the test run if the configuration has placeholders, as in the Dashboard)
 proc config_problems { cfg } {
   set problems [::cv_dashboard::llm_check_config $cfg]
-  if { [llength $problems] == 0 } {
+  if { [llength $problems] == 0 && [llength [::cv_dashboard::llm_placeholders $cfg]] == 0 } {
     set err [::cv_dashboard::llm_dry_run $cfg]
     if { $err ne "" } { lappend problems "Colvars: [lindex [split $err \n] 0]" }
   }
@@ -346,13 +347,19 @@ foreach model $models {
         # Scoring
         set failures [list]
         set noconfig [expr { "noconfig" in [dict get $c expect] }]
+        set missing_info [expr { "missing_info" in [dict get $c expect] }]
         set first_cfg [reply_config [lindex $::replies 0 2]]
         set final_text [lindex $::replies end 2]
         set final_cfg [reply_config $final_text]
+        set placeholders [::cv_dashboard::llm_placeholders $final_cfg]
         if { [llength $::replies] == 0 || [lindex $::replies end 1] eq "error" } {
           lappend failures "request failed: [one_line [string range [lindex $::replies end 2] 0 150]]"
           set first_valid 0
           set final_valid 0
+        } elseif { $missing_info && $final_cfg eq "" } {
+          # The model asked the user for the missing information
+          set first_valid [expr { $first_cfg eq "" }]
+          set final_valid 1
         } elseif { $noconfig } {
           set first_valid [expr { $first_cfg eq "" }]
           set final_valid [expr { $final_cfg eq "" }]
@@ -364,8 +371,14 @@ foreach model $models {
           foreach p $problems { lappend failures "invalid: [one_line [string range $p 0 150]]" }
         }
         set content_ok $final_valid
+        if { [llength $placeholders] > 0 && !$missing_info } {
+          lappend failures "placeholder for available information: <<[join $placeholders {>>, <<}]>>"
+          set content_ok 0
+        }
         if { !$noconfig && $final_cfg ne "" } {
           foreach exp [dict get $c expect] {
+            # Selections completed by the user cannot be compared
+            if { [lindex $exp 0] eq "selection" && [llength $placeholders] > 0 } { continue }
             set f [check_expectation $exp $final_cfg]
             if { $f ne "" } {
               lappend failures $f
