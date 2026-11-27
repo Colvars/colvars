@@ -102,7 +102,6 @@ check "unknown token count" [::cv_dashboard::llm_check_input_size openai 0] ""
 # API key: provider variables are only used for their own hosts
 
 set ::cv_dashboard::llm_key ""
-unset -nocomplain ::env(COLVARS_LLM_API_KEY)
 set ::env(ANTHROPIC_API_KEY) akey
 set ::env(OPENAI_API_KEY) okey
 set ::env(GEMINI_API_KEY) gkey
@@ -116,8 +115,6 @@ foreach { url expected } {
   set ::cv_dashboard::llm_url $url
   check "key for $url" [::cv_dashboard::llm_get_key] $expected
 }
-set ::env(COLVARS_LLM_API_KEY) ckey
-check "COLVARS_LLM_API_KEY for any host" [::cv_dashboard::llm_get_key] ckey
 set ::cv_dashboard::llm_key typed
 check "typed key first" [::cv_dashboard::llm_get_key] typed
 

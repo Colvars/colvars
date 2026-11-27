@@ -1,6 +1,7 @@
 # Requests to a mock server (mock_llm_server.py, needs python3), through curl and through
 # the Tcl http package (used when curl is not available): replies, errors, timeout,
-# cancellation, model lists, Ollama context window, truncated input
+# cancellation, model lists, Ollama context window, truncated input, detection of local
+# servers
 # Run: tclsh test_llm_transport.tcl
 
 source [file join [file dirname [info script]] common.tcl]
@@ -88,6 +89,10 @@ foreach transport { curl tcl } {
   check "$t bearer key" [dict get [last_request] headers Authorization] "Bearer SECRETKEY"
 
   check "$t HTTP error" [send anthropic $base/err/v1/messages] {error {HTTP error 401: invalid x-api-key}}
+  lassign [send openai $base/ctx/v1/chat/completions] status text
+  check_match "$t llama.cpp context too small" \
+    "error HTTP error 400: request (9000 tokens) exceeds*Start llama-server with a larger context*" \
+    "$status $text"
   lassign [send openai http://127.0.0.1:1/v1/chat/completions] status text
   check_match "$t unreachable server" "error Could not reach http://127.0.0.1:1/*" "$status $text"
   lassign [send openai $base/slow/v1/chat/completions 1] status text
@@ -126,9 +131,21 @@ set ::hide_curl 1
 check "no curl: https refused" [lindex [send anthropic https://api.anthropic.com/v1/messages] 0] error
 check_match "no curl: message" "*curl program was not found*http://*" [lindex $::result 1]
 
-# Detection of a local Ollama server at startup
+# Providers probed at startup: which ones, with which keys
+foreach v { ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY } {
+  unset -nocomplain env($v)
+}
+set ::cv_dashboard::llm_key ""
+check "probes: local servers only without provider keys" \
+  [lmap c [::cv_dashboard::llm_probe_candidates] { lindex $c 0 }] {{Ollama (local)} {llama.cpp (local)}}
+set env(GEMINI_API_KEY) GKEY
+check "probes: provider key used for its own provider only" [lrange [::cv_dashboard::llm_probe_candidates] 2 end] \
+  [list [list "Google AI Studio" https://generativelanguage.googleapis.com/v1beta/openai/chat/completions GKEY]]
+unset env(GEMINI_API_KEY)
+
+# Probing at startup: the first candidate that answers with models is selected
 proc default_settings {} {
-  set ::cv_dashboard::llm_ollama_probed 0
+  set ::cv_dashboard::llm_probed 0
   lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
     ::cv_dashboard::llm_format ::cv_dashboard::llm_url ::cv_dashboard::llm_model
   set ::cv_dashboard::llm_preset $::cv_dashboard::llm_default_preset
@@ -137,10 +154,11 @@ proc settings {} {
   return [list $::cv_dashboard::llm_preset $::cv_dashboard::llm_format \
             $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
 }
-# Wait for the detection query (no callback: poll until the settings change or time out)
-proc detect { url } {
+# Wait for the probes (no callback: poll until the settings change or time out)
+# candidates: list of {preset url key}
+proc probe { candidates } {
   set before [settings]
-  ::cv_dashboard::llm_detect_ollama $url
+  ::cv_dashboard::llm_probe_providers $candidates
   set ::waited 0
   proc poll { before n } {
     if { [settings] ne $before || $n >= 30 } { set ::waited 1 } else {
@@ -150,22 +168,50 @@ proc detect { url } {
   poll $before 0
   vwait ::waited
 }
-default_settings
-detect $base/ollama/api/chat
-# (llm_models_done, which fills the model list and picks the first model, is replaced above)
-check "ollama detected" [settings] [list "Ollama (local)" ollama $base/ollama/api/chat ""]
-check "ollama models passed on" $::models {ok {llama3.1:8b qwen2.5-coder:14b}}
-default_settings
-set expected [settings]
-set ::cv_dashboard::llm_ollama_probed 1
-detect $base/ollama/api/chat
-check "ollama: looked for once only" [settings] $expected
-default_settings
-detect http://127.0.0.1:1/api/chat
-check "ollama: no server, defaults kept" [settings] $expected
-default_settings
-set ::cv_dashboard::llm_model my-model
-detect $base/ollama/api/chat
-check "ollama: changed settings kept" [lindex [settings] end] my-model
+set none http://127.0.0.1:1
+set ollama [list "Ollama (local)" $base/ollama/api/chat ""]
+set llamacpp [list "llama.cpp (local)" $base/llamacpp/v1/chat/completions ""]
+foreach transport { curl tcl } {
+  set ::hide_curl [expr { $transport eq "tcl" }]
+  if { [::cv_dashboard::llm_transport $base/] ne $transport } { continue }
+  set t "$transport:"
+  default_settings
+  probe [list $ollama $llamacpp]
+  # (llm_models_done, which fills the model list and picks the first model, is replaced above)
+  check "$t ollama selected" [settings] [list "Ollama (local)" ollama $base/ollama/api/chat ""]
+  check "$t ollama models passed on" $::models {ok {llama3.1:8b qwen2.5-coder:14b}}
+  default_settings
+  set expected [settings]
+  set ::cv_dashboard::llm_probed 1
+  probe [list $ollama]
+  check "$t probed once only" [settings] $expected
+  default_settings
+  probe [list [list "Ollama (local)" $none/api/chat ""]]
+  check "$t no server, defaults kept" [settings] $expected
+  default_settings
+  set ::cv_dashboard::llm_model my-model
+  probe [list $ollama]
+  check "$t changed settings kept" [lindex [settings] end] my-model
+  default_settings
+  probe [list [list "Ollama (local)" $none/api/chat ""] $llamacpp]
+  check "$t llama.cpp selected" [settings] [list "llama.cpp (local)" openai $base/llamacpp/v1/chat/completions ""]
+  check "$t llama.cpp models passed on" $::models {ok {model-a model-b}}
+  default_settings
+  probe [list [list "Ollama (local)" $base/empty/api/chat ""] $llamacpp]
+  check "$t ollama without models: llama.cpp selected" [lindex [settings] 0] "llama.cpp (local)"
+  # A slower candidate is still preferred to those after it
+  default_settings
+  probe [list [list "llama.cpp (local)" $base/slow/v1/chat/completions ""] $ollama]
+  check "$t slower first candidate preferred" [lindex [settings] 0] "llama.cpp (local)"
+  # Online provider, with the model of its preset, and its key
+  default_settings
+  probe [list [list "Ollama (local)" $none/api/chat ""] [list "Google AI Studio" $base/v1beta/openai/chat/completions GKEY]]
+  check "$t online provider selected" [settings] \
+    [list "Google AI Studio" openai $base/v1beta/openai/chat/completions gemini-3.1-flash-lite]
+  check "$t online provider key sent" [dict get [last_request] headers Authorization] "Bearer GKEY"
+  default_settings
+  probe [list [list "Anthropic" $base/err/v1/messages BADKEY] [list "Ollama (local)" $none/api/chat ""]]
+  check "$t provider refusing the key not selected" [settings] $expected
+}
 
 finish
