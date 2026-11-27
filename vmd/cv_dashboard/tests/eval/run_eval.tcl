@@ -71,6 +71,8 @@ set ::cv_dashboard::llm_format ollama
 set ::cv_dashboard::llm_url [env_or COLVARS_EVAL_URL http://localhost:11434/api/chat]
 set ::cv_dashboard::llm_privacy_ok 1
 set ::cv_dashboard::llm_input_warned 1
+# Deterministic sampling by default, so that differences between evaluations are not noise
+set ::cv_dashboard::llm_ollama_options [env_or COLVARS_EVAL_OPTIONS {"temperature":0,"seed":1}]
 
 # Record every reply of the model (round, status, text)
 rename ::cv_dashboard::llm_done ::cv_dashboard::llm_done_orig
