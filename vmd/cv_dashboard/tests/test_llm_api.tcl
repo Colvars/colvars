@@ -27,10 +27,10 @@ check "openai: bearer key" [lindex $headers 1] "Authorization: Bearer K"
 
 lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]] 16000 16384] body headers
 check "ollama: body with num_ctx" $body \
-  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false,"options":{"num_ctx":16384}}}
+  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false,"options":{"num_predict":4096,"num_ctx":16384}}}
 lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]]] body headers
 check "ollama: body without num_ctx" $body \
-  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false}}
+  {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false,"options":{"num_predict":4096}}}
 
 # Responses: {status text prompt_tokens}
 
@@ -157,6 +157,9 @@ check_match "check: missing brace" "*1 closing brace(s)*missing*" \
   [lindex [::cv_dashboard::llm_check_config [string range $good 0 end-3]] 0]
 check_match "check: extra brace" "*without a matching opening brace*" \
   [lindex [::cv_dashboard::llm_check_config "$good\n\}"] 0]
+# A component written inside a bias (seen with a small model): a problem, not a Tcl error
+check_match "check: component inside a bias" "*components cannot be defined inside a bias*" \
+  [::cv_dashboard::llm_check_config "harmonic {\n    colvars {\n        distanceZ {\n            main {\n                atomNumbers 1\n            }\n        }\n    }\n    centers 5.0\n}\n"]
 check "check: braces in comments ignored" \
   [::cv_dashboard::llm_check_config "# a \{ b\n$good"] {}
 check "check: keywords are case-insensitive" \
