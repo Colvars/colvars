@@ -472,6 +472,15 @@ proc ::cv_dashboard::edit_apply { type } {
 
   set cfg [$text get 1.0 end-1c]
 
+  # Placeholders left by the AI assistant must be replaced first
+  set missing [llm_placeholders $cfg]
+  if { [llength $missing] > 0 } {
+    tk_messageBox -icon error -title "Colvars Dashboard" -parent $window \
+      -message "Replace the placeholders <<...>> before applying:" \
+      -detail "<<[join $missing ">>\n<<"]>>"
+    return
+  }
+
   # Existing objects redefined by the editor, other than those opened in it,
   # are replaced after confirmation
   set replaced [list]

@@ -1060,6 +1060,17 @@ proc ::cv_dashboard::llm_config_blocks { text } {
 
 # Check a generated configuration for frequent mistakes of language models.
 # Returns a list of problems, as sentences for the model (empty if none found)
+# Placeholders <<...>> left by the model for information that only the user can give
+# (e.g. a position that is not in the context). Returns the list of their descriptions.
+proc ::cv_dashboard::llm_placeholders { text } {
+  set found [list]
+  foreach { match what } [regexp -all -inline {<<([^<>\n]*)>>} $text] {
+    if { [string trim $what] ni $found } { lappend found [string trim $what] }
+  }
+  return $found
+}
+
+
 proc ::cv_dashboard::llm_check_config { text } {
   set problems [list]
   set bias_keywords { abf abmd ALB harmonic harmonicWalls histogram histogramRestraint linear
@@ -1115,6 +1126,8 @@ the configuration nor among the existing colvars."
     foreach { match sel } [regexp -all -inline {#\s*auto-updating selection:\s*"([^"]*)"} $text] {
       if { $sel in $done } { continue }
       lappend done $sel
+      # (to be completed by the user)
+      if { [string first "<<" $sel] >= 0 } { continue }
       if { [catch { atomselect $::cv_dashboard::mol $sel } as] } {
         lappend problems "The selection \"$sel\" is not valid VMD selection syntax\
 ([lindex [split $as "\n"] 0])."
@@ -1642,6 +1655,18 @@ was placed in the editor\]"
 }
 
 
+# Highlight the placeholders <<...>> of the editor text
+proc ::cv_dashboard::llm_highlight_placeholders { text_widget } {
+  $text_widget tag configure placeholder -background "#ffe08a"
+  $text_widget tag remove placeholder 1.0 end
+  set index 1.0
+  while { [set start [$text_widget search -regexp -count length {<<[^<>\n]*>>} $index end]] ne "" } {
+    $text_widget tag add placeholder $start "$start + $length chars"
+    set index "$start + $length chars"
+  }
+}
+
+
 # Problems found by the automatic check of a configuration: the Dashboard's own checks,
 # then a test load in Colvars. Returns a list of messages for the model.
 proc ::cv_dashboard::llm_reply_problems { cfg } {
@@ -1649,7 +1674,8 @@ proc ::cv_dashboard::llm_reply_problems { cfg } {
   # (an unexpected error in the checks must not leave the panel waiting)
   if { [catch {
     set problems [llm_check_config $cfg]
-    if { [llength $problems] == 0 } {
+    # A configuration with placeholders cannot be loaded until the user completes it
+    if { [llength $problems] == 0 && [llength [llm_placeholders $cfg]] == 0 } {
       set dry_error [llm_dry_run $cfg]
       if { $dry_error ne "" } {
         lappend problems "Colvars reported an error when loading the configuration as a\
@@ -1716,6 +1742,16 @@ configuration.\n"]
     }
     llm_log $type system "Automatic check: problems remain, correct them before Apply:\n$short"
     set msg "Editor updated, but the automatic check found problems (see the conversation)"
+  }
+
+  set missing [llm_placeholders $cfg]
+  if { [llength $missing] > 0 } {
+    llm_log $type system "The configuration has [llength $missing] placeholder(s) to replace\
+before Apply: <<[join $missing {>>, <<}]>>"
+    if { [llength $problems] == 0 } {
+      set msg "Editor updated: replace the highlighted placeholders, then Apply"
+    }
+    llm_highlight_placeholders $text_widget
   }
 
   if { $status eq "truncated" } {

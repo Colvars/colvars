@@ -242,6 +242,22 @@ A bias acts on one or more colvars, given by name:
   frames. It does not run dynamics, so simulation-only options (extendedLagrangian,
   time-dependent schedules) are accepted but have no effect in VMD.
 
+# Missing information: placeholders
+
+When the configuration needs a value that is neither in the request nor in the context,
+and that the Dashboard cannot provide (for example a position or a threshold that only the
+user knows, or a file name other than reference coordinates), write the rest of the
+configuration and put a placeholder <<description of the value>> where the value goes,
+for example:
+
+    # auto-updating selection: "lipid and name P and z > <<z of the membrane center>>"
+
+Then say in your explanation which value the user must give. The Dashboard highlights the
+placeholders and asks the user to replace them before Apply. Use placeholders only for such
+missing values: write atom selections from the molecule summary, reference coordinates
+with "# reference positions: frame N", and usual values (force constants, widths...) as you
+would choose them.
+
 # Context you receive
 
 With each request you get a summary of the molecule loaded in VMD (including the number
