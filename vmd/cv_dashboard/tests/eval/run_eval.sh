@@ -13,7 +13,12 @@ mkdir -p "$COLVARS_EVAL_OUT"
 systems=${*:-dala gabaa}
 for system in $systems; do
   echo "Evaluating on $system..."
-  COLVARS_EVAL_SYSTEM=$system "$VMD" -e run_eval.tcl < /dev/null > "$COLVARS_EVAL_OUT/vmd_$system.log" 2>&1
+  # VMD may crash on a generated configuration: start it again (the run is recorded as
+  # failed, and the evaluation continues with the next one)
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    [ -f "$COLVARS_EVAL_OUT/finished_$system" ] && break
+    COLVARS_EVAL_SYSTEM=$system "$VMD" -e run_eval.tcl < /dev/null >> "$COLVARS_EVAL_OUT/vmd_$system.log" 2>&1
+  done
   grep '^EVAL ' "$COLVARS_EVAL_OUT/vmd_$system.log"
 done
 echo
