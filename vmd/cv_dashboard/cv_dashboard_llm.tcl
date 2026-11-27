@@ -17,6 +17,8 @@ namespace eval ::cv_dashboard {
     "Anthropic" [list anthropic "https://api.anthropic.com/v1/messages" "claude-sonnet-5-5"] \
     "OpenAI" [list openai "https://api.openai.com/v1/chat/completions" ""] \
     "Google AI Studio" [list openai "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" "gemini-3.1-flash-lite"] \
+    "Mistral" [list openai "https://api.mistral.ai/v1/chat/completions" "mistral-small-latest"] \
+    "DeepSeek" [list openai "https://api.deepseek.com/chat/completions" "deepseek-flash"] \
     "Ollama (local)" [list ollama "http://localhost:11434/api/chat" ""] \
     "llama.cpp (local)" [list openai "http://localhost:8080/v1/chat/completions" ""] \
     "Custom (OpenAI-compatible)" [list openai "" ""] ]
@@ -514,6 +516,12 @@ proc ::cv_dashboard::llm_provider_key { url } {
   }
   if { [string match "https://generativelanguage.googleapis.com/*" $url] && [info exists ::env(GEMINI_API_KEY)] } {
     return $::env(GEMINI_API_KEY)
+  }
+  if { [string match "https://api.mistral.ai/*" $url] && [info exists ::env(MISTRAL_API_KEY)] } {
+    return $::env(MISTRAL_API_KEY)
+  }
+  if { [string match "https://api.deepseek.com/*" $url] && [info exists ::env(DEEPSEEK_API_KEY)] } {
+    return $::env(DEEPSEEK_API_KEY)
   }
   return ""
 }
@@ -1599,7 +1607,7 @@ proc ::cv_dashboard::llm_probe_candidates {} {
   foreach preset { "Ollama (local)" "llama.cpp (local)" } {
     lappend candidates [list $preset [lindex [dict get $::cv_dashboard::llm_presets $preset] 1] ""]
   }
-  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" } {
+  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" "Mistral" "DeepSeek" } {
     set url [lindex [dict get $::cv_dashboard::llm_presets $preset] 1]
     set key [llm_provider_key $url]
     if { $key ne "" } { lappend candidates [list $preset $url $key] }
@@ -2066,7 +2074,7 @@ proc ::cv_dashboard::createAssistantTab { } {
   # Below the entry, where it does not widen the window
   incr gridrow
   grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font \
-    -text "Not saved. Can also be set in the environment variable\nANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY"] \
+    -text "Not saved. Can also be set in the environment variable\nANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY,\nMISTRAL_API_KEY or DEEPSEEK_API_KEY"] \
     -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
 
   incr gridrow

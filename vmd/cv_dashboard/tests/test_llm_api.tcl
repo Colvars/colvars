@@ -105,10 +105,14 @@ set ::cv_dashboard::llm_key ""
 set ::env(ANTHROPIC_API_KEY) akey
 set ::env(OPENAI_API_KEY) okey
 set ::env(GEMINI_API_KEY) gkey
+set ::env(MISTRAL_API_KEY) mkey
+set ::env(DEEPSEEK_API_KEY) dkey
 foreach { url expected } {
   https://api.anthropic.com/v1/messages akey
   https://api.openai.com/v1/chat/completions okey
   https://generativelanguage.googleapis.com/v1beta/openai/chat/completions gkey
+  https://api.mistral.ai/v1/chat/completions mkey
+  https://api.deepseek.com/chat/completions dkey
   https://example.com/v1/chat/completions ""
   http://localhost:11434/api/chat ""
 } {
