@@ -933,25 +933,68 @@ proc ::cv_dashboard::llm_molecule_context {} {
   }
   $all delete
 
-  # Residue names outside common categories (ligands, cofactors...), with atom names
-  set other [atomselect $molid "not (protein or nucleic or water or lipid or ion)"]
+  # Residue types other than protein and nucleic acids (water, ions, lipids, ligands...),
+  # with the atom names to use in selections
+  set other [atomselect $molid "not (protein or nucleic)"]
   if { [$other num] > 0 } {
-    append ctx "Other residues (resname: count, atom names of the first copy):\n"
+    append ctx "Residue types other than protein and nucleic acids (resname (category): copies,\
+atom names of the first copy; heavy atoms only for large residues):\n"
     set resnames [lsort -unique [$other get resname]]
     set i 0
     foreach rn $resnames {
-      if { [incr i] > 12 } { append ctx "  ... ([llength $resnames] residue names in total)\n"; break }
+      if { [incr i] > 20 } { append ctx "  ... ([llength $resnames] residue names in total)\n"; break }
       set sel [atomselect $molid "resname \"$rn\""]
       set residues [lsort -unique [$sel get residue]]
       $sel delete
       set first [atomselect $molid "residue [lindex $residues 0]"]
       set names [$first get name]
+      set category "other"
+      foreach cat { water ion lipid } {
+        set c [atomselect $molid "residue [lindex $residues 0] and $cat"]
+        if { [$c num] > 0 } { set category $cat }
+        $c delete
+      }
       $first delete
+      if { [llength $names] > 40 } {
+        set heavy [atomselect $molid "residue [lindex $residues 0] and noh"]
+        set names "[$heavy get name] (and hydrogens)"
+        $heavy delete
+      }
       if { [llength $names] > 80 } { set names "[lrange $names 0 79] ..." }
-      append ctx "  $rn: [llength $residues] ($names)\n"
+      append ctx "  $rn ($category): [llength $residues] ($names)\n"
     }
   }
   $other delete
+
+  # Geometry in the current frame, for selections and axes relative to parts of the system
+  append ctx "Geometry in the current frame (VMD coordinates, Angstrom):\n"
+  foreach cat { protein nucleic water lipid ion } {
+    set sel [atomselect $molid $cat]
+    if { [$sel num] > 0 } {
+      lassign [measure center $sel] x y z
+      lassign [measure minmax $sel] min max
+      append ctx [format "  %s: center (%.1f, %.1f, %.1f), z from %.1f to %.1f\n" $cat $x $y $z \
+                    [lindex $min 2] [lindex $max 2]]
+    }
+    $sel delete
+  }
+  # Membrane: leaflets from the positions of the lipid phosphorus atoms
+  set p [atomselect $molid "lipid and name P"]
+  if { [$p num] > 1 } {
+    set zs [$p get z]
+    set zmid [expr { [tcl::mathop::+ {*}$zs] / [llength $zs] }]
+    set upper [list]
+    set lower [list]
+    foreach z $zs { if { $z > $zmid } { lappend upper $z } else { lappend lower $z } }
+    if { [llength $upper] > 0 && [llength $lower] > 0 } {
+      set zu [expr { [tcl::mathop::+ {*}$upper] / [llength $upper] }]
+      set zl [expr { [tcl::mathop::+ {*}$lower] / [llength $lower] }]
+      append ctx [format "  membrane: center at z = %.1f; phosphorus atoms (lipid and name P) of\
+the upper leaflet at z = %.1f (z > %.1f), of the lower leaflet at z = %.1f (z < %.1f)\n" \
+                    $zmid $zu $zmid $zl $zmid]
+    }
+  }
+  $p delete
 
   # Selection texts of representations
   set numreps [molinfo $molid get numreps]
