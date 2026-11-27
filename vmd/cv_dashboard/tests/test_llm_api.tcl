@@ -31,6 +31,11 @@ check "ollama: body with num_ctx" $body \
 lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]]] body headers
 check "ollama: body without num_ctx" $body \
   {{"model":"m","messages":[{"role":"system","content":"SYS"},{"role":"user","content":"hi"}],"stream":false,"options":{"num_predict":4096}}}
+set ::cv_dashboard::llm_ollama_options {"temperature":0,"seed":1}
+lassign [::cv_dashboard::llm_build_request ollama m "" SYS [list [list user hi]]] body headers
+check "ollama: extra options" [dict get [::cv_dashboard::json_decode $body] options] \
+  {num_predict 4096 temperature 0 seed 1}
+set ::cv_dashboard::llm_ollama_options ""
 
 # Responses: {status text prompt_tokens}
 
