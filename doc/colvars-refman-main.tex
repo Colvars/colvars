@@ -288,7 +288,9 @@ The first of these that answers with at least one model is selected, in this ord
 For a local server, its first model is selected; for Google AI Studio, the default model is \texttt{gemini-3.1-flash-lite}.
 If none answers, the default is Anthropic.
 Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio or vLLM) can be used by choosing the ``openai'' format and entering its URL and model name.
-When a preset is chosen, or when the \textit{List models} button is pressed, the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
+When a preset is chosen, or when the endpoint URL or API key is changed (on leaving the field or pressing Return), the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
+This also checks the connection: the line below the model name says whether the server could be reached with these settings (or why not), and whether it offers the selected model.
+The \textit{Test model} button sends a minimal request to the selected model, and shows the time it took to reply; this checks that the model can be used with this key (e.g. within the quota of the account), and loads it in memory on a local server.
 The API key can be typed in the AI assistant tab (it is kept in memory only, not saved), or set in the environment variable of the provider: \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY} or \texttt{GEMINI\_API\_KEY}.
 Each of these variables is only used for its own provider's endpoint, so that a key is never sent to another service; other services (such as a custom OpenAI-compatible endpoint) need the key to be typed in.
 Requests are sent using the \texttt{curl} program (included in Linux distributions, macOS, and Windows~10 or later).
