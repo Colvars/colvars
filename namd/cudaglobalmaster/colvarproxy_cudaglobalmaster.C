@@ -51,8 +51,6 @@ public:
   void add_energy(cvm::real energy) override { mBiasEnergy += energy; }
   void clear_atom(int index) override;
   int setup() override;
-  /// Volumetric maps are not yet supported by this interface
-  int check_volmaps_available() override { return COLVARS_NOT_IMPLEMENTED; }
   int check_replicas_enabled() override;
   int replica_index() override;
   int num_replicas() override;
