@@ -13,7 +13,7 @@ check "anthropic: messages" [dict get $b messages] [list [list role user content
 check "anthropic: system" [dict get $b system] "sys \"q\""
 check "anthropic: fallbacks for Claude 5" [dict get $b fallbacks] default
 check "anthropic: headers" $headers [list "Content-Type: application/json" \
-  "anthropic-beta: server-side-fallback-2026-07-01" "anthropic-version: 2026-10-21" "x-api-key: KEY"]
+  "anthropic-version: 2026-10-21" "x-api-key: KEY" "anthropic-beta: server-side-fallback-2026-07-01"]
 
 lassign [::cv_dashboard::llm_build_request anthropic claude-haiku-4-5 "" s {}] body headers
 check "anthropic: no fallbacks for older models" [dict exists [::cv_dashboard::json_decode $body] fallbacks] 0

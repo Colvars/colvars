@@ -24,8 +24,10 @@ namespace eval ::cv_dashboard {
     "Custom (OpenAI-compatible)" [list openai "" ""] ]
   variable llm_lepton     ""  ;# Lepton support of the Colvars module: 1, 0, or unknown
   variable llm_models_chan   ""
-  variable llm_get_output         ;# array: output accumulated from curl, by channel
-  array set llm_get_output {}
+  variable llm_request_output     ;# array: output accumulated from curl, by channel
+  array set llm_request_output {}
+  variable llm_request_file       ;# array: temporary file of the request body, by channel
+  array set llm_request_file {}
   variable llm_models        [list]
   variable llm_models_state  ""  ;# result of the last model list: ok, error, or "" (none yet)
   variable llm_models_settings "" ;# {format url key} of the last model list
@@ -55,9 +57,7 @@ namespace eval ::cv_dashboard {
   variable llm_input_warned 0    ;# the warning dialog was shown in this session
 
   variable llm_privacy_ok 0      ;# user acknowledged that data is sent to the endpoint
-  variable llm_chan       ""     ;# channel of the running request, if any
-  variable llm_output     ""     ;# output accumulated from curl
-  variable llm_bodyfile   ""
+  variable llm_chan       ""     ;# handle of the running request, if any
   variable llm_callback   ""
   variable llm_tick_id    ""     ;# timer updating the status while a request runs
   variable llm_check_rounds 2    ;# automatic correction rounds after a failed check
@@ -226,9 +226,6 @@ proc ::cv_dashboard::json_parse_string {} {
 # Requests
 #################################################################
 
-# Build the request for the given format
-# messages: list of {role content} pairs (role is user or assistant)
-# Returns {body headers} where headers is a list of "Name: value" strings
 # How to reach this URL: curl (preferred), tcl (Tcl http package, plain http:// only,
 # used when curl is missing), or none
 proc ::cv_dashboard::llm_transport { url } {
@@ -245,6 +242,99 @@ proc ::cv_dashboard::llm_no_curl_message {} {
 providers); local servers with an http:// address (such as Ollama) work without it.\
 curl is included in Linux distributions, macOS and Windows 10 or later, or available\
 from https://curl.se"
+}
+
+
+# Start an asynchronous HTTP request, with curl or with the Tcl http package: POST of a
+# JSON body, or GET if body is empty. headers: list of "Name: value" strings.
+# When the request completes, callback is called with three arguments appended: the
+# handle, the HTTP code (000 if the server was not reached) and the response text (then
+# the error message). Returns the handle (curl channel or http token), to be passed to
+# llm_abort to stop the request. Errors (e.g. no way to reach this URL) are raised.
+proc ::cv_dashboard::llm_request_start { url headers body timeout callback } {
+  set transport [llm_transport $url]
+  if { $transport eq "none" } {
+    error [llm_no_curl_message]
+  }
+  if { $transport eq "tcl" } {
+    return [llm_http_start $url $headers $body $timeout \
+              [list ::cv_dashboard::llm_request_http_done $callback]]
+  }
+  set data [list]
+  set bodyfile ""
+  if { $body ne "" } {
+    # The body goes to a temporary file (created readable only by the user)
+    set fh [file tempfile bodyfile colvars_dashboard.json]
+    fconfigure $fh -encoding utf-8 -translation lf
+    puts -nonewline $fh $body
+    close $fh
+    set data [list --data-binary @$bodyfile]
+  }
+  # Headers (possibly including a key) are fed to curl as a config on standard input,
+  # so that they do not appear in the process list
+  set config ""
+  foreach h $headers {
+    append config "header = \"[string map {\\ \\\\ \" \\\"} $h]\"\n"
+  }
+  set cmd [list | {*}[auto_execok curl] -sS --max-time $timeout -w "\n%{http_code}" -K - \
+             {*}$data $url << $config 2>@1]
+  if { [catch { set chan [open $cmd r] } err] } {
+    if { $bodyfile ne "" } { catch { file delete $bodyfile } }
+    error "Could not run curl: $err"
+  }
+  fconfigure $chan -encoding utf-8 -translation lf -blocking 0
+  set ::cv_dashboard::llm_request_output($chan) ""
+  set ::cv_dashboard::llm_request_file($chan) $bodyfile
+  fileevent $chan readable [list ::cv_dashboard::llm_request_readable $chan $callback]
+  return $chan
+}
+
+
+proc ::cv_dashboard::llm_request_readable { chan callback } {
+  append ::cv_dashboard::llm_request_output($chan) [read $chan]
+  if { ![eof $chan] } { return }
+  # curl exits with nonzero status on errors; the messages are in the output (2>@1),
+  # followed by a line with the HTTP code
+  fconfigure $chan -blocking 1
+  catch { close $chan }
+  set output $::cv_dashboard::llm_request_output($chan)
+  llm_request_release $chan
+  set nl [string last "\n" $output]
+  {*}$callback $chan [string trim [string range $output [expr { $nl + 1 }] end]] \
+    [string range $output 0 [expr { $nl - 1 }]]
+}
+
+
+proc ::cv_dashboard::llm_request_http_done { callback token } {
+  lassign [llm_http_result $token] code response
+  catch { ::http::cleanup $token }
+  {*}$callback $token $code $response
+}
+
+
+# Forget the output and delete the body file of a curl request
+proc ::cv_dashboard::llm_request_release { chan } {
+  unset -nocomplain ::cv_dashboard::llm_request_output($chan)
+  if { [info exists ::cv_dashboard::llm_request_file($chan)] } {
+    if { $::cv_dashboard::llm_request_file($chan) ne "" } {
+      catch { file delete $::cv_dashboard::llm_request_file($chan) }
+    }
+    unset ::cv_dashboard::llm_request_file($chan)
+  }
+}
+
+
+# Stop a running request: curl channel or Tcl http token
+proc ::cv_dashboard::llm_abort { handle } {
+  if { [string match "::http::*" $handle] } {
+    catch { ::http::reset $handle }
+    catch { ::http::cleanup $handle }
+  } else {
+    catch { fileevent $handle readable {} }
+    # Non-blocking close does not wait for the curl process
+    catch { close $handle }
+    llm_request_release $handle
+  }
 }
 
 
@@ -270,88 +360,90 @@ proc ::cv_dashboard::llm_http_start { url headers body timeout callback } {
 }
 
 
-# Output of a completed Tcl http request in the same form as with curl:
-# response text, then a line with the HTTP code (000 if the server was not reached)
-proc ::cv_dashboard::llm_http_output { token } {
+# Result of a completed Tcl http request: {code response}, as with curl
+proc ::cv_dashboard::llm_http_result { token } {
   set status [::http::status $token]
   if { $status eq "ok" } {
-    return "[encoding convertfrom utf-8 [::http::data $token]]\n[::http::ncode $token]"
+    return [list [::http::ncode $token] [encoding convertfrom utf-8 [::http::data $token]]]
   }
   if { $status eq "timeout" } {
-    return "Request timed out\n000"
+    return [list 000 "Request timed out"]
   }
   # The error is a list: message, then Tcl error information
   set err [lindex [::http::error $token] 0]
   if { $err eq "" } { set err "Connection failed ($status)" }
-  return "$err\n000"
+  return [list 000 $err]
 }
 
 
-# Stop a running request: curl channel or Tcl http token
-proc ::cv_dashboard::llm_abort { chan } {
-  if { [string match "::http::*" $chan] } {
-    catch { ::http::reset $chan }
-    catch { ::http::cleanup $chan }
-  } else {
-    catch { fileevent $chan readable {} }
-    # Non-blocking close does not wait for the curl process
-    catch { close $chan }
-    unset -nocomplain ::cv_dashboard::llm_get_output($chan)
+# Provider-specific environment variables for API keys, by endpoint URL pattern
+# A key is only used for its provider's own host, to avoid sending it to another service
+namespace eval ::cv_dashboard {
+  variable llm_key_variables {
+    "https://api.anthropic.com/*" ANTHROPIC_API_KEY
+    "https://api.openai.com/*" OPENAI_API_KEY
+    "https://generativelanguage.googleapis.com/*" GEMINI_API_KEY
+    "https://api.mistral.ai/*" MISTRAL_API_KEY
+    "https://api.deepseek.com/*" DEEPSEEK_API_KEY
   }
 }
 
 
-# Start an asynchronous GET request, with curl or with the Tcl http package
-# headers: list of "Name: value" strings
-# When the request completes, callback is called with the handle and the output
-# (response text, then a line with the HTTP code) appended. Returns the handle (curl
-# channel or http token), to be passed to llm_abort to stop the request.
-# Errors (e.g. no way to reach this URL) are raised.
-proc ::cv_dashboard::llm_get_start { url headers timeout callback } {
-  set transport [llm_transport $url]
-  if { $transport eq "none" } {
-    error [llm_no_curl_message]
+# Names of the key variables, for the settings tab (three per line, to keep the tab narrow)
+proc ::cv_dashboard::llm_key_variables_text {} {
+  set names [dict values $::cv_dashboard::llm_key_variables]
+  set text ""
+  set n [llength $names]
+  for { set i 0 } { $i < $n } { incr i } {
+    if { $i == $n - 1 } {
+      append text " or "
+    } elseif { $i > 0 } {
+      append text [expr { $i % 3 == 0 ? ",\n" : ", " }]
+    }
+    append text [lindex $names $i]
   }
-  if { $transport eq "tcl" } {
-    return [llm_http_start $url $headers "" $timeout \
-              [list ::cv_dashboard::llm_get_http_done $callback]]
-  }
-  # Headers (possibly including a key) are fed to curl as a config on standard input,
-  # so that they do not appear in the process list
-  set config ""
-  foreach h $headers {
-    append config "header = \"[string map {\\ \\\\ \" \\\"} $h]\"\n"
-  }
-  set cmd [list | {*}[auto_execok curl] -sS --max-time $timeout -w "\n%{http_code}" -K - $url \
-             << $config 2>@1]
-  set chan [open $cmd r]
-  fconfigure $chan -encoding utf-8 -translation lf -blocking 0
-  set ::cv_dashboard::llm_get_output($chan) ""
-  fileevent $chan readable [list ::cv_dashboard::llm_get_readable $chan $callback]
-  return $chan
+  return $text
 }
 
 
-proc ::cv_dashboard::llm_get_readable { chan callback } {
-  append ::cv_dashboard::llm_get_output($chan) [read $chan]
-  if { ![eof $chan] } { return }
-  fconfigure $chan -blocking 1
-  catch { close $chan }
-  set output $::cv_dashboard::llm_get_output($chan)
-  unset ::cv_dashboard::llm_get_output($chan)
-  {*}$callback $chan $output
+# API key for the current settings
+proc ::cv_dashboard::llm_get_key {} {
+  if { $::cv_dashboard::llm_key ne "" } {
+    return $::cv_dashboard::llm_key
+  }
+  return [llm_provider_key $::cv_dashboard::llm_url]
 }
 
 
-proc ::cv_dashboard::llm_get_http_done { callback token } {
-  set output [llm_http_output $token]
-  catch { ::http::cleanup $token }
-  {*}$callback $token $output
+# Key from the provider-specific environment variable for this URL, "" if none
+proc ::cv_dashboard::llm_provider_key { url } {
+  foreach { pattern var } $::cv_dashboard::llm_key_variables {
+    if { [string match $pattern $url] && [info exists ::env($var)] } {
+      return $::env($var)
+    }
+  }
+  return ""
 }
 
 
+# Headers identifying the client to the API (version, key), for any request
+proc ::cv_dashboard::llm_auth_headers { format key } {
+  set headers [list]
+  if { $format eq "anthropic" } {
+    lappend headers "anthropic-version: 2026-10-21"
+    if { $key ne "" } { lappend headers "x-api-key: $key" }
+  } elseif { $key ne "" } {
+    lappend headers "Authorization: Bearer $key"
+  }
+  return $headers
+}
+
+
+# Build the request for the given format
 # format: anthropic, openai, or ollama (native Ollama API)
+# messages: list of {role content} pairs (role is user or assistant)
 # num_ctx: context window requested from Ollama (0: server default)
+# Returns {body headers} where headers is a list of "Name: value" strings
 proc ::cv_dashboard::llm_build_request { format model key system messages {max_tokens 16000} {num_ctx 0} } {
   set msgs [list]
   if { $format ne "anthropic" } {
@@ -361,24 +453,19 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
     lassign $m role content
     lappend msgs "\{\"role\":[json_string $role],\"content\":[json_string $content]\}"
   }
-  set headers [list "Content-Type: application/json"]
+  set headers [list "Content-Type: application/json" {*}[llm_auth_headers $format $key]]
+  set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\]"
 
   if { $format eq "anthropic" } {
-    set body "\{\"model\":[json_string $model],\"max_tokens\":$max_tokens"
-    append body ",\"system\":[json_string $system]"
-    append body ",\"messages\":\[[join $msgs ,]\]"
+    append body ",\"max_tokens\":$max_tokens,\"system\":[json_string $system]"
     # Claude 5 models: let the API retry on another model if a request is declined
     if { [regexp {^claude-(opus-5|sonnet-5|haiku-5|fable-5|mythos-5)} $model] } {
       append body ",\"fallbacks\":\"default\""
       lappend headers "anthropic-beta: server-side-fallback-2026-07-01"
     }
-    append body "\}"
-    lappend headers "anthropic-version: 2026-10-21"
-    if { $key ne "" } { lappend headers "x-api-key: $key" }
   } elseif { $format eq "ollama" } {
-    set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\],\"stream\":false"
     # The reply is limited, so that a model repeating itself does not run until the timeout
-    append body ",\"options\":\{\"num_predict\":$::cv_dashboard::llm_ollama_max_output"
+    append body ",\"stream\":false,\"options\":\{\"num_predict\":$::cv_dashboard::llm_ollama_max_output"
     if { $num_ctx > 0 } {
       append body ",\"num_ctx\":$num_ctx"
     }
@@ -386,20 +473,15 @@ proc ::cv_dashboard::llm_build_request { format model key system messages {max_t
       append body ",$::cv_dashboard::llm_ollama_options"
     }
     append body "\}"
-    append body "\}"
-    if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
-  } else {
-    set body "\{\"model\":[json_string $model],\"messages\":\[[join $msgs ,]\]\}"
-    if { $key ne "" } { lappend headers "Authorization: Bearer $key" }
   }
+  append body "\}"
   return [list $body $headers]
 }
 
 
-# Extract the reply text from a decoded response
-# Returns {status text prompt_tokens}: status is ok, truncated, or error (text is then the
-# message); prompt_tokens is the size of the input read by the model (0 if not reported)
-proc ::cv_dashboard::llm_parse_response { format response } {
+# Decode a JSON response, and detect the error objects of the APIs
+# Returns {ok dict} or {error message}
+proc ::cv_dashboard::llm_decode_response { response } {
   if { [catch { set r [json_decode $response] } err] } {
     return [list error "Could not parse the response ($err):\n[string range $response 0 500]"]
   }
@@ -417,9 +499,21 @@ proc ::cv_dashboard::llm_parse_response { format response } {
     }
     return [list error $e]
   }
+  return [list ok $r]
+}
+
+
+# Extract the reply text from a response
+# Returns {status text prompt_tokens}: status is ok, truncated, or error (text is then the
+# message); prompt_tokens is the size of the input read by the model (0 if not reported)
+proc ::cv_dashboard::llm_parse_response { format response } {
+  lassign [llm_decode_response $response] status r
+  if { $status eq "error" } { return [list error $r] }
+  set unexpected [list error "Unexpected response:\n[string range $response 0 500]"]
   set prompt_tokens 0
   catch { set prompt_tokens [dict get $r usage prompt_tokens] }
   catch { set prompt_tokens [dict get $r prompt_eval_count] }
+  # Reason for the end of the reply, and its value when the output limit was reached
   if { $format eq "anthropic" } {
     catch {
       set u [dict get $r usage]
@@ -443,40 +537,25 @@ proc ::cv_dashboard::llm_parse_response { format response } {
     if { $stop eq "refusal" } {
       return [list error "The model declined this request."]
     }
-    if { $stop eq "max_tokens" } {
-      return [list truncated $text $prompt_tokens]
-    }
-    return [list ok $text $prompt_tokens]
+    set truncated [expr { $stop eq "max_tokens" }]
   } elseif { $format eq "ollama" } {
-    if { [catch { set text [dict get $r message content] }] } {
-      return [list error "Unexpected response:\n[string range $response 0 500]"]
-    }
+    if { [catch { set text [dict get $r message content] }] } { return $unexpected }
     set done ""
     catch { set done [dict get $r done_reason] }
-    if { $done eq "length" } {
-      return [list truncated $text $prompt_tokens]
-    }
-    return [list ok $text $prompt_tokens]
+    set truncated [expr { $done eq "length" }]
   } else {
     if { [catch {
       set choice [lindex [dict get $r choices] 0]
       set text [dict get $choice message content]
-    }] } {
-      return [list error "Unexpected response:\n[string range $response 0 500]"]
-    }
+    }] } { return $unexpected }
     set finish ""
     catch { set finish [dict get $choice finish_reason] }
-    if { $finish eq "length" } {
-      return [list truncated $text $prompt_tokens]
-    }
-    return [list ok $text $prompt_tokens]
+    set truncated [expr { $finish eq "length" }]
   }
+  return [list [expr { $truncated ? "truncated" : "ok" }] $text $prompt_tokens]
 }
 
 
-# API key for the current settings
-# Provider-specific environment variables are only used for that provider's own host,
-# to avoid sending a key to a different service
 # Split a reply into its fenced code blocks and the remaining text (explanation)
 # Fences are lines starting with ```; a block left open runs to the end of the reply.
 # Returns {blocks explanation}
@@ -508,35 +587,6 @@ proc ::cv_dashboard::llm_split_reply { text } {
 }
 
 
-proc ::cv_dashboard::llm_get_key {} {
-  if { $::cv_dashboard::llm_key ne "" } {
-    return $::cv_dashboard::llm_key
-  }
-  return [llm_provider_key $::cv_dashboard::llm_url]
-}
-
-
-# Key from the provider-specific environment variable for this URL, "" if none
-proc ::cv_dashboard::llm_provider_key { url } {
-  if { [string match "https://api.anthropic.com/*" $url] && [info exists ::env(ANTHROPIC_API_KEY)] } {
-    return $::env(ANTHROPIC_API_KEY)
-  }
-  if { [string match "https://api.openai.com/*" $url] && [info exists ::env(OPENAI_API_KEY)] } {
-    return $::env(OPENAI_API_KEY)
-  }
-  if { [string match "https://generativelanguage.googleapis.com/*" $url] && [info exists ::env(GEMINI_API_KEY)] } {
-    return $::env(GEMINI_API_KEY)
-  }
-  if { [string match "https://api.mistral.ai/*" $url] && [info exists ::env(MISTRAL_API_KEY)] } {
-    return $::env(MISTRAL_API_KEY)
-  }
-  if { [string match "https://api.deepseek.com/*" $url] && [info exists ::env(DEEPSEEK_API_KEY)] } {
-    return $::env(DEEPSEEK_API_KEY)
-  }
-  return ""
-}
-
-
 # Send a request asynchronously with the current settings
 # callback is called with two extra arguments: status (ok, truncated, error) and text
 proc ::cv_dashboard::llm_send { system messages callback } {
@@ -551,14 +601,13 @@ proc ::cv_dashboard::llm_send { system messages callback } {
     {*}$callback error "Please set the endpoint URL in the AI assistant tab of the Dashboard."
     return
   }
-  set transport [llm_transport $url]
-  if { $transport eq "none" } {
-    {*}$callback error [llm_no_curl_message]
-    return
-  }
   if { $model eq "" } {
     {*}$callback error "Please set the model name in the AI assistant tab of the Dashboard\
       (for a local server, one of the names in the model list)."
+    return
+  }
+  if { [llm_transport $url] eq "none" } {
+    {*}$callback error [llm_no_curl_message]
     return
   }
 
@@ -573,90 +622,24 @@ proc ::cv_dashboard::llm_send { system messages callback } {
 
   lassign [llm_build_request $format $model [llm_get_key] $system $messages \
              $::cv_dashboard::llm_max_tokens $::cv_dashboard::llm_num_ctx] body headers
-
-  if { $transport eq "tcl" } {
-    if { [catch { set token [llm_http_start $url $headers $body $::cv_dashboard::llm_timeout \
-                               [list ::cv_dashboard::llm_http_done $format]] } err] } {
-      {*}$callback error "Could not send the request: $err"
-      return
-    }
-    set ::cv_dashboard::llm_chan $token
-    set ::cv_dashboard::llm_callback $callback
-    return
-  }
-
-  # Request body goes to a temporary file (created readable only by the user)
   if { [catch {
-    set fh [file tempfile ::cv_dashboard::llm_bodyfile colvars_dashboard.json]
-    fconfigure $fh -encoding utf-8 -translation lf
-    puts -nonewline $fh $body
-    close $fh
+    set ::cv_dashboard::llm_chan [llm_request_start $url $headers $body $::cv_dashboard::llm_timeout \
+                                    [list ::cv_dashboard::llm_send_done $format]]
   } err] } {
-    set ::cv_dashboard::llm_bodyfile ""
-    {*}$callback error "Could not write temporary file: $err"
+    {*}$callback error "Could not send the request: $err"
     return
   }
-
-  # Headers (including the key) are fed to curl as a config on standard input,
-  # so that they do not appear in the process list
-  set config ""
-  foreach h $headers {
-    append config "header = \"[string map {\\ \\\\ \" \\\"} $h]\"\n"
-  }
-
-  set cmd [list | {*}[auto_execok curl] -sS --max-time $::cv_dashboard::llm_timeout \
-             -w "\n%{http_code}" -K - --data-binary @$::cv_dashboard::llm_bodyfile $url \
-             << $config 2>@1]
-  if { [catch {
-    set chan [open $cmd r]
-    fconfigure $chan -encoding utf-8 -translation lf -blocking 0
-  } err] } {
-    llm_cleanup
-    {*}$callback error "Could not run curl: $err"
-    return
-  }
-  set ::cv_dashboard::llm_chan $chan
-  set ::cv_dashboard::llm_output ""
   set ::cv_dashboard::llm_callback $callback
-  fileevent $chan readable [list ::cv_dashboard::llm_readable $format]
 }
 
 
-proc ::cv_dashboard::llm_readable { format } {
-  set chan $::cv_dashboard::llm_chan
-  append ::cv_dashboard::llm_output [read $chan]
-  if { ![eof $chan] } { return }
-
-  # curl exits with nonzero status on errors; the messages are in the output (2>@1)
-  fconfigure $chan -blocking 1
-  catch { close $chan }
-  set output $::cv_dashboard::llm_output
+# Process the result of a request sent by llm_send
+proc ::cv_dashboard::llm_send_done { format handle code response } {
+  # Ignore a cancelled request
+  if { $handle ne $::cv_dashboard::llm_chan } { return }
   set callback $::cv_dashboard::llm_callback
-  llm_cleanup
-  llm_finish $format $output $callback
-}
-
-
-# Request sent with the Tcl http package is complete
-proc ::cv_dashboard::llm_http_done { format token } {
-  if { $token ne $::cv_dashboard::llm_chan } {
-    # Cancelled
-    catch { ::http::cleanup $token }
-    return
-  }
-  set output [llm_http_output $token]
-  set callback $::cv_dashboard::llm_callback
-  llm_cleanup
-  llm_finish $format $output $callback
-}
-
-
-# Process the output of a request: response text followed by a line with the HTTP code
-# (000 if the server could not be reached, the text being then the error message)
-proc ::cv_dashboard::llm_finish { format output callback } {
-  set nl [string last "\n" $output]
-  set code [string trim [string range $output [expr { $nl + 1 }] end]]
-  set response [string range $output 0 [expr { $nl - 1 }]]
+  set ::cv_dashboard::llm_chan ""
+  set ::cv_dashboard::llm_callback ""
 
   if { $code eq "000" || ![string is integer -strict $code] } {
     {*}$callback error "Could not reach $::cv_dashboard::llm_url\n[string trim $response]"
@@ -679,6 +662,17 @@ New conversation to send less."
     set ::cv_dashboard::llm_input_warning [llm_check_input_size $format $prompt_tokens]
   }
   {*}$callback $status $text
+}
+
+
+proc ::cv_dashboard::llm_cancel {} {
+  if { $::cv_dashboard::llm_chan eq "" } { return }
+  set handle $::cv_dashboard::llm_chan
+  set callback $::cv_dashboard::llm_callback
+  set ::cv_dashboard::llm_chan ""
+  set ::cv_dashboard::llm_callback ""
+  llm_abort $handle
+  {*}$callback error "Request cancelled."
 }
 
 
@@ -729,7 +723,8 @@ proc ::cv_dashboard::llm_ollama_num_ctx { url model chars } {
 
 
 # Maximum context length of an Ollama model (from /api/show), 0 if unknown
-# The answer is cached; the query is short because the server is usually local
+# The answer is cached; the query is synchronous and short because the server is usually
+# local
 proc ::cv_dashboard::llm_ollama_model_context { url model } {
   set key "$url $model"
   if { [info exists ::cv_dashboard::llm_model_context($key)] } {
@@ -744,9 +739,8 @@ proc ::cv_dashboard::llm_ollama_model_context { url model } {
     } else {
       set failed [catch {
         set token [llm_http_start $show_url {} $query 5 ""]
-        set output [llm_http_output $token]
+        set out [lindex [llm_http_result $token] 1]
         ::http::cleanup $token
-        set out [string range $output 0 [expr { [string last "\n" $output] - 1 }]]
       }]
     }
     if { !$failed && ![catch { set info [dict get [json_decode $out] model_info] }] } {
@@ -759,27 +753,6 @@ proc ::cv_dashboard::llm_ollama_model_context { url model } {
   }
   set ::cv_dashboard::llm_model_context($key) $max
   return $max
-}
-
-
-proc ::cv_dashboard::llm_cleanup {} {
-  set ::cv_dashboard::llm_chan ""
-  set ::cv_dashboard::llm_output ""
-  set ::cv_dashboard::llm_callback ""
-  if { $::cv_dashboard::llm_bodyfile ne "" } {
-    catch { file delete $::cv_dashboard::llm_bodyfile }
-    set ::cv_dashboard::llm_bodyfile ""
-  }
-}
-
-
-proc ::cv_dashboard::llm_cancel {} {
-  if { $::cv_dashboard::llm_chan eq "" } { return }
-  set chan $::cv_dashboard::llm_chan
-  set callback $::cv_dashboard::llm_callback
-  llm_cleanup
-  llm_abort $chan
-  {*}$callback error "Request cancelled."
 }
 
 
@@ -1596,25 +1569,85 @@ proc ::cv_dashboard::llm_dispatch { type messages request round } {
 
 
 
-# Update the status with the time elapsed while a request runs, so that a slow reply
-# (e.g. a local model being loaded) is not mistaken for a frozen interface
+# Status while a request runs, with the time elapsed, so that a slow reply (e.g. a local
+# model being loaded) is not mistaken for a frozen interface. start: in seconds
+proc ::cv_dashboard::llm_waiting_message { what model format start } {
+  set elapsed [expr { [clock seconds] - $start }]
+  set msg "$what $model..."
+  if { $elapsed > 0 } { append msg " $elapsed s" }
+  # Ollama loads models on demand
+  if { $format eq "ollama" && $elapsed >= 10 } {
+    append msg " (the model may be loading)"
+  }
+  return $msg
+}
+
+
 proc ::cv_dashboard::llm_tick { type model format start } {
   catch { after cancel $::cv_dashboard::llm_tick_id }
   set ::cv_dashboard::llm_tick_id ""
   if { $::cv_dashboard::llm_chan eq "" } { return }
-  set elapsed [expr { [clock seconds] - $start }]
-  set msg "Waiting for $model..."
-  if { $elapsed > 0 } { append msg " $elapsed s" }
-  if { $format eq "ollama" && $elapsed >= 10 } {
-    append msg " (the model may be loading)"
-  }
-  llm_status $type $msg
+  llm_status $type [llm_waiting_message "Waiting for" $model $format $start]
   set ::cv_dashboard::llm_tick_id \
     [after 1000 [list ::cv_dashboard::llm_tick $type $model $format $start]]
 }
 
 
-# Callback after a request completes
+# Put the configuration of a reply in the editor, and the rest of the reply in the log
+# The fenced code block is the new editor content; the rest is explanation.
+# When there are several, the last one is used (usually a revision of the earlier ones)
+# Returns {configuration status_message}, with an empty configuration if there is none
+proc ::cv_dashboard::llm_place_reply { type text } {
+  lassign $::cv_dashboard::llm_panels($type) f text_widget
+  lassign [llm_split_reply $text] blocks explanation
+  set nblocks [llength $blocks]
+  llm_log $type assistant $explanation
+  if { $nblocks == 0 } {
+    return [list "" "No configuration in the reply"]
+  }
+  set cfg [lindex $blocks end]
+  $text_widget configure -autoseparators 0
+  $text_widget edit separator
+  $text_widget delete 1.0 end
+  $text_widget insert 1.0 $cfg
+  $text_widget edit separator
+  $text_widget configure -autoseparators 1
+  set nlines [llength [split [string trimright $cfg "\n"] "\n"]]
+  set lines "$nlines line[expr {$nlines == 1 ? "" : "s"}]"
+  if { $nblocks > 1 } {
+    llm_log $type config "\[the reply contained $nblocks configurations; the last one ($lines)\
+was placed in the editor\]"
+  } else {
+    llm_log $type config "\[configuration placed in the editor, $lines\]"
+  }
+  return [list $cfg "Editor updated: review, then Apply (Ctrl-z to undo)"]
+}
+
+
+# Problems found by the automatic check of a configuration: the Dashboard's own checks,
+# then a test load in Colvars. Returns a list of messages for the model.
+proc ::cv_dashboard::llm_reply_problems { cfg } {
+  set problems [list]
+  # (an unexpected error in the checks must not leave the panel waiting)
+  if { [catch {
+    set problems [llm_check_config $cfg]
+    if { [llength $problems] == 0 } {
+      set dry_error [llm_dry_run $cfg]
+      if { $dry_error ne "" } {
+        lappend problems "Colvars reported an error when loading the configuration as a\
+test:\n[llm_truncate $dry_error 1500]"
+      }
+    }
+  } err] } {
+    puts "Colvars Dashboard: error in the automatic check of the configuration: $err"
+    set problems [list]
+  }
+  return $problems
+}
+
+
+# Callback after a request completes: show the reply, and ask for corrections of the
+# problems found by the automatic check (up to llm_check_rounds rounds)
 proc ::cv_dashboard::llm_done { type messages request round status text } {
   catch { after cancel $::cv_dashboard::llm_tick_id }
   set ::cv_dashboard::llm_tick_id ""
@@ -1647,49 +1680,8 @@ proc ::cv_dashboard::llm_done { type messages request round status text } {
   set ::cv_dashboard::llm_apply_error($type) ""
   $f.fix configure -state disabled
 
-  # The fenced code block is the new editor content; the rest is explanation.
-  # When there are several, the last one is used (usually a revision of the earlier ones)
-  lassign [llm_split_reply $text] blocks explanation
-  set nblocks [llength $blocks]
-  if { $nblocks > 0 } {
-    set cfg [lindex $blocks end]
-    $text_widget configure -autoseparators 0
-    $text_widget edit separator
-    $text_widget delete 1.0 end
-    $text_widget insert 1.0 $cfg
-    $text_widget edit separator
-    $text_widget configure -autoseparators 1
-    set nlines [llength [split [string trimright $cfg "\n"] "\n"]]
-    set placeholder "\[configuration placed in the editor, $nlines line[expr {$nlines == 1 ? "" : "s"}]\]"
-    if { $nblocks > 1 } {
-      set placeholder "\[the reply contained $nblocks configurations; the last one\
-($nlines line[expr {$nlines == 1 ? "" : "s"}]) was placed in the editor\]"
-    }
-    set msg "Editor updated: review, then Apply (Ctrl-z to undo)"
-  } else {
-    set placeholder ""
-    set msg "No configuration in the reply"
-  }
-  llm_log $type assistant $explanation
-  if { $placeholder ne "" } { llm_log $type config $placeholder }
-
-  # Automatic check of the configuration; problems are sent back to the model
-  set problems [list]
-  # (an unexpected error in the checks must not leave the panel waiting)
-  if { $nblocks > 0 && [catch {
-    set problems [llm_check_config $cfg]
-    # Then the complete check by Colvars itself
-    if { [llength $problems] == 0 } {
-      set dry_error [llm_dry_run $cfg]
-      if { $dry_error ne "" } {
-        lappend problems "Colvars reported an error when loading the configuration as a\
-test:\n[llm_truncate $dry_error 1500]"
-      }
-    }
-  } err] } {
-    puts "Colvars Dashboard: error in the automatic check of the configuration: $err"
-    set problems [list]
-  }
+  lassign [llm_place_reply $type $text] cfg msg
+  set problems [expr { $cfg eq "" ? [list] : [llm_reply_problems $cfg] }]
   if { [llength $problems] > 0 } {
     set list "- [join $problems "\n- "]"
     # Shorter version for the log (Colvars errors may list all available keywords)
@@ -1771,8 +1763,8 @@ proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
     set timeout [expr { [string match "*(local)" $preset] ? 2 : 5 }]
     set ::cv_dashboard::llm_probe($i) pending
     if { [catch {
-      set ::cv_dashboard::llm_probe(handle,$i) [llm_get_start [llm_models_url $format $url] \
-        [llm_models_headers $format $key] $timeout [list ::cv_dashboard::llm_probe_done $id $i $format]]
+      set ::cv_dashboard::llm_probe(handle,$i) [llm_request_start [llm_models_url $format $url] \
+        [llm_auth_headers $format $key] "" $timeout [list ::cv_dashboard::llm_probe_done $id $i $format]]
     }] } {
       set ::cv_dashboard::llm_probe($i) failed
     }
@@ -1782,13 +1774,12 @@ proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
 }
 
 
-proc ::cv_dashboard::llm_probe_done { id i format handle output } {
+proc ::cv_dashboard::llm_probe_done { id i format handle code response } {
   if { $id != $::cv_dashboard::llm_probe_id } { return }
   unset -nocomplain ::cv_dashboard::llm_probe(handle,$i)
   set ::cv_dashboard::llm_probe($i) failed
-  set nl [string last "\n" $output]
-  if { [string trim [string range $output [expr { $nl + 1 }] end]] eq "200" } {
-    lassign [llm_parse_models $format [string range $output 0 [expr { $nl - 1 }]]] status names
+  if { $code eq "200" } {
+    lassign [llm_parse_models $format $response] status names
     if { $status eq "ok" && [llength $names] > 0 } {
       set ::cv_dashboard::llm_probe($i) [list ok $names]
     }
@@ -1876,22 +1867,8 @@ proc ::cv_dashboard::llm_models_url { format url } {
 # Extract model names from a model list response
 # Returns {ok names} or {error message}
 proc ::cv_dashboard::llm_parse_models { format response } {
-  if { [catch { set r [json_decode $response] } err] } {
-    return [list error "Could not parse the response ($err)"]
-  }
-  if { [string index [string trimleft $response] 0] eq "\[" && [llength $r] == 1 } {
-    set r [lindex $r 0]
-  }
-  if { [catch {dict size $r}] } {
-    return [list error "Unexpected response:\n[string range $response 0 500]"]
-  }
-  if { [dict exists $r error] } {
-    set e [dict get $r error]
-    if { ![catch {dict exists $e message}] && [dict exists $e message] } {
-      return [list error [dict get $e message]]
-    }
-    return [list error $e]
-  }
+  lassign [llm_decode_response $response] status r
+  if { $status eq "error" } { return [list error $r] }
   # Ollama's native list is "models" with "name"; others are "data" with "id"
   if { $format eq "ollama" && [dict exists $r models] } {
     set list [dict get $r models]
@@ -1932,19 +1909,6 @@ proc ::cv_dashboard::llm_models_refresh { args } {
 }
 
 
-# Headers of a model list request
-proc ::cv_dashboard::llm_models_headers { format key } {
-  set headers [list]
-  if { $format eq "anthropic" } {
-    lappend headers "anthropic-version: 2026-10-21"
-    if { $key ne "" } { lappend headers "x-api-key: $key" }
-  } elseif { $key ne "" } {
-    lappend headers "Authorization: Bearer $key"
-  }
-  return $headers
-}
-
-
 # Query the model list from the current endpoint, asynchronously
 # With interactive = 1, errors are shown in a dialog; otherwise only in the AI assistant tab
 proc ::cv_dashboard::llm_list_models { interactive } {
@@ -1964,8 +1928,8 @@ proc ::cv_dashboard::llm_list_models { interactive } {
     return
   }
   if { [catch {
-    set ::cv_dashboard::llm_models_chan [llm_get_start $murl [llm_models_headers $format [llm_get_key]] \
-      20 [list ::cv_dashboard::llm_models_got $format $interactive]]
+    set ::cv_dashboard::llm_models_chan [llm_request_start $murl \
+      [llm_auth_headers $format [llm_get_key]] "" 20 [list ::cv_dashboard::llm_models_got $format $interactive]]
   } err] } {
     llm_models_done $interactive error $err
     return
@@ -1975,18 +1939,10 @@ proc ::cv_dashboard::llm_list_models { interactive } {
 }
 
 
-proc ::cv_dashboard::llm_models_got { format interactive handle output } {
+proc ::cv_dashboard::llm_models_got { format interactive handle code response } {
   # Ignore a query that was abandoned
   if { $handle ne $::cv_dashboard::llm_models_chan } { return }
   set ::cv_dashboard::llm_models_chan ""
-  llm_models_finish $format $interactive $output
-}
-
-
-proc ::cv_dashboard::llm_models_finish { format interactive output } {
-  set nl [string last "\n" $output]
-  set code [string trim [string range $output [expr { $nl + 1 }] end]]
-  set response [string range $output 0 [expr { $nl - 1 }]]
   if { $code eq "000" || ![string is integer -strict $code] } {
     llm_models_done $interactive error "Could not reach the server\n[string trim $response]"
     return
@@ -2080,26 +2036,24 @@ proc ::cv_dashboard::llm_test_model {} {
   }
   set ::cv_dashboard::llm_test_running 1
   set ::cv_dashboard::llm_test_start [clock milliseconds]
+  set start [clock seconds]
   catch { .cv_dashboard_window.tabs.assistant.llm_test configure -text "Cancel test" }
   llm_send "Reply with the single word OK." [list [list user "Test"]] \
     [list ::cv_dashboard::llm_test_done $::cv_dashboard::llm_model]
   # (llm_send may have failed at once, e.g. without a model name)
-  if { $::cv_dashboard::llm_test_running } { llm_test_tick $::cv_dashboard::llm_model }
+  if { $::cv_dashboard::llm_test_running } {
+    llm_test_tick $::cv_dashboard::llm_model $::cv_dashboard::llm_format $start
+  }
 }
 
 
-proc ::cv_dashboard::llm_test_tick { model } {
+proc ::cv_dashboard::llm_test_tick { model format start } {
   catch { after cancel $::cv_dashboard::llm_test_tick_id }
   set ::cv_dashboard::llm_test_tick_id ""
   if { !$::cv_dashboard::llm_test_running } { return }
-  set elapsed [expr { ([clock milliseconds] - $::cv_dashboard::llm_test_start) / 1000 }]
-  set msg "Testing $model..."
-  if { $elapsed > 0 } { append msg " $elapsed s" }
-  if { $elapsed >= 10 && [string match "*(local)" $::cv_dashboard::llm_preset] } {
-    append msg " (the model may be loading)"
-  }
-  llm_test_status $msg
-  set ::cv_dashboard::llm_test_tick_id [after 1000 [list ::cv_dashboard::llm_test_tick $model]]
+  llm_test_status [llm_waiting_message "Testing" $model $format $start]
+  set ::cv_dashboard::llm_test_tick_id \
+    [after 1000 [list ::cv_dashboard::llm_test_tick $model $format $start]]
 }
 
 
@@ -2207,7 +2161,7 @@ proc ::cv_dashboard::createAssistantTab { } {
   # Below the entry, where it does not widen the window
   incr gridrow
   grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font \
-    -text "Not saved. Can also be set in the environment variable\nANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY,\nMISTRAL_API_KEY or DEEPSEEK_API_KEY"] \
+    -text "Not saved. Can also be set in the environment variable\n[llm_key_variables_text]"] \
     -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
 
   incr gridrow
