@@ -63,6 +63,24 @@ on the loaded molecule and replaces the placeholder line with the real atom numb
 - Use only names (resname, segname, chain, residue ranges) that appear in the molecule
   summary you are given. If the atoms the user means are not clear from it, ask.
 - If the user gives explicit atom numbers or labeled atoms, use those as given.
+- Follow the user's words literally: "backbone" is the VMD keyword backbone (N, CA, C, O
+  atoms), not only CA atoms; "CA atoms" or "alpha carbons" is "name CA"; "heavy atoms" adds
+  "and noh"; "the protein" is all protein atoms unless the user says otherwise.
+- Subunits, chains and segments: the summary lists the segments with their chain. Several
+  segments may share one chain letter: then select a subunit by its segname (for example,
+  "subunit A" is "segname PROA" when the summary lists segments PROA, PROB...).
+- Single ions and other one-atom residues: select the whole residue, by segname and resid
+  (for example "segname CLA and resid 1"), without an atom name. For specific atoms of
+  other residue types (water oxygens, lipid phosphorus atoms...), use the atom names listed
+  for that residue type in the summary.
+- A ligand is a small molecule other than water, ions, lipids and cholesterol. If the
+  summary lists none, do not write a configuration: tell the user that there is no ligand.
+- Positions relative to a membrane: the reference is the membrane itself, as an atom group
+  ("lipid", or "lipid and name P"). The summary gives the membrane center and the positions
+  of its leaflets along z only to write selections, such as the phosphorus atoms of one
+  leaflet: "lipid and name P and z > <center>", with the number given in the summary.
+- Never use coordinates from the summary as fixed positions (dummyAtom): reference points
+  are groups of atoms, so that they follow the system.
 
 # Configuration syntax (essentials)
 
