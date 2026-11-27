@@ -16,17 +16,27 @@ COLVARS_EVAL_MODELS=qwen2.5-coder:3b,qwen2.5-coder:7b COLVARS_EVAL_RUNS=3 ./run_
 COLVARS_EVAL_CASES='*hydration*' ./run_eval.sh gabaa
 ```
 
-Variables: `COLVARS_EVAL_MODELS` (Ollama model names, separated by commas; default
+Variables: `COLVARS_EVAL_MODELS` (model names, separated by commas; default
 `qwen2.5-coder:7b`), `COLVARS_EVAL_RUNS` (runs per case and model; default 3),
 `COLVARS_EVAL_CASES` (glob pattern on case ids), `COLVARS_EVAL_OUT` (output directory;
-default `eval_<date>` here), `COLVARS_EVAL_URL` (Ollama chat endpoint),
+default `eval_<date>` here), `COLVARS_EVAL_FORMAT` (`ollama`, the default, `openai` or
+`anthropic`), `COLVARS_EVAL_URL` (chat endpoint; default: local Ollama server),
 `COLVARS_EVAL_OPTIONS` (Ollama options added to each request, as JSON members; default
 `"temperature":0,"seed":1`), `VMD`.
 
-Sampling is deterministic by default, so that two evaluations differ because of the change
-being measured rather than by chance; repeated runs of a case then give mostly the same
-reply, and one run per case is enough for comparisons (`COLVARS_EVAL_RUNS=1`). Users of
-the Dashboard get the default sampling of the model, which this does not measure.
+Other providers, e.g. Google Gemini as a reference for what large models do (the key is
+taken from `GEMINI_API_KEY`, as in the Dashboard):
+```
+COLVARS_EVAL_FORMAT=openai \
+COLVARS_EVAL_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions \
+COLVARS_EVAL_MODELS=gemini-3.1-flash-lite ./run_eval.sh
+```
+
+With Ollama, sampling is deterministic by default, so that two evaluations differ because
+of the change being measured rather than by chance; repeated runs of a case then give
+mostly the same reply, and one run per case is enough for comparisons
+(`COLVARS_EVAL_RUNS=1`). Users of the Dashboard get the default sampling of the model,
+which this does not measure. Other providers use their default sampling.
 
 ## Test systems
 

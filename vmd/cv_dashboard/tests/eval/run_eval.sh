@@ -1,5 +1,5 @@
 #!/bin/bash
-# Evaluate the AI assistant of the Dashboard with local Ollama models (see README.md)
+# Evaluate the AI assistant of the Dashboard (see README.md)
 # Usage: ./run_eval.sh [system...]      (systems: dala gabaa; default: both)
 # Environment: COLVARS_EVAL_MODELS (comma-separated, default qwen2.5-coder:7b),
 # COLVARS_EVAL_RUNS (default 3), COLVARS_EVAL_CASES (glob pattern on case ids),
