@@ -303,7 +303,7 @@ With any format, if the server reports that it read clearly fewer tokens than we
 For Ollama's OpenAI-compatible endpoint, the context size can be increased when starting the server, e.g. \texttt{OLLAMA\_CONTEXT\_LENGTH=16384 ollama serve}.
 The context size of a llama.cpp server is also set when it starts, e.g. \texttt{llama-server -m model.gguf -c 16384}; a request that does not fit is refused with an error message, rather than cut.
 
-Each request includes a summary of the molecule loaded in VMD (segments, residue names, atom names of non-standard residues, representations and labels), the currently defined colvars and biases, and the contents of the editor; these data are sent to the configured service.
+Each request includes a summary of the molecule loaded in VMD (segments, residue names, atom names of residues other than protein and nucleic acids, representations and labels), the currently defined colvars and biases, and the contents of the editor (unless it still holds the starting template of a new colvar or bias); these data are sent to the configured service.
 The instructions given to the model are in the file \texttt{templates/llm\_prompt.txt} within the Dashboard's directory, and can be adapted; they are followed by examples of correct syntax, from \texttt{templates/llm\_reference.txt}.
 Generated configurations can contain errors, even when they are accepted by the Colvars module: always check that each variable measures the intended quantity, for example using the visualization features below.
 
