@@ -15,13 +15,13 @@ http://colvars.github.io/colvars-refman-vmd/colvars-refman-vmd.html#sec:dashboar
 ## AI assistant
 
 The colvar and bias editors can generate configurations from a plain-language description, using
-a large language model (Anthropic, OpenAI, Google AI Studio, any OpenAI-compatible server, or a local
+a large language model (Anthropic, OpenAI, Google AI Studio, Mistral, DeepSeek, any OpenAI-compatible server, or a local
 model through Ollama or llama.cpp). Choose the provider and model in the AI assistant tab; type the API key there, or set
-it in the provider's environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). Online providers require the `curl` program; local
+it in the provider's environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`). Online providers require the `curl` program; local
 servers (`http://` addresses) also work without it.
 When the Dashboard starts, the first provider that answers is selected: a local Ollama or llama.cpp
 server (`llama-server`, port 8080), or an online provider whose key is set in its own environment
-variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`).
+variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`).
 With Ollama, use the "Ollama (local)" preset: it sets a context window large enough for the requests
 (up to the "Max context" setting), whereas the server's default is often too small.
 With llama.cpp, set the context size when starting the server, e.g. `llama-server -m model.gguf -c 16384`.
