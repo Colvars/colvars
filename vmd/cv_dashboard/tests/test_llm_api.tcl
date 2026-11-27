@@ -118,6 +118,12 @@ foreach { url expected } {
 set ::cv_dashboard::llm_key typed
 check "typed key first" [::cv_dashboard::llm_get_key] typed
 
+# Status line after a model list
+check "summary: no models" [::cv_dashboard::llm_models_summary {} m] "Connected, but the server lists no models"
+check "summary: no model selected" [::cv_dashboard::llm_models_summary {a b} ""] "Connected: 2 models available"
+check "summary: model listed" [::cv_dashboard::llm_models_summary {a} a] "Connected: a is available (1 model)"
+check "summary: model not listed" [::cv_dashboard::llm_models_summary {a b} c] "Connected (2 models), but c is not listed"
+
 # Fenced code blocks in replies
 check "split: one block" [::cv_dashboard::llm_split_reply "Here:\n```colvars\nA\n  B\n```\nDone."] \
   [list [list "A\n  B\n"] "Here:\nDone."]

@@ -126,6 +126,50 @@ foreach transport { curl tcl } {
     {error {HTTP error 400: Please pass a valid API key}}
 }
 
+# Test of the selected model: status messages, cancellation, failure
+proc ::cv_dashboard::llm_test_status { msg } { lappend ::test_status $msg }
+proc tk_messageBox { args } { lappend ::test_dialogs [dict get $args -message]; return ok }
+proc test_model { url { cancel_after 0 } } {
+  set ::test_status [list]
+  set ::test_dialogs [list]
+  set ::cv_dashboard::llm_format openai
+  set ::cv_dashboard::llm_url $url
+  set ::cv_dashboard::llm_model test-model
+  set ::cv_dashboard::llm_timeout 30
+  ::cv_dashboard::llm_test_model
+  if { $cancel_after > 0 } { after $cancel_after ::cv_dashboard::llm_test_model }
+  proc wait_test {} {
+    if { $::cv_dashboard::llm_test_running } { after 50 wait_test } else { set ::test_done 1 }
+  }
+  wait_test
+  if { $::cv_dashboard::llm_test_running } { vwait ::test_done }
+  return [lindex $::test_status end]
+}
+check_match "test: reply and time" "Test: test-model replied \"hello\" in *.* s" [test_model $base/v1/chat/completions]
+check "test: no dialog on success" $::test_dialogs {}
+check_match "test: progress shown" "Testing test-model...*" [lindex $::test_status 0]
+check_match "test: cancelled" "Test cancelled after 0.* s" [test_model $base/slow/v1/chat/completions 300]
+check "test: no dialog when cancelled" $::test_dialogs {}
+check "test: failure" [test_model $base/err/v1/chat/completions] "Test failed: HTTP error 401: invalid x-api-key"
+check "test: dialog on failure" $::test_dialogs {{The test of test-model failed.}}
+set ::cv_dashboard::llm_chan busy
+check "test: other request running" [test_model $base/v1/chat/completions] \
+  "A request is already running: wait for it to complete."
+set ::cv_dashboard::llm_chan ""
+
+# The model list is only requested again when the connection settings changed
+set ::cv_dashboard::llm_format openai
+set ::cv_dashboard::llm_url $base/v1/chat/completions
+list_models openai $base/v1/chat/completions
+unset -nocomplain ::models
+::cv_dashboard::llm_models_refresh
+check "refresh: settings unchanged" [info exists ::models] 0
+set ::cv_dashboard::llm_url $base/anth/v1/messages
+set ::cv_dashboard::llm_format anthropic
+::cv_dashboard::llm_models_refresh
+if { ![info exists ::models] } { vwait ::models }
+check "refresh: settings changed" $::models {ok {claude-opus-5-5 claude-sonnet-5-5}}
+
 # Without curl, https:// cannot be used
 set ::hide_curl 1
 check "no curl: https refused" [lindex [send anthropic https://api.anthropic.com/v1/messages] 0] error

@@ -25,6 +25,11 @@ namespace eval ::cv_dashboard {
   variable llm_get_output         ;# array: output accumulated from curl, by channel
   array set llm_get_output {}
   variable llm_models        [list]
+  variable llm_models_state  ""  ;# result of the last model list: ok, error, or "" (none yet)
+  variable llm_models_settings "" ;# {format url key} of the last model list
+  variable llm_test_running 0    ;# the running request is a model test
+  variable llm_test_start 0      ;# start of the model test (ms)
+  variable llm_test_tick_id ""   ;# timer updating the test status
   variable llm_default_preset "Anthropic" ;# unless another provider answers at startup
   variable llm_preset     "Anthropic"
   variable llm_probed 0          ;# providers were probed at startup
@@ -1585,28 +1590,6 @@ proc ::cv_dashboard::llm_warn_input_once { parent warning } {
 }
 
 
-# AI assistant tab: test the connection with a minimal request
-proc ::cv_dashboard::llm_test_connection {} {
-  llm_send "Reply with the single word OK." [list [list user "Test"]] ::cv_dashboard::llm_test_done
-}
-
-proc ::cv_dashboard::llm_test_done { status text } {
-  if { $status eq "error" } {
-    tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
-      -message "Connection test failed." -detail [string range $text 0 1000]
-  } else {
-    set detail "$::cv_dashboard::llm_model replied: [string range $text 0 200]"
-    if { $::cv_dashboard::llm_format eq "ollama" } {
-      set max [llm_ollama_model_context $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
-      append detail "\n\nContext window requested: up to $::cv_dashboard::llm_max_context tokens\
-(model maximum: [expr { $max > 0 ? $max : "unknown" }])."
-    }
-    tk_messageBox -icon info -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
-      -message "Connection OK" -detail $detail
-  }
-}
-
-
 # Providers probed at startup, in order of preference: local servers first (requests stay
 # on this computer), then the online providers for which a key is set in their own
 # environment variable (so that no key is sent to another provider).
@@ -1710,6 +1693,7 @@ proc ::cv_dashboard::llm_probe_select { id } {
   set ::cv_dashboard::llm_url $url
   set ::cv_dashboard::llm_model [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
   catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
+  set ::cv_dashboard::llm_models_settings [llm_connection_settings]
   # Fills the model list (and selects the first model of a local server)
   llm_models_done 0 ok $names
 }
@@ -1792,6 +1776,21 @@ proc ::cv_dashboard::llm_parse_models { format response } {
 }
 
 
+# Settings that determine whether the server can be reached
+proc ::cv_dashboard::llm_connection_settings {} {
+  return [list $::cv_dashboard::llm_format $::cv_dashboard::llm_url [llm_get_key]]
+}
+
+
+# List the models again if the connection settings changed since the last list
+# (called when leaving the URL or key fields, or pressing Return in them)
+proc ::cv_dashboard::llm_models_refresh { args } {
+  if { [llm_connection_settings] ne $::cv_dashboard::llm_models_settings } {
+    llm_list_models 0
+  }
+}
+
+
 # Headers of a model list request
 proc ::cv_dashboard::llm_models_headers { format key } {
   set headers [list]
@@ -1816,6 +1815,7 @@ proc ::cv_dashboard::llm_list_models { interactive } {
     llm_abort $chan
   }
   set format $::cv_dashboard::llm_format
+  set ::cv_dashboard::llm_models_settings [llm_connection_settings]
   set murl [llm_models_url $format $::cv_dashboard::llm_url]
   if { $murl eq "" } {
     llm_models_done $interactive error \
@@ -1829,7 +1829,8 @@ proc ::cv_dashboard::llm_list_models { interactive } {
     llm_models_done $interactive error $err
     return
   }
-  catch { $status_label configure -text "Listing models..." }
+  set ::cv_dashboard::llm_models_state ""
+  catch { $status_label configure -text "Connecting..." }
 }
 
 
@@ -1861,21 +1862,140 @@ proc ::cv_dashboard::llm_models_done { interactive status result } {
   set settings .cv_dashboard_window.tabs.assistant
   if { $status eq "ok" } {
     set ::cv_dashboard::llm_models $result
+    set ::cv_dashboard::llm_models_state ok
     catch { $settings.llm_model configure -values $result }
-    catch { $settings.llm_models_status configure -text "[llength $result] model[expr {[llength $result] == 1 ? "" : "s"}] available" }
     # Local servers only list models that the user installed: pick one if none is set
     if { $::cv_dashboard::llm_model eq "" && [string match "*(local)" $::cv_dashboard::llm_preset] } {
       set ::cv_dashboard::llm_model [lindex $result 0]
     }
+    llm_models_status_update
   } else {
     set ::cv_dashboard::llm_models [list]
+    set ::cv_dashboard::llm_models_state error
     catch { $settings.llm_model configure -values {} }
-    catch { $settings.llm_models_status configure -text "Could not list models" }
+    # First line of the error, which is often enough to tell the cause (key, address...)
+    set reason [string trim [lindex [split [string trim $result] "\n"] 0]]
+    if { [string length $reason] > 80 } { set reason "[string range $reason 0 76]..." }
+    catch { $settings.llm_models_status configure -text "Could not connect: $reason" }
     if { $interactive } {
       tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
         -message "Could not list the available models." -detail [string range $result 0 1000]
     }
   }
+}
+
+
+# Status line after a successful model list, which shows that the server can be reached
+# with this key, and whether it offers the selected model
+proc ::cv_dashboard::llm_models_summary { models model } {
+  set n [llength $models]
+  if { $n == 0 } {
+    return "Connected, but the server lists no models"
+  }
+  set count "$n model[expr { $n == 1 ? "" : "s" }]"
+  if { $model eq "" } {
+    return "Connected: $count available"
+  }
+  if { $model in $models } {
+    return "Connected: $model is available ($count)"
+  }
+  return "Connected ($count), but $model is not listed"
+}
+
+
+# The connection settings changed: the last model list no longer tells whether they work
+proc ::cv_dashboard::llm_models_invalidate { args } {
+  llm_test_status_clear
+  if { $::cv_dashboard::llm_models_state eq "" } { return }
+  set ::cv_dashboard::llm_models_state ""
+  catch { .cv_dashboard_window.tabs.assistant.llm_models_status configure \
+            -text "Settings changed: press Return to check the connection" }
+}
+
+
+# Update the status line (e.g. when the model is changed), unless the list failed
+proc ::cv_dashboard::llm_models_status_update { args } {
+  llm_test_status_clear
+  if { $::cv_dashboard::llm_models_state ne "ok" } { return }
+  catch { .cv_dashboard_window.tabs.assistant.llm_models_status configure \
+            -text [llm_models_summary $::cv_dashboard::llm_models $::cv_dashboard::llm_model] }
+}
+
+
+#################################################################
+# Test of the selected model
+#################################################################
+
+# Send a minimal request to the selected model, or cancel the running test
+# The progress and the result are shown below the model list; a dialog only on failure
+proc ::cv_dashboard::llm_test_model {} {
+  if { $::cv_dashboard::llm_test_running } {
+    llm_cancel
+    return
+  }
+  if { $::cv_dashboard::llm_chan ne "" } {
+    llm_test_status "A request is already running: wait for it to complete."
+    return
+  }
+  set ::cv_dashboard::llm_test_running 1
+  set ::cv_dashboard::llm_test_start [clock milliseconds]
+  catch { .cv_dashboard_window.tabs.assistant.llm_test configure -text "Cancel test" }
+  llm_send "Reply with the single word OK." [list [list user "Test"]] \
+    [list ::cv_dashboard::llm_test_done $::cv_dashboard::llm_model]
+  # (llm_send may have failed at once, e.g. without a model name)
+  if { $::cv_dashboard::llm_test_running } { llm_test_tick $::cv_dashboard::llm_model }
+}
+
+
+proc ::cv_dashboard::llm_test_tick { model } {
+  catch { after cancel $::cv_dashboard::llm_test_tick_id }
+  set ::cv_dashboard::llm_test_tick_id ""
+  if { !$::cv_dashboard::llm_test_running } { return }
+  set elapsed [expr { ([clock milliseconds] - $::cv_dashboard::llm_test_start) / 1000 }]
+  set msg "Testing $model..."
+  if { $elapsed > 0 } { append msg " $elapsed s" }
+  if { $elapsed >= 10 && [string match "*(local)" $::cv_dashboard::llm_preset] } {
+    append msg " (the model may be loading)"
+  }
+  llm_test_status $msg
+  set ::cv_dashboard::llm_test_tick_id [after 1000 [list ::cv_dashboard::llm_test_tick $model]]
+}
+
+
+proc ::cv_dashboard::llm_test_done { model status text } {
+  catch { after cancel $::cv_dashboard::llm_test_tick_id }
+  set ::cv_dashboard::llm_test_tick_id ""
+  set ::cv_dashboard::llm_test_running 0
+  catch { .cv_dashboard_window.tabs.assistant.llm_test configure -text "Test model" }
+  set seconds [format %.1f [expr { ([clock milliseconds] - $::cv_dashboard::llm_test_start) / 1000.0 }]]
+  if { $status ne "error" } {
+    set reply [string trim $text]
+    if { $reply eq "" } {
+      llm_test_status "Test: $model replied in $seconds s (empty reply)"
+    } elseif { [string length $reply] <= 20 && [string first "\n" $reply] < 0 } {
+      llm_test_status "Test: $model replied \"$reply\" in $seconds s"
+    } else {
+      llm_test_status "Test: $model replied in $seconds s"
+    }
+  } elseif { $text eq "Request cancelled." } {
+    llm_test_status "Test cancelled after $seconds s"
+  } else {
+    llm_test_status "Test failed: [string trim [lindex [split [string trim $text] "\n"] 0]]"
+    tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent .cv_dashboard_window \
+      -message "The test of $model failed." -detail [string range $text 0 1000]
+  }
+}
+
+
+proc ::cv_dashboard::llm_test_status { msg } {
+  if { [string length $msg] > 100 } { set msg "[string range $msg 0 96]..." }
+  catch { .cv_dashboard_window.tabs.assistant.llm_test_status configure -text $msg }
+}
+
+
+# The result of the last test no longer applies (model or settings changed)
+proc ::cv_dashboard::llm_test_status_clear {} {
+  if { !$::cv_dashboard::llm_test_running } { llm_test_status "" }
 }
 
 
@@ -1899,34 +2019,50 @@ proc ::cv_dashboard::createAssistantTab { } {
     -values [dict keys $::cv_dashboard::llm_presets]] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
   $tab.llm_preset set $::cv_dashboard::llm_preset
   bind $tab.llm_preset <<ComboboxSelected>> [list ::cv_dashboard::llm_apply_preset $tab.llm_preset]
-  grid [ttk::button $tab.llm_test -text "Test connection" -command ::cv_dashboard::llm_test_connection -padding "2 0 2 0"] \
-    -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   incr gridrow
   grid [ttk::label $tab.llm_format_text -font $::cv_dashboard::font -text "API format:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::combobox $tab.llm_format -justify left -state readonly -values {anthropic openai ollama} \
     -textvariable ::cv_dashboard::llm_format] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  bind $tab.llm_format <<ComboboxSelected>> ::cv_dashboard::llm_models_refresh
   grid [ttk::label $tab.llm_format_unit -font $::cv_dashboard::font -text "(openai: any compatible server)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   incr gridrow
   grid [ttk::label $tab.llm_url_text -font $::cv_dashboard::font -text "Endpoint URL:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::entry $tab.llm_url -textvariable ::cv_dashboard::llm_url] -row $gridrow -column 1 -columnspan 2 -pady 2 -padx 2 -sticky nsew
+  # The model list (which checks the connection) is updated when leaving the field,
+  # not at each keystroke
+  bind $tab.llm_url <Return> ::cv_dashboard::llm_models_refresh
+  bind $tab.llm_url <FocusOut> ::cv_dashboard::llm_models_refresh
 
   incr gridrow
   grid [ttk::label $tab.llm_model_text -font $::cv_dashboard::font -text "Model:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   # Editable: the list from the server is a convenience, any name can be typed
   grid [ttk::combobox $tab.llm_model -textvariable ::cv_dashboard::llm_model \
     -values $::cv_dashboard::llm_models] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
-  grid [ttk::button $tab.llm_models_list -text "List models" -command {::cv_dashboard::llm_list_models 1} \
+  grid [ttk::button $tab.llm_test -text "Test model" -command ::cv_dashboard::llm_test_model \
     -padding "2 0 2 0"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   incr gridrow
   grid [ttk::label $tab.llm_models_status -font $::cv_dashboard::font -text ""] \
     -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
+  # The status says whether the model typed or selected is offered by the server
+  incr gridrow
+  grid [ttk::label $tab.llm_test_status -font $::cv_dashboard::font -text ""] \
+    -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
+  trace remove variable ::cv_dashboard::llm_model write ::cv_dashboard::llm_models_status_update
+  trace add variable ::cv_dashboard::llm_model write ::cv_dashboard::llm_models_status_update
+  foreach v { llm_url llm_key llm_format } {
+    trace remove variable ::cv_dashboard::$v write ::cv_dashboard::llm_models_invalidate
+    trace add variable ::cv_dashboard::$v write ::cv_dashboard::llm_models_invalidate
+  }
 
   incr gridrow
   grid [ttk::label $tab.llm_key_text -font $::cv_dashboard::font -text "API key:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::entry $tab.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  # (not at each keystroke, which would send partial keys)
+  bind $tab.llm_key <Return> ::cv_dashboard::llm_models_refresh
+  bind $tab.llm_key <FocusOut> ::cv_dashboard::llm_models_refresh
   grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   incr gridrow
