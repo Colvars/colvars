@@ -10,6 +10,19 @@
 # - "anthropic": the native Anthropic Messages API
 # - "ollama": the native Ollama API, which allows setting the context window size
 # The generated configuration is placed in the editor; the user reviews and applies it.
+#
+# Sections of this file (search for the title), with their main entry points:
+# - JSON helpers: json_string (encoding), json_decode (decoding of responses)
+# - Requests: llm_request_start (any HTTP request, with curl or Tcl http),
+#   llm_build_request and llm_parse_response (formats), llm_send (chat request)
+# - Prompt and context: llm_system_prompt, llm_molecule_context, llm_colvars_context;
+#   automatic check of replies: llm_check_config, llm_dry_run (test load in Colvars)
+# - Assistant panel in editor windows: llm_panel, llm_generate (user request),
+#   llm_dispatch (send the conversation), llm_done (reply, check, correction rounds)
+# - List of available models: llm_list_models; llm_probe_providers (choice of a
+#   provider at startup, from the servers that list models)
+# - Test of the selected model: llm_test_model
+# - AI assistant tab of the main window: createAssistantTab
 
 namespace eval ::cv_dashboard {
   # Presets: name -> {format url model}
@@ -1723,125 +1736,6 @@ proc ::cv_dashboard::llm_warn_input_once { parent warning } {
 }
 
 
-# Providers probed at startup, in order of preference: local servers first (requests stay
-# on this computer), then the online providers for which a key is set in their own
-# environment variable (so that no key is sent to another provider).
-# Returns a list of {preset url key}
-proc ::cv_dashboard::llm_probe_candidates {} {
-  set candidates [list]
-  foreach preset { "Ollama (local)" "llama.cpp (local)" } {
-    lappend candidates [list $preset [lindex [dict get $::cv_dashboard::llm_presets $preset] 1] ""]
-  }
-  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" "Mistral" "DeepSeek" } {
-    set url [lindex [dict get $::cv_dashboard::llm_presets $preset] 1]
-    set key [llm_provider_key $url]
-    if { $key ne "" } { lappend candidates [list $preset $url $key] }
-  }
-  return $candidates
-}
-
-
-# Select the first provider (in the order of the candidates) that answers with at least
-# one model, instead of the default preset. All candidates are queried at once in the
-# background when the Dashboard is created, with short time limits; the settings are only
-# changed if they still have their default values.
-# candidates: list of {preset url key}, url being the chat endpoint
-# (default: llm_probe_candidates)
-proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
-  if { $::cv_dashboard::llm_probed } { return }
-  set ::cv_dashboard::llm_probed 1
-  if { [llength $candidates] == 0 } {
-    set candidates [llm_probe_candidates]
-  }
-  set id [incr ::cv_dashboard::llm_probe_id]
-  array unset ::cv_dashboard::llm_probe
-  set ::cv_dashboard::llm_probe(candidates) $candidates
-  set i 0
-  foreach c $candidates {
-    lassign $c preset url key
-    set format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
-    set timeout [expr { [string match "*(local)" $preset] ? 2 : 5 }]
-    set ::cv_dashboard::llm_probe($i) pending
-    if { [catch {
-      set ::cv_dashboard::llm_probe(handle,$i) [llm_request_start [llm_models_url $format $url] \
-        [llm_auth_headers $format $key] "" $timeout [list ::cv_dashboard::llm_probe_done $id $i $format]]
-    }] } {
-      set ::cv_dashboard::llm_probe($i) failed
-    }
-    incr i
-  }
-  llm_probe_select $id
-}
-
-
-proc ::cv_dashboard::llm_probe_done { id i format handle code response } {
-  if { $id != $::cv_dashboard::llm_probe_id } { return }
-  unset -nocomplain ::cv_dashboard::llm_probe(handle,$i)
-  set ::cv_dashboard::llm_probe($i) failed
-  if { $code eq "200" } {
-    lassign [llm_parse_models $format $response] status names
-    if { $status eq "ok" && [llength $names] > 0 } {
-      set ::cv_dashboard::llm_probe($i) [list ok $names]
-    }
-  }
-  llm_probe_select $id
-}
-
-
-# Select the first candidate that answered, once all those before it have failed
-proc ::cv_dashboard::llm_probe_select { id } {
-  if { $id != $::cv_dashboard::llm_probe_id } { return }
-  set candidates $::cv_dashboard::llm_probe(candidates)
-  set chosen -1
-  for { set i 0 } { $i < [llength $candidates] } { incr i } {
-    # (not started yet if an answer came before all requests were sent)
-    if { ![info exists ::cv_dashboard::llm_probe($i)] } { return }
-    set state $::cv_dashboard::llm_probe($i)
-    if { $state eq "pending" } { return }
-    if { [lindex $state 0] eq "ok" } { set chosen $i; break }
-  }
-  # Stop the remaining probes
-  incr ::cv_dashboard::llm_probe_id
-  foreach name [array names ::cv_dashboard::llm_probe handle,*] {
-    llm_abort $::cv_dashboard::llm_probe($name)
-  }
-  if { $chosen < 0 } {
-    array unset ::cv_dashboard::llm_probe
-    return
-  }
-  set names [lindex $::cv_dashboard::llm_probe($chosen) 1]
-  array unset ::cv_dashboard::llm_probe
-  lassign [lindex $candidates $chosen] preset url
-  # Leave the settings alone if they were changed in the meantime
-  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
-    default_format default_url default_model
-  if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
-       $::cv_dashboard::llm_format ne $default_format || $::cv_dashboard::llm_url ne $default_url || \
-       $::cv_dashboard::llm_model ne $default_model || $::cv_dashboard::llm_models_chan ne "" } {
-    return
-  }
-  set ::cv_dashboard::llm_preset $preset
-  set ::cv_dashboard::llm_format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
-  set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
-  catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
-  set ::cv_dashboard::llm_models_settings [llm_connection_settings]
-  # Fills the model list (and selects the first model of a local server)
-  llm_models_done 0 ok $names
-}
-
-
-proc ::cv_dashboard::llm_apply_preset { combo } {
-  set name [$combo get]
-  lassign [dict get $::cv_dashboard::llm_presets $name] format url model
-  set ::cv_dashboard::llm_preset $name
-  set ::cv_dashboard::llm_format $format
-  set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model $model
-  llm_list_models 0
-}
-
-
 #################################################################
 # List of available models
 #################################################################
@@ -2019,6 +1913,114 @@ proc ::cv_dashboard::llm_models_status_update { args } {
 }
 
 
+# Providers probed at startup, in order of preference: local servers first (requests stay
+# on this computer), then the online providers for which a key is set in their own
+# environment variable (so that no key is sent to another provider).
+# Returns a list of {preset url key}
+proc ::cv_dashboard::llm_probe_candidates {} {
+  set candidates [list]
+  foreach preset { "Ollama (local)" "llama.cpp (local)" } {
+    lappend candidates [list $preset [lindex [dict get $::cv_dashboard::llm_presets $preset] 1] ""]
+  }
+  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" "Mistral" "DeepSeek" } {
+    set url [lindex [dict get $::cv_dashboard::llm_presets $preset] 1]
+    set key [llm_provider_key $url]
+    if { $key ne "" } { lappend candidates [list $preset $url $key] }
+  }
+  return $candidates
+}
+
+
+# Select the first provider (in the order of the candidates) that answers with at least
+# one model, instead of the default preset. All candidates are queried at once in the
+# background when the Dashboard is created, with short time limits; the settings are only
+# changed if they still have their default values.
+# candidates: list of {preset url key}, url being the chat endpoint
+# (default: llm_probe_candidates)
+proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
+  if { $::cv_dashboard::llm_probed } { return }
+  set ::cv_dashboard::llm_probed 1
+  if { [llength $candidates] == 0 } {
+    set candidates [llm_probe_candidates]
+  }
+  set id [incr ::cv_dashboard::llm_probe_id]
+  array unset ::cv_dashboard::llm_probe
+  set ::cv_dashboard::llm_probe(candidates) $candidates
+  set i 0
+  foreach c $candidates {
+    lassign $c preset url key
+    set format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
+    set timeout [expr { [string match "*(local)" $preset] ? 2 : 5 }]
+    set ::cv_dashboard::llm_probe($i) pending
+    if { [catch {
+      set ::cv_dashboard::llm_probe(handle,$i) [llm_request_start [llm_models_url $format $url] \
+        [llm_auth_headers $format $key] "" $timeout [list ::cv_dashboard::llm_probe_done $id $i $format]]
+    }] } {
+      set ::cv_dashboard::llm_probe($i) failed
+    }
+    incr i
+  }
+  llm_probe_select $id
+}
+
+
+proc ::cv_dashboard::llm_probe_done { id i format handle code response } {
+  if { $id != $::cv_dashboard::llm_probe_id } { return }
+  unset -nocomplain ::cv_dashboard::llm_probe(handle,$i)
+  set ::cv_dashboard::llm_probe($i) failed
+  if { $code eq "200" } {
+    lassign [llm_parse_models $format $response] status names
+    if { $status eq "ok" && [llength $names] > 0 } {
+      set ::cv_dashboard::llm_probe($i) [list ok $names]
+    }
+  }
+  llm_probe_select $id
+}
+
+
+# Select the first candidate that answered, once all those before it have failed
+proc ::cv_dashboard::llm_probe_select { id } {
+  if { $id != $::cv_dashboard::llm_probe_id } { return }
+  set candidates $::cv_dashboard::llm_probe(candidates)
+  set chosen -1
+  for { set i 0 } { $i < [llength $candidates] } { incr i } {
+    # (not started yet if an answer came before all requests were sent)
+    if { ![info exists ::cv_dashboard::llm_probe($i)] } { return }
+    set state $::cv_dashboard::llm_probe($i)
+    if { $state eq "pending" } { return }
+    if { [lindex $state 0] eq "ok" } { set chosen $i; break }
+  }
+  # Stop the remaining probes
+  incr ::cv_dashboard::llm_probe_id
+  foreach name [array names ::cv_dashboard::llm_probe handle,*] {
+    llm_abort $::cv_dashboard::llm_probe($name)
+  }
+  if { $chosen < 0 } {
+    array unset ::cv_dashboard::llm_probe
+    return
+  }
+  set names [lindex $::cv_dashboard::llm_probe($chosen) 1]
+  array unset ::cv_dashboard::llm_probe
+  lassign [lindex $candidates $chosen] preset url
+  # Leave the settings alone if they were changed in the meantime
+  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
+    default_format default_url default_model
+  if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
+       $::cv_dashboard::llm_format ne $default_format || $::cv_dashboard::llm_url ne $default_url || \
+       $::cv_dashboard::llm_model ne $default_model || $::cv_dashboard::llm_models_chan ne "" } {
+    return
+  }
+  set ::cv_dashboard::llm_preset $preset
+  set ::cv_dashboard::llm_format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
+  set ::cv_dashboard::llm_url $url
+  set ::cv_dashboard::llm_model [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
+  catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
+  set ::cv_dashboard::llm_models_settings [llm_connection_settings]
+  # Fills the model list (and selects the first model of a local server)
+  llm_models_done 0 ok $names
+}
+
+
 #################################################################
 # Test of the selected model
 #################################################################
@@ -2097,6 +2099,17 @@ proc ::cv_dashboard::llm_test_status_clear {} {
 #################################################################
 # AI assistant tab of the main window (language model settings)
 #################################################################
+
+proc ::cv_dashboard::llm_apply_preset { combo } {
+  set name [$combo get]
+  lassign [dict get $::cv_dashboard::llm_presets $name] format url model
+  set ::cv_dashboard::llm_preset $name
+  set ::cv_dashboard::llm_format $format
+  set ::cv_dashboard::llm_url $url
+  set ::cv_dashboard::llm_model $model
+  llm_list_models 0
+}
+
 
 proc ::cv_dashboard::createAssistantTab { } {
   set tab .cv_dashboard_window.tabs.assistant
