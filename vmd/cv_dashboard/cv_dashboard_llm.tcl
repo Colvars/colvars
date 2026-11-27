@@ -2059,11 +2059,15 @@ proc ::cv_dashboard::createAssistantTab { } {
 
   incr gridrow
   grid [ttk::label $tab.llm_key_text -font $::cv_dashboard::font -text "API key:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
-  grid [ttk::entry $tab.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::entry $tab.llm_key -show "*" -textvariable ::cv_dashboard::llm_key] -row $gridrow -column 1 -columnspan 2 -pady 2 -padx 2 -sticky nsew
   # (not at each keystroke, which would send partial keys)
   bind $tab.llm_key <Return> ::cv_dashboard::llm_models_refresh
   bind $tab.llm_key <FocusOut> ::cv_dashboard::llm_models_refresh
-  grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font -text "(not saved; or set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+  # Below the entry, where it does not widen the window
+  incr gridrow
+  grid [ttk::label $tab.llm_key_unit -font $::cv_dashboard::font \
+    -text "Not saved. Can also be set in the environment variable\nANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY"] \
+    -row $gridrow -column 1 -columnspan 2 -pady 0 -padx 2 -sticky nsew
 
   incr gridrow
   grid [ttk::label $tab.llm_timeout_text -font $::cv_dashboard::font -text "Timeout:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
@@ -2073,7 +2077,7 @@ proc ::cv_dashboard::createAssistantTab { } {
   incr gridrow
   grid [ttk::label $tab.llm_max_context_text -font $::cv_dashboard::font -text "Max context:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::entry $tab.llm_max_context -textvariable ::cv_dashboard::llm_max_context] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
-  grid [ttk::label $tab.llm_max_context_unit -font $::cv_dashboard::font -text "tokens (ollama format; uses GPU memory)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_max_context_unit -font $::cv_dashboard::font -text "tokens (ollama format)"] -row $gridrow -column 2 -pady 2 -padx 2 -sticky nsew
 
   grid columnconfigure $tab 0 -weight 1
   grid columnconfigure $tab 1 -weight 1
