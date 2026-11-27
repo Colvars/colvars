@@ -184,7 +184,8 @@ proc check_expectation { exp cfg } {
         if { [llength $args] < 2 } { return "" }
         if { [values_equal [lindex $v 0] $value] } { return "" }
       }
-      return "no option $key[expr { [llength $args] > 1 ? " $value" : "" }]"
+      if { [llength $args] > 1 } { return "no option $key $value" }
+      return "no option $key"
     }
     selection {
       set found [regexp -all -inline {#\s*auto-updating selection:\s*"([^"]*)"} $cfg]
