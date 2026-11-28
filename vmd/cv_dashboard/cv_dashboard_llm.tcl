@@ -1329,10 +1329,10 @@ proc ::cv_dashboard::llm_panel { parent text_widget type } {
   grid $f.fix -row 2 -column 1 -sticky ew -pady 2 -padx 2
   grid $f.cancel -row 2 -column 2 -sticky ew -pady 2 -padx 2
   grid $f.new -row 2 -column 3 -columnspan 2 -sticky ew -pady 2 -padx 2
-  grid $f.status -row 3 -column 0 -columnspan 3 -sticky w -pady 0 -padx 2
-  ttk::button $f.show -text "Show prompt" -style cv_link.TButton -padding "2 0 2 0" \
-    -command [list ::cv_dashboard::llm_show_prompt $type]
-  grid $f.show -row 3 -column 3 -columnspan 2 -sticky e -pady 0 -padx 2
+  grid $f.status -row 3 -column 0 -columnspan 4 -sticky w -pady 0 -padx 2
+  # Debugging shortcut Ctrl-Shift-p: key events go to the focused widget, so bind on
+  # the toplevel, which is reached from all its children
+  bind [winfo toplevel $f] <Control-P> [list ::cv_dashboard::llm_show_prompt $type]
   llm_update_hint $f
   foreach c { 0 1 2 3 } { grid columnconfigure $f $c -weight 1 }
   grid rowconfigure $f 0 -weight 1
@@ -2163,7 +2163,7 @@ proc ::cv_dashboard::createAssistantTab { } {
     -row $gridrow -column 0 -columnspan 3 -pady 4 -padx 2 -sticky nsew
 
   incr gridrow
-  grid [ttk::label $tab.llm_preset_text -font $::cv_dashboard::font -text "Provider preset:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
+  grid [ttk::label $tab.llm_preset_text -font $::cv_dashboard::font -text "Provider:"] -row $gridrow -column 0 -pady 2 -padx 2 -sticky nsew
   grid [ttk::combobox $tab.llm_preset -justify left -state readonly \
     -values [dict keys $::cv_dashboard::llm_presets]] -row $gridrow -column 1 -pady 2 -padx 2 -sticky nsew
   $tab.llm_preset set $::cv_dashboard::llm_preset
