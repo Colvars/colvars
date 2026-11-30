@@ -290,6 +290,11 @@ When the Dashboard starts, it queries in the background, with short time limits,
 The first of these that answers with at least one model is selected, in this order of preference: Ollama, llama.cpp, Anthropic, OpenAI, Google AI Studio, Mistral, DeepSeek.
 For a local server, its first model is selected; for Google AI Studio, Mistral and DeepSeek, the default models are \texttt{gemini-3.1-flash-lite}, \texttt{mistral-small-latest} and \texttt{deepseek-flash}.
 If none answers, the default is Anthropic.
+The providers that are tried, their order, and their models can be chosen by setting the environment variable \texttt{COLVARS\_AI\_PROVIDERS} (before starting VMD) to a comma-separated list of provider names: \texttt{anthropic}, \texttt{openai}, \texttt{google}, \texttt{mistral}, \texttt{deepseek}, \texttt{ollama} or \texttt{llamacpp}.
+Each name can be followed by a colon and a model name (everything after the first colon, so that Ollama model tags are allowed), for example:
+\texttt{export COLVARS\_AI\_PROVIDERS="ollama:qwen3:8b, anthropic:claude-opus-5-5"}.
+Only the listed providers are then tried at startup (online ones still need their API key in the environment variable below), and the first one listed is the default if none answers.
+The model given for a provider is also selected when its preset is chosen in the \textit{AI assistant} tab.
 Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio or vLLM) can be used by choosing the ``openai'' format and entering its URL and model name.
 When a preset is chosen, or when the endpoint URL or API key is changed (on leaving the field or pressing Return), the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
 This also checks the connection: the line below the model name says whether the server could be reached with these settings (or why not), and whether it offers the selected model.

@@ -22,6 +22,10 @@ servers (`http://` addresses) also work without it.
 When the Dashboard starts, the first provider that answers is selected: a local Ollama or llama.cpp
 server (`llama-server`, port 8080), or an online provider whose key is set in its own environment
 variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`).
+To choose which providers are tried, in which order, and with which models, set
+`COLVARS_AI_PROVIDERS` to a comma-separated list of provider names (`anthropic`, `openai`, `google`,
+`mistral`, `deepseek`, `ollama`, `llamacpp`), each optionally followed by a colon and a model name,
+e.g. `export COLVARS_AI_PROVIDERS="ollama:qwen3:8b, anthropic:claude-opus-5-5"`.
 With Ollama, use the "Ollama (local)" preset: it sets a context window large enough for the requests
 (up to the "Max context" setting), whereas the server's default is often too small.
 With llama.cpp, set the context size when starting the server, e.g. `llama-server -m model.gguf -c 16384`.
