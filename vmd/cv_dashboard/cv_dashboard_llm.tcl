@@ -401,6 +401,83 @@ namespace eval ::cv_dashboard {
     "https://api.mistral.ai/*" MISTRAL_API_KEY
     "https://api.deepseek.com/*" DEEPSEEK_API_KEY
   }
+  # Short names of the presets, for the COLVARS_AI_PROVIDERS environment variable
+  variable llm_preset_names {
+    anthropic "Anthropic"
+    openai "OpenAI"
+    google "Google AI Studio"
+    gemini "Google AI Studio"
+    mistral "Mistral"
+    deepseek "DeepSeek"
+    ollama "Ollama (local)"
+    llamacpp "llama.cpp (local)"
+    llama.cpp "llama.cpp (local)"
+  }
+  variable llm_preferred_models [dict create] ;# preset -> model, from COLVARS_AI_PROVIDERS
+}
+
+
+# Preferred providers, from the environment variable COLVARS_AI_PROVIDERS: a list
+# separated by commas, in order of preference, of provider names, each optionally followed
+# by a colon and a model name, e.g. "ollama:qwen3:8b, anthropic:claude-opus-5-5"
+# (the model name is everything after the first colon).
+# Returns a list of {preset model}; unknown names are reported in the console and skipped
+proc ::cv_dashboard::llm_env_preferences {} {
+  if { ![info exists ::env(COLVARS_AI_PROVIDERS)] } { return [list] }
+  set prefs [list]
+  set seen [list]
+  foreach item [split $::env(COLVARS_AI_PROVIDERS) ","] {
+    set item [string trim $item]
+    if { $item eq "" } { continue }
+    set colon [string first ":" $item]
+    if { $colon < 0 } {
+      set name $item
+      set model ""
+    } else {
+      set name [string trim [string range $item 0 [expr { $colon - 1 }]]]
+      set model [string trim [string range $item [expr { $colon + 1 }] end]]
+    }
+    set key [string tolower $name]
+    if { ![dict exists $::cv_dashboard::llm_preset_names $key] } {
+      puts "Colvars Dashboard: unknown provider \"$name\" in COLVARS_AI_PROVIDERS\
+        (known: [join [lsort -unique [dict keys $::cv_dashboard::llm_preset_names]] {, }])"
+      continue
+    }
+    set preset [dict get $::cv_dashboard::llm_preset_names $key]
+    if { $preset in $seen } { continue }
+    lappend seen $preset
+    lappend prefs [list $preset $model]
+  }
+  return $prefs
+}
+
+
+# Apply the preferences of COLVARS_AI_PROVIDERS: preferred models, and default provider
+# (the first one listed, used if none of them answers at startup)
+proc ::cv_dashboard::llm_apply_env_preferences {} {
+  set prefs [llm_env_preferences]
+  set ::cv_dashboard::llm_preferred_models [dict create]
+  foreach p $prefs {
+    lassign $p preset model
+    if { $model ne "" } { dict set ::cv_dashboard::llm_preferred_models $preset $model }
+  }
+  if { [llength $prefs] == 0 } { return }
+  set preset [lindex $prefs 0 0]
+  set ::cv_dashboard::llm_default_preset $preset
+  set ::cv_dashboard::llm_preset $preset
+  lassign [dict get $::cv_dashboard::llm_presets $preset] \
+    ::cv_dashboard::llm_format ::cv_dashboard::llm_url
+  set ::cv_dashboard::llm_model [llm_preset_model $preset]
+}
+
+
+# Model selected with a preset: the preferred one from COLVARS_AI_PROVIDERS, if any,
+# otherwise the default model of the preset ("" for local servers: their first model)
+proc ::cv_dashboard::llm_preset_model { preset } {
+  if { [dict exists $::cv_dashboard::llm_preferred_models $preset] } {
+    return [dict get $::cv_dashboard::llm_preferred_models $preset]
+  }
+  return [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
 }
 
 
@@ -1996,16 +2073,23 @@ proc ::cv_dashboard::llm_models_status_update { args } {
 # Providers probed at startup, in order of preference: local servers first (requests stay
 # on this computer), then the online providers for which a key is set in their own
 # environment variable (so that no key is sent to another provider).
+# If COLVARS_AI_PROVIDERS is set, only the providers listed there are probed, in that order.
 # Returns a list of {preset url key}
 proc ::cv_dashboard::llm_probe_candidates {} {
-  set candidates [list]
-  foreach preset { "Ollama (local)" "llama.cpp (local)" } {
-    lappend candidates [list $preset [lindex [dict get $::cv_dashboard::llm_presets $preset] 1] ""]
+  set presets [lmap p [llm_env_preferences] { lindex $p 0 }]
+  if { [llength $presets] == 0 } {
+    set presets { "Ollama (local)" "llama.cpp (local)" \
+                  "Anthropic" "OpenAI" "Google AI Studio" "Mistral" "DeepSeek" }
   }
-  foreach preset { "Anthropic" "OpenAI" "Google AI Studio" "Mistral" "DeepSeek" } {
+  set candidates [list]
+  foreach preset $presets {
     set url [lindex [dict get $::cv_dashboard::llm_presets $preset] 1]
-    set key [llm_provider_key $url]
-    if { $key ne "" } { lappend candidates [list $preset $url $key] }
+    if { [string match "*(local)" $preset] } {
+      lappend candidates [list $preset $url ""]
+    } else {
+      set key [llm_provider_key $url]
+      if { $key ne "" } { lappend candidates [list $preset $url $key] }
+    }
   }
   return $candidates
 }
@@ -2021,6 +2105,8 @@ proc ::cv_dashboard::llm_probe_providers { { candidates "" } } {
   if { $::cv_dashboard::llm_probed } { return }
   set ::cv_dashboard::llm_probed 1
   if { [llength $candidates] == 0 } {
+    llm_apply_env_preferences
+    catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
     set candidates [llm_probe_candidates]
   }
   set id [incr ::cv_dashboard::llm_probe_id]
@@ -2084,7 +2170,8 @@ proc ::cv_dashboard::llm_probe_select { id } {
   lassign [lindex $candidates $chosen] preset url
   # Leave the settings alone if they were changed in the meantime
   lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
-    default_format default_url default_model
+    default_format default_url
+  set default_model [llm_preset_model $::cv_dashboard::llm_default_preset]
   if { $::cv_dashboard::llm_preset ne $::cv_dashboard::llm_default_preset || \
        $::cv_dashboard::llm_format ne $default_format || $::cv_dashboard::llm_url ne $default_url || \
        $::cv_dashboard::llm_model ne $default_model || $::cv_dashboard::llm_models_chan ne "" } {
@@ -2093,7 +2180,7 @@ proc ::cv_dashboard::llm_probe_select { id } {
   set ::cv_dashboard::llm_preset $preset
   set ::cv_dashboard::llm_format [lindex [dict get $::cv_dashboard::llm_presets $preset] 0]
   set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model [lindex [dict get $::cv_dashboard::llm_presets $preset] 2]
+  set ::cv_dashboard::llm_model [llm_preset_model $preset]
   catch { .cv_dashboard_window.tabs.assistant.llm_preset set $::cv_dashboard::llm_preset }
   set ::cv_dashboard::llm_models_settings [llm_connection_settings]
   # Fills the model list (and selects the first model of a local server)
@@ -2182,11 +2269,11 @@ proc ::cv_dashboard::llm_test_status_clear {} {
 
 proc ::cv_dashboard::llm_apply_preset { combo } {
   set name [$combo get]
-  lassign [dict get $::cv_dashboard::llm_presets $name] format url model
+  lassign [dict get $::cv_dashboard::llm_presets $name] format url
   set ::cv_dashboard::llm_preset $name
   set ::cv_dashboard::llm_format $format
   set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model $model
+  set ::cv_dashboard::llm_model [llm_preset_model $name]
   llm_list_models 0
 }
 
