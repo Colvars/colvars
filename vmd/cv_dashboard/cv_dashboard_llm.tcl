@@ -1171,6 +1171,24 @@ proc ::cv_dashboard::llm_placeholders { text } {
 }
 
 
+# Selection text of a "# VMD_selection: <selection>" comment line (or with the former
+# keyword "auto-updating selection"), or "" if the line is not such a comment ("##"
+# disables the comment, as inserted by the editor helpers).
+# The selection is the rest of the line; the older form, with the selection in double
+# quotes, is still accepted (a selection never starts with a quote, which can only be found
+# in quoted regular expressions, e.g. name "[CN].*").
+# Also used when applying a configuration (substitute_atomselects)
+proc ::cv_dashboard::selection_comment { line } {
+  if { ![regexp {^\s*#\s*(?:VMD_selection|auto-updating selection):\s*(.*?)\s*$} $line -> sel] } {
+    return ""
+  }
+  if { [string length $sel] >= 2 && [string index $sel 0] eq "\"" && [string index $sel end] eq "\"" } {
+    set sel [string trim [string range $sel 1 end-1]]
+  }
+  return $sel
+}
+
+
 proc ::cv_dashboard::llm_check_config { text } {
   set problems [list]
   set bias_keywords { abf abmd ALB harmonic harmonicWalls histogram histogramRestraint linear
@@ -1219,13 +1237,26 @@ the configuration nor among the existing colvars."
     }
   }
 
+  # Wildcards instead of regular expressions (checked without VMD as well)
+  set selections [list]
+  foreach line [split $text "\n"] {
+    set sel [selection_comment $line]
+    if { $sel eq "" || $sel in $selections } { continue }
+    set wildcards [llm_selection_wildcards $sel]
+    if { [llength $wildcards] > 0 } {
+      set fixes [join [lmap w $wildcards { format "%s instead of %s" [lindex $w 1] [lindex $w 0] }] ", "]
+      lappend problems "The selection \"$sel\" uses shell-style wildcards, which VMD does not\
+have: * and ? only work inside a regular expression in double quotes, which must match the\
+whole name (\".*\" is any text, \".\" any single character). Write $fixes."
+      continue
+    }
+    lappend selections $sel
+  }
+
   # Atom selections must be valid and match atoms of the loaded molecule
   if { [info commands atomselect] ne "" && [info exists ::cv_dashboard::mol] && \
        $::cv_dashboard::mol >= 0 } {
-    set done [list]
-    foreach { match sel } [regexp -all -inline {#\s*(?:VMD_selection|auto-updating selection):\s*"([^"]*)"} $text] {
-      if { $sel in $done } { continue }
-      lappend done $sel
+    foreach sel $selections {
       # (to be completed by the user)
       if { [string first "<<" $sel] >= 0 } { continue }
       if { [catch { atomselect $::cv_dashboard::mol $sel } as] } {
@@ -1326,6 +1357,49 @@ proc ::cv_dashboard::llm_dry_run { text } {
   set message [string trim [string map [list $suffix ""] $message]]
   if { $message eq "" } { set message "(no error message)" }
   return $message
+}
+
+
+# Shell-style wildcards in a selection, which models often write instead of VMD's regular
+# expressions: C* without quotes (a syntax error), "C*" in double quotes (a valid regular
+# expression for zero or more C, which silently selects atoms named C), or a pattern in
+# single quotes (taken literally). Returns a list of {written replacement}
+proc ::cv_dashboard::llm_selection_wildcards { sel } {
+  set found [list]
+  # Quoted strings first; what remains is unquoted
+  set unquoted $sel
+  foreach { match dq sq } [regexp -all -inline {"([^"]*)"|'([^']*)'} $sel] {
+    set unquoted [string map [list $match " "] $unquoted]
+    if { [string index $match 0] eq "\"" } {
+      # * or ? directly after a plain character (not after ., ] or ), as in .* [AB]? (CA|CB)?)
+      if { [regexp {(?:^|[^.\])\\])[*?]} $dq] } {
+        lappend found [list $match "\"[llm_glob_to_regex $dq]\""]
+      }
+    } elseif { [regexp {[*?\[\]|]} $sq] } {
+      lappend found [list $match "\"[llm_glob_to_regex $sq]\""]
+    }
+  }
+  foreach word [regexp -all -inline {\S*[*?]\S*} $unquoted] {
+    lappend found [list $word "\"[llm_glob_to_regex $word]\""]
+  }
+  return $found
+}
+
+
+# Regular expression for a shell-style pattern: * and ? that are not already part of a
+# regular expression (after ., ] or )) become .* and .
+proc ::cv_dashboard::llm_glob_to_regex { pattern } {
+  set out ""
+  set prev ""
+  foreach c [split $pattern ""] {
+    if { $c in {* ?} && $prev ni {. ] )} } {
+      append out [expr { $c eq "*" ? ".*" : "." }]
+    } else {
+      append out $c
+    }
+    set prev $c
+  }
+  return $out
 }
 
 

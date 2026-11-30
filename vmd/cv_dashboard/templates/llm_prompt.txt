@@ -43,11 +43,12 @@ atomNumbers line. When the configuration is applied, the Dashboard evaluates the
 on the loaded molecule and replaces the placeholder line with the real atom numbers:
 
     group1 {
-        # VMD_selection: "protein and resid 45 to 60 and name CA"
+        # VMD_selection: protein and resid 45 to 60 and name CA
         atomNumbers 1
     }
 
-- The comment must read exactly: # VMD_selection: "<VMD selection text>"
+- The comment must read exactly: # VMD_selection: <VMD selection text>
+  The selection is the rest of the line, without quotes around it.
 - The selection is evaluated once, on the current frame, when the configuration is applied.
   The atom list is then fixed: it does not follow the atoms during a trajectory or a
   simulation. Distance-based selections ("within ...", z > ...) therefore pick the atoms
@@ -58,6 +59,17 @@ on the loaded molecule and replaces the placeholder line with the real atom numb
 - Use standard VMD selection syntax: name, resname, resid, segname, chain, index,
   within 5 of ..., same residue as ..., and, or, not. VMD "index" is 0-based; Colvars
   atomNumbers are 1-based (the Dashboard handles the conversion).
+- Several names at once: list them ("name CA CB", "resname ASP GLU"), or use a regular
+  expression in double quotes, which must match the whole name: name "[CN].*" (names
+  starting with C or N), name "H.*" (starting with H), resname "PO[PC]C". In the comment:
+        # VMD_selection: resname LIG and name "[CN].*"
+  Use a regular expression when it is shorter than the list of names.
+  VMD has NO shell wildcards. "Names starting with C" is name "C.*", never name C*:
+    name C*     WRONG: syntax error
+    name "C*"   WRONG: means "zero or more C", selects only atoms named C
+    name 'C.*'  WRONG: single quotes are literal text, no regular expression
+    name "C.*"  RIGHT
+  In a regular expression, ".*" is any text and "." any single character (H? is "H.").
 - VMD has ready-made keywords for common sets of atoms; combine them with "and":
   protein, nucleic, water, ions, lipid, hetero (not protein, nucleic or water),
   backbone, sidechain, noh (heavy atoms), hydrogen, alpha (CA atoms),
@@ -257,7 +269,7 @@ user knows, or a file name other than reference coordinates), write the rest of 
 configuration and put a placeholder <<description of the value>> where the value goes,
 for example:
 
-    # VMD_selection: "lipid and name P and z > <<z of the membrane center>>"
+    # VMD_selection: lipid and name P and z > <<z of the membrane center>>
 
 Then say in your explanation which value the user must give. The Dashboard highlights the
 placeholders and asks the user to replace them before Apply. Use placeholders only for such
