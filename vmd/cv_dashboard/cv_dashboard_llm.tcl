@@ -518,6 +518,29 @@ proc ::cv_dashboard::llm_decode_response { response } {
 }
 
 
+# Text of a message content in the OpenAI-compatible format: a string, or an array of
+# chunks such as {"type":"thinking",...} {"type":"text","text":"..."} (Mistral reasoning
+# models), of which only the text chunks are kept. Arrays and strings look alike once
+# decoded: content is taken as chunks only if every element is a dict with a type.
+proc ::cv_dashboard::llm_content_text { content } {
+  if { [catch {
+    set chunks [expr { [llength $content] > 0 }]
+    foreach c $content {
+      if { [llength $c] % 2 || ![dict exists $c type] } { set chunks 0; break }
+    }
+  }] || !$chunks } {
+    return $content
+  }
+  set text ""
+  foreach c $content {
+    if { [dict get $c type] eq "text" && [dict exists $c text] } {
+      append text [dict get $c text]
+    }
+  }
+  return $text
+}
+
+
 # Extract the reply text from a response
 # Returns {status text prompt_tokens}: status is ok, truncated, or error (text is then the
 # message); prompt_tokens is the size of the input read by the model (0 if not reported)
@@ -561,7 +584,7 @@ proc ::cv_dashboard::llm_parse_response { format response } {
   } else {
     if { [catch {
       set choice [lindex [dict get $r choices] 0]
-      set text [dict get $choice message content]
+      set text [llm_content_text [dict get $choice message content]]
     }] } { return $unexpected }
     set finish ""
     catch { set finish [dict get $choice finish_reason] }

@@ -53,6 +53,11 @@ check "openai: ok with usage" [::cv_dashboard::llm_parse_response openai \
   {{"choices":[{"message":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2050}}}] {ok hi 2050}
 check "openai: length" [::cv_dashboard::llm_parse_response openai \
   {{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"length"}]}}] {truncated hi 0}
+check "openai: content in chunks, thinking dropped (Mistral)" [::cv_dashboard::llm_parse_response openai \
+  {{"choices":[{"message":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"hmm"}],"closed":true},{"type":"text","text":"```colvars\ncolvar {\n}\n```\nok"}]},"finish_reason":"stop"}]}}] \
+  [list ok "```colvars\ncolvar {\n}\n```\nok" 0]
+check "openai: text that looks like a list is kept" [::cv_dashboard::llm_parse_response openai \
+  {{"choices":[{"message":{"content":"type text text hi"},"finish_reason":"stop"}]}}] {ok {type text text hi} 0}
 check "openai: error" [::cv_dashboard::llm_parse_response openai \
   {{"error":{"message":"bad model","type":"x"}}}] {error {bad model}}
 check "error wrapped in an array (Gemini)" [::cv_dashboard::llm_parse_response openai \
