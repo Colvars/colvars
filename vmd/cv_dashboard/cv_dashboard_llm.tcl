@@ -1472,16 +1472,23 @@ proc ::cv_dashboard::llm_show_prompt { type } {
     ttk::scrollbar $w.sb -orient vertical -command [list $w.text yview]
     # Read-only, but text can be selected and copied
     bind $w.text <1> [list focus $w.text]
+    # Ctrl+A selects all (instead of the default Emacs-style move to line start)
+    foreach seq { <Control-a> <Control-A> } {
+      bind $w.text $seq { %W tag add sel 1.0 end-1c; break }
+    }
+    ttk::button $w.copy -text "Copy" -padding "2 0 2 0" \
+      -command [list ::cv_dashboard::llm_copy_prompt $type]
     ttk::button $w.save -text "Save..." -padding "2 0 2 0" \
       -command [list ::cv_dashboard::llm_save_prompt $type]
     ttk::button $w.close -text "Close" -padding "2 0 2 0" -command [list destroy $w]
-    grid $w.text -row 0 -column 0 -columnspan 2 -sticky nsew
-    grid $w.sb -row 0 -column 2 -sticky ns
-    grid $w.save -row 1 -column 0 -sticky e -pady 2 -padx 2
-    grid $w.close -row 1 -column 1 -sticky w -pady 2 -padx 2
+    grid $w.text -row 0 -column 0 -columnspan 3 -sticky nsew
+    grid $w.sb -row 0 -column 3 -sticky ns
+    grid $w.copy -row 1 -column 0 -sticky e -pady 2 -padx 2
+    grid $w.save -row 1 -column 1 -pady 2 -padx 2
+    grid $w.close -row 1 -column 2 -sticky w -pady 2 -padx 2
     grid rowconfigure $w 0 -weight 1
     grid columnconfigure $w 0 -weight 1
-    grid columnconfigure $w 1 -weight 1
+    grid columnconfigure $w 2 -weight 1
   }
   wm title $w "Last request to the AI assistant ([expr { $type eq "bias" ? "bias" : "colvar" }] editor)"
   $w.text configure -state normal
@@ -1489,6 +1496,15 @@ proc ::cv_dashboard::llm_show_prompt { type } {
   $w.text insert 1.0 $text
   $w.text configure -state disabled
   raise $w
+  focus $w.text
+}
+
+
+# Copy the full text of the last request to the clipboard
+proc ::cv_dashboard::llm_copy_prompt { type } {
+  set w .cv_dashboard_window.prompt_$type
+  clipboard clear -displayof $w
+  clipboard append -displayof $w -- [$w.text get 1.0 end-1c]
 }
 
 
