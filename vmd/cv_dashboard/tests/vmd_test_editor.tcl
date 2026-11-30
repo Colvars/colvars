@@ -22,11 +22,11 @@ proc distance_cfg { name r2 { component distance } } {
     name $name
     $component {
         group1 {
-            # VMD_selection: \"resid 1 and name CA\"
+            # VMD_selection: resid 1 and name CA
             atomNumbers 1
         }
         group2 {
-            # VMD_selection: \"resid $r2 and name CA\"
+            # VMD_selection: resid $r2 and name CA
             atomNumbers 1
         }
     }
@@ -201,7 +201,7 @@ check "empty terms: not analyzed with parentheses" [::cv_dashboard::llm_empty_se
 check_match "empty selection message" "*no atoms at all matching: \"water\"*tell the user*" \
   [lindex [::cv_dashboard::llm_check_config [string map {"resid 10 and name CA" "water and name OH2"} [distance_cfg w 10]]] 0]
 # Long lists of atom numbers are written on several lines, and replaced again as a whole
-set rg_cfg "colvar {\n    name rg_bb\n    gyration {\n        atoms {\n            # VMD_selection: \"name N CA C\"\n            atomNumbers 1\n        }\n    }\n}\n"
+set rg_cfg "colvar {\n    name rg_bb\n    gyration {\n        atoms {\n            # VMD_selection: name N CA C\n            atomNumbers 1\n        }\n    }\n}\n"
 set once [::cv_dashboard::substitute_atomselects $rg_cfg]
 check_match "atom list on several lines" "*atomNumbers \{\n                1 *\n            \}\n*" $once
 check "no long lines" [expr { [tcl::mathfunc::max {*}[lmap l [split $once \n] { string length $l }]] < 120 }] 1
@@ -210,6 +210,14 @@ check "substituted again: same text" [string trimright [::cv_dashboard::substitu
 set old_marker [string map {"# VMD_selection:" "# auto-updating selection:"} $rg_cfg]
 check "former keyword: same substitution" [::cv_dashboard::substitute_atomselects $old_marker] \
   [string map {"# VMD_selection:" "# auto-updating selection:"} $once]
+# Older form, with the selection in quotes; quoted regular expressions in selections
+set quoted [string map {"# VMD_selection: name N CA C" "# VMD_selection: \"name N CA C\""} $rg_cfg]
+check "quoted selection: same atoms" [::cv_dashboard::substitute_atomselects $quoted] \
+  [string map {"# VMD_selection: name N CA C" "# VMD_selection: \"name N CA C\""} $once]
+set regex_cfg [string map {"name N CA C" "name \"N\" \"C\[A\]?\""} $rg_cfg]
+check "regular expression: same atoms" [::cv_dashboard::substitute_atomselects $regex_cfg] \
+  [string map {"name N CA C" "name \"N\" \"C\[A\]?\""} $once]
+check "regular expression: check passes" [::cv_dashboard::llm_check_config $regex_cfg] {}
 ::cv_dashboard::apply_config $once
 set bb [atomselect top "name N CA C"]
 check_close "atom list read by Colvars" [cv colvar rg_bb value] [measure rgyr $bb] 1e-6

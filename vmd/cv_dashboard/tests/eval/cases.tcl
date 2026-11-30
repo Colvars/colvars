@@ -33,11 +33,11 @@ colvar {
     name dAB
     distance {
         group1 {
-            # VMD_selection: "segname PROA and name CA"
+            # VMD_selection: segname PROA and name CA
             atomNumbers 1
         }
         group2 {
-            # VMD_selection: "segname PROB and name CA"
+            # VMD_selection: segname PROB and name CA
             atomNumbers 1
         }
     }
@@ -224,11 +224,11 @@ colvar {
     name dAB
     distanze {
         group1 {
-            # VMD_selection: "segname PROA and name CA"
+            # VMD_selection: segname PROA and name CA
             atomNumbers 1
         }
         group2 {
-            # VMD_selection: "segname PROB and name CA"
+            # VMD_selection: segname PROB and name CA
             atomNumbers 1
         }
     }
@@ -349,6 +349,15 @@ case dala end_to_end {
     {component distance}
     {selection "resid 1 and name CA" "resid 1 and name N" "resid 1" "resid 1 and noh" "resid 1 and backbone"}
     {selection "resid 10 and name CA" "resid 10 and name C" "resid 10" "resid 10 and noh" "resid 10 and backbone"}
+  }
+}
+
+# Protein atom names are not in the molecule summary: a regular expression on names
+case dala carbon_nitrogen_rg {
+  request "radius of gyration of all carbon and nitrogen atoms"
+  expect {
+    {component gyration}
+    {selection {name "\[CN\].*"}}
   }
 }
 

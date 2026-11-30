@@ -152,7 +152,7 @@ check "split: inline backticks are not fences" \
   [::cv_dashboard::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
 
 # Automatic check of generated configurations (no VMD: selections are not checked)
-set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # VMD_selection: \"protein and polar\"\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
+set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # VMD_selection: protein and polar\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
 check "check: valid" [::cv_dashboard::llm_check_config $good] {}
 check "blocks" [lmap b [lindex [::cv_dashboard::llm_config_blocks $good] 0] { lindex $b 0 }] {colvar opes_metad}
 set bad [string map {opes_metad bias} $good]
@@ -170,6 +170,53 @@ check_match "check: extra brace" "*without a matching opening brace*" \
 # A component written inside a bias (seen with a small model): a problem, not a Tcl error
 check_match "check: component inside a bias" "*components cannot be defined inside a bias*" \
   [::cv_dashboard::llm_check_config "harmonic {\n    colvars {\n        distanceZ {\n            main {\n                atomNumbers 1\n            }\n        }\n    }\n    centers 5.0\n}\n"]
+# Selection text of the special comments
+foreach { line expected } {
+  {    # VMD_selection: protein and name CA  } {protein and name CA}
+  {# VMD_selection: name "[CN].*" and resid 1} {name "[CN].*" and resid 1}
+  {    # VMD_selection: "protein and name CA"} {protein and name CA}
+  {# VMD_selection: "name "[CN].*""} {name "[CN].*"}
+  {# auto-updating selection: "backbone"} {backbone}
+  {    ## VMD_selection: protein} {}
+  {# VMD_selection:} {}
+  {atomNumbers 1} {}
+} {
+  check "selection comment: $line" [::cv_dashboard::selection_comment $line] $expected
+}
+
+# Shell-style wildcards instead of regular expressions, with the regular expression to write
+foreach { sel expected } {
+  {name C*} {{C* {"C.*"}}}
+  {name "C*"} {{{"C*"} {"C.*"}}}
+  {name H?} {{H? {"H."}}}
+  {name 'C.*'} {{'C.*' {"C.*"}}}
+  {name 'C*'} {{'C*' {"C.*"}}}
+  {resname LIG and name H*1} {{H*1 {"H.*1"}}}
+  {name "C.*"} {}
+  {name "[CN].*"} {}
+  {name "C[AB]?"} {}
+  {name "(CA|CB)?"} {}
+  {name CA CB and resid 1 to 5} {}
+} {
+  check "wildcards: $sel" [::cv_dashboard::llm_selection_wildcards $sel] $expected
+}
+check_match "check: wildcards reported with the fix" \
+  {*"name C\*"*shell-style wildcards*Write "C.\*" instead of C\*.*} \
+  [::cv_dashboard::llm_check_config [string map {"protein and polar" "name C*"} $good]]
+
+# Selections are checked with VMD's atomselect (stub here): quoted regular expressions are
+# passed whole
+set ::cv_dashboard::mol 0
+set ::selections [list]
+proc atomselect { mol sel } {
+  lappend ::selections $sel
+  proc ::selobj { cmd } { return 1 }
+  return ::selobj
+}
+::cv_dashboard::llm_check_config [string map {"protein and polar" "protein and name \"\[CN\].*\""} $good]
+check "check: selection with a quoted regular expression" $::selections {{protein and name "[CN].*"}}
+rename atomselect ""
+unset ::cv_dashboard::mol
 check "check: braces in comments ignored" \
   [::cv_dashboard::llm_check_config "# a \{ b\n$good"] {}
 check "check: keywords are case-insensitive" \
