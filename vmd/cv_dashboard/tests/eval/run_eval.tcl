@@ -193,7 +193,7 @@ proc check_expectation { exp cfg } {
       return "no option $key"
     }
     selection {
-      set found [regexp -all -inline {#\s*auto-updating selection:\s*"([^"]*)"} $cfg]
+      set found [regexp -all -inline {#\s*(?:VMD_selection|auto-updating selection):\s*"([^"]*)"} $cfg]
       foreach expected $args {
         set exp_ids [sel_indices [subst $expected]]
         foreach { all sel } $found {

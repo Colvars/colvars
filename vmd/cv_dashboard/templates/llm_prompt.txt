@@ -43,11 +43,18 @@ atomNumbers line. When the configuration is applied, the Dashboard evaluates the
 on the loaded molecule and replaces the placeholder line with the real atom numbers:
 
     group1 {
-        # auto-updating selection: "protein and resid 45 to 60 and name CA"
+        # VMD_selection: "protein and resid 45 to 60 and name CA"
         atomNumbers 1
     }
 
-- The comment must read exactly: # auto-updating selection: "<VMD selection text>"
+- The comment must read exactly: # VMD_selection: "<VMD selection text>"
+- The selection is evaluated once, on the current frame, when the configuration is applied.
+  The atom list is then fixed: it does not follow the atoms during a trajectory or a
+  simulation. Distance-based selections ("within ...", z > ...) therefore pick the atoms
+  that are close in the current frame only. They suit a fixed set of atoms (the residues of
+  a binding pocket, a fitting group), but not a group whose members change over time: for
+  coordination numbers (coordNum, selfCoordNum), select all the candidate atoms (all water
+  oxygens, all ions of a kind) and let the cutoff count those that are close.
 - Use standard VMD selection syntax: name, resname, resid, segname, chain, index,
   within 5 of ..., same residue as ..., and, or, not. VMD "index" is 0-based; Colvars
   atomNumbers are 1-based (the Dashboard handles the conversion).
@@ -250,7 +257,7 @@ user knows, or a file name other than reference coordinates), write the rest of 
 configuration and put a placeholder <<description of the value>> where the value goes,
 for example:
 
-    # auto-updating selection: "lipid and name P and z > <<z of the membrane center>>"
+    # VMD_selection: "lipid and name P and z > <<z of the membrane center>>"
 
 Then say in your explanation which value the user must give. The Dashboard highlights the
 placeholders and asks the user to replace them before Apply. Use placeholders only for such

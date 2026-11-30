@@ -13,7 +13,7 @@
 #     bias <names>           a bias of one of these types is defined
 #     option <key> [value]   a line "key ..." exists (with this value: numbers compared as
 #                            numbers, booleans normalized)
-#     selection <sel>...     an auto-updating selection matches the atoms of one of these
+#     selection <sel>...     a VMD_selection comment matches the atoms of one of these
 #                            selections (overlap of at least 80%)
 #     refpos <frame>         reference positions are taken from this frame
 #     uses <colvar>          a bias acts on this colvar
@@ -33,11 +33,11 @@ colvar {
     name dAB
     distance {
         group1 {
-            # auto-updating selection: "segname PROA and name CA"
+            # VMD_selection: "segname PROA and name CA"
             atomNumbers 1
         }
         group2 {
-            # auto-updating selection: "segname PROB and name CA"
+            # VMD_selection: "segname PROB and name CA"
             atomNumbers 1
         }
     }
@@ -224,11 +224,11 @@ colvar {
     name dAB
     distanze {
         group1 {
-            # auto-updating selection: "segname PROA and name CA"
+            # VMD_selection: "segname PROA and name CA"
             atomNumbers 1
         }
         group2 {
-            # auto-updating selection: "segname PROB and name CA"
+            # VMD_selection: "segname PROB and name CA"
             atomNumbers 1
         }
     }

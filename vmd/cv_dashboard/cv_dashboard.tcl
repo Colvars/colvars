@@ -528,7 +528,7 @@ Keeping atom numbers from existing configuration."
     } else {
       append cfg $line "\n"
     }
-    regexp {^\s*# auto-updating selection: "(.*)"} $line match seltext
+    regexp {^\s*#\s*(?:VMD_selection|auto-updating selection):\s*"(.*)"} $line match seltext
   }
   return $cfg
 }
