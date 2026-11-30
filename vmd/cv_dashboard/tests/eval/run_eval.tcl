@@ -193,10 +193,14 @@ proc check_expectation { exp cfg } {
       return "no option $key"
     }
     selection {
-      set found [regexp -all -inline {#\s*(?:VMD_selection|auto-updating selection):\s*"([^"]*)"} $cfg]
+      set found [list]
+      foreach line [split $cfg "\n"] {
+        set sel [::cv_dashboard::selection_comment $line]
+        if { $sel ne "" } { lappend found $sel }
+      }
       foreach expected $args {
         set exp_ids [sel_indices [subst $expected]]
-        foreach { all sel } $found {
+        foreach sel $found {
           if { [overlap [sel_indices $sel] $exp_ids] >= 0.8 } { return "" }
         }
       }

@@ -28,12 +28,13 @@ proc example_blocks { file } {
 }
 
 # Selections of the examples that do not exist in deca-alanine
+# (whole selections, to the end of the line)
 set selection_map {
-  {"resname LIG and noh"} {"resid 1 and noh"}
-  {"protein and name CA and within 8 of (resname LIG)"} {"resid 6 to 10 and name CA"}
-  {"protein and name CA and within 10 of (resname LIG)"} {"resid 6 to 10 and name CA"}
-  {"lipid and name P"} {"resid 10 and name CA"}
-  {"protein and noh"} {"resid 6 to 10 and noh"}
+  "VMD_selection: resname LIG and noh\n" "VMD_selection: resid 1 and noh\n"
+  "VMD_selection: protein and name CA and within 8 of (resname LIG)\n" "VMD_selection: resid 6 to 10 and name CA\n"
+  "VMD_selection: protein and name CA and within 10 of (resname LIG)\n" "VMD_selection: resid 6 to 10 and name CA\n"
+  "VMD_selection: lipid and name P\n" "VMD_selection: resid 10 and name CA\n"
+  "VMD_selection: protein and noh\n" "VMD_selection: resid 6 to 10 and noh\n"
   {segname P1} {segname BH}
   {psfSegID P1} {psfSegID BH}
 }

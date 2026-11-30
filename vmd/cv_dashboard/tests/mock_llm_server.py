@@ -38,11 +38,11 @@ VMD_COLVAR = '''colvar {
     name end_to_end
     distance {
         group1 {
-            # VMD_selection: "resid 1 and name CA"
+            # VMD_selection: resid 1 and name CA
             atomNumbers 1
         }
         group2 {
-            # VMD_selection: "resid 10 and name CA"
+            # VMD_selection: resid 10 and name CA
             atomNumbers 1
         }
     }

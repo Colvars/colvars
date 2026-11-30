@@ -528,7 +528,8 @@ Keeping atom numbers from existing configuration."
     } else {
       append cfg $line "\n"
     }
-    regexp {^\s*#\s*(?:VMD_selection|auto-updating selection):\s*"(.*)"} $line match seltext
+    set comment_sel [selection_comment $line]
+    if { $comment_sel ne "" } { set seltext $comment_sel }
   }
   return $cfg
 }

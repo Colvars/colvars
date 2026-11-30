@@ -232,7 +232,8 @@ bias and colvar parameters like components at level 1, component parameters such
 
 The next helper buttons allow importing atom selections from VMD, either typing a VMD atom selection text, by copying the selection of an existing graphical representation, or by inserting the list of atoms currently labeled in VMD using the ``Pick atom'' feature.
 Atom selections should be inserted within an atom group block, within a component block (such as \texttt{distance}).
-By default atom selections are preceded with a special comment line containing the VMD selection text: \texttt{\# VMD\_selection: "..."}.
+By default atom selections are preceded with a special comment line containing the VMD selection text: \texttt{\# VMD\_selection: ...}, where the selection is the rest of the line.
+It may contain regular expressions in double quotes, as in \texttt{\# VMD\_selection: resid 1 and name "[CN].*"} (atom names starting with C or N); the former syntax, with the whole selection text in double quotes, is still accepted.
 This instructs the Dashboard to recompute the list of atoms from the selection text whenever the configuration is applied, that is, when it is edited, when the file is loaded by the Dashboard, or when changing the VMD molecule linked to Colvars.
 This is useful when working across systems with different atom numberings, but topologies that make the relevant atom groups identifiable using VMD selection texts.
 Special fields (O, B, and user) may be used, as well as atom positions (e.g. \texttt{z > 0}).
@@ -254,7 +255,7 @@ When a \texttt{refPositionsFile} line is preceded by the special comment \texttt
 \begin{cvexampleinput}
 rmsd~\{\\
 \-~~atoms~\{\\
-\-~~~~\#~VMD\_selection:~"backbone"\\
+\-~~~~\#~VMD\_selection:~backbone\\
 \-~~~~atomNumbers~...\\
 \-~~\}\\
 \-~~\#~reference~positions:~frame~0\\
