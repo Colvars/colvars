@@ -147,7 +147,7 @@ check "split: inline backticks are not fences" \
   [::cv_dashboard::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
 
 # Automatic check of generated configurations (no VMD: selections are not checked)
-set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # auto-updating selection: \"protein and polar\"\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
+set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # VMD_selection: \"protein and polar\"\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
 check "check: valid" [::cv_dashboard::llm_check_config $good] {}
 check "blocks" [lmap b [lindex [::cv_dashboard::llm_config_blocks $good] 0] { lindex $b 0 }] {colvar opes_metad}
 set bad [string map {opes_metad bias} $good]

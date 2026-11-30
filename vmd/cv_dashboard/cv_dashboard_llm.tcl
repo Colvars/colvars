@@ -1123,7 +1123,7 @@ the configuration nor among the existing colvars."
   if { [info commands atomselect] ne "" && [info exists ::cv_dashboard::mol] && \
        $::cv_dashboard::mol >= 0 } {
     set done [list]
-    foreach { match sel } [regexp -all -inline {#\s*auto-updating selection:\s*"([^"]*)"} $text] {
+    foreach { match sel } [regexp -all -inline {#\s*(?:VMD_selection|auto-updating selection):\s*"([^"]*)"} $text] {
       if { $sel in $done } { continue }
       lappend done $sel
       # (to be completed by the user)
