@@ -187,6 +187,30 @@ check "probes: provider key used for its own provider only" [lrange [::cv_dashbo
   [list [list "Google AI Studio" https://generativelanguage.googleapis.com/v1beta/openai/chat/completions GKEY]]
 unset env(GEMINI_API_KEY)
 
+# Preferred providers and models (COLVARS_AI_PROVIDERS)
+set env(COLVARS_AI_PROVIDERS) " Anthropic:claude-opus-5-5, llamacpp , ollama:qwen3:8b,bogus:x,ollama:other"
+check "preferences: parsed, unknown and repeated names skipped" [::cv_dashboard::llm_env_preferences] \
+  [list {Anthropic claude-opus-5-5} {{llama.cpp (local)} {}} {{Ollama (local)} qwen3:8b}]
+check "preferences: listed providers probed in order, online ones with a key only" \
+  [lmap c [::cv_dashboard::llm_probe_candidates] { lindex $c 0 }] {{llama.cpp (local)} {Ollama (local)}}
+set env(ANTHROPIC_API_KEY) AKEY
+check "preferences: online provider probed with its key" [lindex [::cv_dashboard::llm_probe_candidates] 0] \
+  [list Anthropic https://api.anthropic.com/v1/messages AKEY]
+unset env(ANTHROPIC_API_KEY)
+set saved_defaults [list $::cv_dashboard::llm_default_preset $::cv_dashboard::llm_preset \
+  $::cv_dashboard::llm_format $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
+::cv_dashboard::llm_apply_env_preferences
+check "preferences: first provider is the default" [list $::cv_dashboard::llm_default_preset \
+  $::cv_dashboard::llm_preset $::cv_dashboard::llm_format $::cv_dashboard::llm_model] \
+  {Anthropic Anthropic anthropic claude-opus-5-5}
+check "preferences: preferred model of a preset" [::cv_dashboard::llm_preset_model "Ollama (local)"] qwen3:8b
+check "preferences: preset default model otherwise" [::cv_dashboard::llm_preset_model "Mistral"] mistral-small-latest
+unset env(COLVARS_AI_PROVIDERS)
+::cv_dashboard::llm_apply_env_preferences
+check "preferences: none without the variable" $::cv_dashboard::llm_preferred_models {}
+lassign $saved_defaults ::cv_dashboard::llm_default_preset ::cv_dashboard::llm_preset \
+  ::cv_dashboard::llm_format ::cv_dashboard::llm_url ::cv_dashboard::llm_model
+
 # Probing at startup: the first candidate that answers with models is selected
 proc default_settings {} {
   set ::cv_dashboard::llm_probed 0
@@ -256,6 +280,12 @@ foreach transport { curl tcl } {
   default_settings
   probe [list [list "Anthropic" $base/err/v1/messages BADKEY] [list "Ollama (local)" $none/api/chat ""]]
   check "$t provider refusing the key not selected" [settings] $expected
+  # Preferred model of the selected provider
+  dict set ::cv_dashboard::llm_preferred_models "Ollama (local)" qwen2.5-coder:14b
+  default_settings
+  probe [list $ollama]
+  check "$t preferred model selected" [lindex [settings] end] qwen2.5-coder:14b
+  set ::cv_dashboard::llm_preferred_models [dict create]
 }
 
 finish
