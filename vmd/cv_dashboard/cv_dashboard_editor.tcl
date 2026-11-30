@@ -356,7 +356,7 @@ proc ::cv_dashboard::atoms_from_sel { source } {
   # Insert magic comment line followed by atomNumbers line
   editor_replace $w.editor.fr.text \
 "${indent3}# Remove 2nd \"#\" below to update atom IDs when applying cfg or changing molecule
-${indent3}## auto-updating selection: \"$seltext\"
+${indent3}## VMD_selection: \"$seltext\"
 ${indent3}[sel2cvatoms $sel $indent3]\n"
   $sel delete
 }

@@ -6,22 +6,22 @@
         distance {
             name d1
             group1 {
-                # auto-updating selection: "resid 1 and name CA"
+                # VMD_selection: "resid 1 and name CA"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 5 and name CA"
+                # VMD_selection: "resid 5 and name CA"
                 atomNumbers 1
             }
         }
         distance {
             name d2
             group1 {
-                # auto-updating selection: "resid 1 and name CA"
+                # VMD_selection: "resid 1 and name CA"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 10 and name CA"
+                # VMD_selection: "resid 10 and name CA"
                 atomNumbers 1
             }
         }

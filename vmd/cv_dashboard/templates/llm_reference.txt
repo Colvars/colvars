@@ -1,7 +1,7 @@
 # Reference examples
 
 Each example below is valid Colvars input, checked with the Dashboard. Selections in
-"# auto-updating selection" comments are only examples: write selections that match the
+"# VMD_selection" comments are only examples: write selections that match the
 user's molecule.
 
 ## Distance between two centers of mass
@@ -10,11 +10,11 @@ user's molecule.
         name d_lig_pocket
         distance {
             group1 {
-                # auto-updating selection: "resname LIG and noh"
+                # VMD_selection: "resname LIG and noh"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "protein and name CA and within 8 of (resname LIG)"
+                # VMD_selection: "protein and name CA and within 8 of (resname LIG)"
                 atomNumbers 1
             }
         }
@@ -26,11 +26,11 @@ user's molecule.
         name d_N_C
         distance {
             group1 {
-                # auto-updating selection: "segname P1 and resid 1 and name N"
+                # VMD_selection: "segname P1 and resid 1 and name N"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "segname P1 and resid 10 and name C"
+                # VMD_selection: "segname P1 and resid 10 and name C"
                 atomNumbers 1
             }
         }
@@ -42,19 +42,19 @@ user's molecule.
         name phi5
         dihedral {
             group1 {
-                # auto-updating selection: "resid 4 and name C"
+                # VMD_selection: "resid 4 and name C"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 5 and name N"
+                # VMD_selection: "resid 5 and name N"
                 atomNumbers 1
             }
             group3 {
-                # auto-updating selection: "resid 5 and name CA"
+                # VMD_selection: "resid 5 and name CA"
                 atomNumbers 1
             }
             group4 {
-                # auto-updating selection: "resid 5 and name C"
+                # VMD_selection: "resid 5 and name C"
                 atomNumbers 1
             }
         }
@@ -69,11 +69,11 @@ angle { group1 group2 group3 }.
         name z_lig
         distanceZ {
             main {
-                # auto-updating selection: "resname LIG and noh"
+                # VMD_selection: "resname LIG and noh"
                 atomNumbers 1
             }
             ref {
-                # auto-updating selection: "lipid and name P"
+                # VMD_selection: "lipid and name P"
                 atomNumbers 1
             }
             axis (0.0, 0.0, 1.0)
@@ -90,18 +90,20 @@ perpendicular to the axis.
         coordNum {
             cutoff 4.0
             group1 {
-                # auto-updating selection: "resname LIG and noh"
+                # VMD_selection: "resname LIG and noh"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "protein and noh"
+                # VMD_selection: "protein and noh"
                 atomNumbers 1
             }
         }
     }
 
 cutoff is a length; expNumer and expDenom (defaults 6 and 12) set the switching
-function. selfCoordNum counts contacts within group1 only.
+function. selfCoordNum counts contacts within group1 only. Each group lists all the atoms
+that may come into contact, wherever they are in the current frame: for the hydration of an
+ion, "water and name OH2", not "water and name OH2 and within 3.5 of ...".
 
 ## Radius of gyration
 
@@ -109,7 +111,7 @@ function. selfCoordNum counts contacts within group1 only.
         name rg
         gyration {
             atoms {
-                # auto-updating selection: "protein and name CA"
+                # VMD_selection: "protein and name CA"
                 atomNumbers 1
             }
         }
@@ -121,7 +123,7 @@ function. selfCoordNum counts contacts within group1 only.
         name rmsd_backbone
         rmsd {
             atoms {
-                # auto-updating selection: "backbone"
+                # VMD_selection: "backbone"
                 atomNumbers 1
             }
             # reference positions: frame 0
@@ -141,12 +143,12 @@ for any atom group: Colvars reads the coordinates of the group's atoms by atom n
         name DBC
         rmsd {
             atoms {
-                # auto-updating selection: "resname LIG and noh"
+                # VMD_selection: "resname LIG and noh"
                 atomNumbers 1
                 centerToReference yes
                 rotateToReference yes
                 fittingGroup {
-                    # auto-updating selection: "protein and name CA and within 10 of (resname LIG)"
+                    # VMD_selection: "protein and name CA and within 10 of (resname LIG)"
                     atomNumbers 1
                 }
                 # reference positions: frame 0
@@ -167,12 +169,12 @@ refPositionsFile gives the reference positions used by rmsd.
         name lig_displacement
         distance {
             group1 {
-                # auto-updating selection: "resname LIG and noh"
+                # VMD_selection: "resname LIG and noh"
                 atomNumbers 1
                 centerToReference yes
                 rotateToReference yes
                 fittingGroup {
-                    # auto-updating selection: "protein and name CA"
+                    # VMD_selection: "protein and name CA"
                     atomNumbers 1
                 }
                 # reference positions: frame 0
@@ -195,7 +197,7 @@ known to you: tell the user to replace them (for example, with the output of
         name rot_angle
         orientationAngle {
             atoms {
-                # auto-updating selection: "protein and name CA"
+                # VMD_selection: "protein and name CA"
                 atomNumbers 1
             }
             # reference positions: frame 0
@@ -226,22 +228,22 @@ alpha uses the atom names N, CA, O of each residue in the range of the given seg
         distance {
             componentCoeff 1.0
             group1 {
-                # auto-updating selection: "resid 1 and name CA"
+                # VMD_selection: "resid 1 and name CA"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 5 and name CA"
+                # VMD_selection: "resid 5 and name CA"
                 atomNumbers 1
             }
         }
         distance {
             componentCoeff -1.0
             group1 {
-                # auto-updating selection: "resid 6 and name CA"
+                # VMD_selection: "resid 6 and name CA"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 10 and name CA"
+                # VMD_selection: "resid 10 and name CA"
                 atomNumbers 1
             }
         }
@@ -256,11 +258,11 @@ alpha uses the atom names N, CA, O of each residue in the range of the given seg
         upperBoundary 12.0
         distance {
             group1 {
-                # auto-updating selection: "resid 1 and name CA"
+                # VMD_selection: "resid 1 and name CA"
                 atomNumbers 1
             }
             group2 {
-                # auto-updating selection: "resid 10 and name CA"
+                # VMD_selection: "resid 10 and name CA"
                 atomNumbers 1
             }
         }
