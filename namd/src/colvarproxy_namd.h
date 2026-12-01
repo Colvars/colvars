@@ -82,6 +82,9 @@ public:
 
 protected:
 
+  /// @brief List of Colvars configuration files passed by NAMD keywords
+  std::vector<std::string> colvarsConfigFiles;
+
   /// Pointer to the parent GlobalMaster object
   GlobalMasterColvars *globalmaster = nullptr;
 
