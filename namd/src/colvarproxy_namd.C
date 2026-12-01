@@ -69,6 +69,8 @@ colvarproxy_namd::colvarproxy_namd()
 
   // In NAMD, masses and charges are already available when initializing Colvars
   updated_masses_ = updated_charges_ = true;
+
+  errno = 0;
 }
 
 
@@ -89,6 +91,15 @@ int colvarproxy_namd::init()
     traceRegisterUserEvent("GM COLVAR scripted bias", GLOBAL_MASTER_CKLOOP_CALC_SCRIPTED_BIASES );
   }
 #endif
+
+  if (globalmaster) {
+    // Get list of Colvars configuration files defined as NAMD keywords
+    StringList *config = Node::Object()->configList->find("colvarsConfig");
+    colvarsConfigFiles.clear();
+    for ( ; config; config = config->next ) {
+      colvarsConfigFiles.push_back(config->data);
+    }
+  }
 
   update_target_temperature();
   set_integration_timestep(simparams->dt);
@@ -143,16 +154,23 @@ int colvarproxy_namd::init_module()
 {
   int error_code = COLVARS_OK;
 
-  if (! cvmodule) {
+  if (!cvmodule) {
     // initialize module: this object will be the communication proxy
     cvmodule = new colvarmodule(this);
 
-    cvmodule->log("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION) + ".\n");
+    std::string msg("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION));
+    if (globalmaster) {
+      msg += " (GlobalMaster API)";
+      // save to Node for Tcl script access
+      Node::Object()->colvars = cvmodule;
+    } else {
+      msg += " (CudaGlobalMaster API)";
+    }
+    msg += ".\n";
+
+    cvmodule->log(msg);
     cvmodule->cite_feature("NAMD engine");
     cvmodule->cite_feature("Colvars-NAMD interface");
-
-    // save to Node for Tcl script access
-    Node::Object()->colvars = cvmodule;
 
     if (simparams->firstTimestep != 0) {
       cvmodule->set_initial_step(static_cast<cvm::step_number>(simparams->firstTimestep));
@@ -163,12 +181,11 @@ int colvarproxy_namd::init_module()
     return COLVARS_BUG_ERROR;
   }
 
-  // find the configuration file, if provided
-  StringList *config = Node::Object()->configList->find("colvarsConfig");
-  errno = 0;
-  for ( ; config; config = config->next ) {
-    add_config("configfile", config->data);
+  // Pass along the list of configuration files provided by NAMD
+  for (auto config_file : colvarsConfigFiles) {
+    colvarproxy::add_config("configfile", config_file);
   }
+  colvarsConfigFiles.clear();
 
   // Trigger immediate initialization of the module
   error_code |= colvarproxy::parse_module_config();

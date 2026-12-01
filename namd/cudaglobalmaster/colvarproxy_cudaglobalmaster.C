@@ -146,7 +146,6 @@ private:
   double* h_mLattice;
   double mBiasEnergy;
   cudaStream_t mStream;
-  std::vector<std::string> mConfigFiles;
   CudaGlobalMasterColvars* mClient;
   int m_device_id;
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
@@ -238,31 +237,13 @@ void colvarproxy_impl::initialize_from_cudagm(
     const std::string error = "Wrong number of arguments of CudaGlobalMasterColvars.";
     NAMD_die(error.c_str());
   }
-  mConfigFiles.clear();
-  mConfigFiles.insert(mConfigFiles.end(), arguments.begin()+2, arguments.end());
-  // const int64_t step = mClient->getStep();
-  engine_name_ = "NAMD_CUDAGLOBALMASTER";
-  // if (colvars != nullptr) delete colvars;
-  if (cvmodule == nullptr) {
-    // std::cerr << "Creating cvmodule" << std::endl;
-    // printf("Creating cvmodule\n");
-    cvmodule = new colvarmodule(this);
-  }
-  cvmodule->log("Using " + engine_name_ + " interface, version "+
-           cvm::to_str(0)+".\n");
-  cvmodule->cite_feature("NAMD engine");
-  cvmodule->cite_feature("Colvars-NAMD interface");
-  for (auto it = mConfigFiles.begin(); it != mConfigFiles.end(); ++it) {
-    add_config("configfile", *it);
-  }
-  update_target_temperature();
-  setup();
-  if (simparams->firstTimestep != 0) {
-    cvmodule->set_initial_step(static_cast<cvm::step_number>(simparams->firstTimestep));
-  }
-  colvarproxy::set_output_prefix(std::string(simparams->outputFilename));
-  colvarproxy::set_restart_output_prefix(std::string(simparams->restartFilename));
-  colvarproxy::set_default_restart_frequency(simparams->restartFrequency);
+
+  // Get list of Colvars configuration files defined from command-line arguments
+  colvarsConfigFiles.clear();
+  colvarsConfigFiles.insert(colvarsConfigFiles.end(), arguments.begin() + 2, arguments.end());
+
+  colvarproxy_namd::init();
+  colvarproxy_namd::init_module();
 }
 
 void colvarproxy_impl::clear_atom(int index) {
