@@ -123,10 +123,12 @@ int colvarproxy_namd::init()
   nodeReduction = patchData->reduction;
 #endif
 
-  // If an input state file was provided for Colvars via NAMD script, record its name
-  auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
-  if (input_state_from_namd) {
-    colvarproxy::set_input_prefix(input_state_from_namd->data);
+  if (globalmaster) {
+    // If an input state file was provided for Colvars via NAMD script, record its name
+    auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
+    if (input_state_from_namd) {
+      colvarproxy::set_input_prefix(input_state_from_namd->data);
+    }
   }
 
   // Take the default output prefixes from the NAMD script
