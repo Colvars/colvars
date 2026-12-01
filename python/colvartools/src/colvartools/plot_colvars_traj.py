@@ -2,11 +2,9 @@
 
 # Invoke this script with --help for documentation.
 
-# Download link: https://github.com/Colvars/colvars/blob/master/colvartools/plot_colvars_traj.py?raw=true
+# Part of the colvartools package: pip install colvartools
 # This version was modified on: 2024-01-16
 # Contact: giacomo.fiorin@gmail.com
-
-from __future__ import print_function
 
 import os
 import sys
@@ -255,7 +253,7 @@ class Colvars_traj(object):
         return df
 
 
-if (__name__ == '__main__'):
+def main(argv=None):
 
     import argparse
 
@@ -356,7 +354,7 @@ if (__name__ == '__main__'):
                         'from files',
                         default=1)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if (len(args.filenames) == 0):
         raise Exception("No filenames provided.")
@@ -370,7 +368,7 @@ if (__name__ == '__main__'):
 
     if (args.list_variables):
         print(r)
-        sys.exit()
+        return
 
     variables = args.variables
 
@@ -496,3 +494,6 @@ if (__name__ == '__main__'):
         else:
             plt.show()
 
+
+if __name__ == '__main__':
+    main()
