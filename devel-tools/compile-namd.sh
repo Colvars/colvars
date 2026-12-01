@@ -102,6 +102,9 @@ EOF
             # NAMD >= 3.0
             cmd+=(--with-single-node-cuda)
         fi
+        if [ -n "${CCACHE}" ] ; then
+            sed -i 's/CUDACC=$(CUDADIR)\/bin\/nvcc/CUDACC=$(CCACHE) $(CUDADIR)\/bin\/nvcc/' arch/Linux-${arch_string}.cuda
+        fi
     fi
 
     if [ "${label}" = "mpi" ] ; then
