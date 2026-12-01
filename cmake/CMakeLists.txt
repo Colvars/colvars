@@ -195,3 +195,5 @@ endif()
 include_directories(${COLVARS_SOURCE_DIR}/src)
 
 include(buildColvarsTests)
+
+include(buildColvarsCLI)
