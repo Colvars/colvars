@@ -1,0 +1,182 @@
+name: "colvars wheels"
+
+# Builds the "colvars" Python distribution (sdist + binary wheels with the
+# standalone tools), tests it, and publishes it on colvars-v* tags.
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "colvars-v*"
+    paths:
+      - "pyproject.toml"
+      - "cmake/**"
+      - "misc_interfaces/standalone/**"
+      - "misc_interfaces/stubs/**"
+      - "python/colvars/**"
+      - ".github/workflows/colvars-wheels.yml"
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "cmake/**"
+      - "misc_interfaces/standalone/**"
+      - "misc_interfaces/stubs/**"
+      - "python/colvars/**"
+      - ".github/workflows/colvars-wheels.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload colvars to TestPyPI (dry run of a release)"
+        type: boolean
+        default: false
+
+env:
+  # Keep in sync with COLVARS_LEPTON_OPENMM_COMMIT in cmake/buildColvarsLepton.cmake
+  OPENMM_COMMIT: ba0aa236ac4d07241382869604c4d2ea58c4f3f5
+
+jobs:
+
+  sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - name: Checkout OpenMM (for Lepton library)
+        uses: actions/checkout@v7
+        with:
+          repository: 'openmm/openmm'
+          ref: ${{ env.OPENMM_COMMIT }}
+          path: 'openmm-source'
+          sparse-checkout: 'libraries/lepton'
+
+      - name: Bundle Lepton into the source tree
+        run: cp -r openmm-source/libraries/lepton lepton
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Build sdist
+        run: |
+          python -m pip install build twine
+          python -m build --sdist --outdir dist .
+          python -m twine check --strict dist/*
+
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/colvars-v')
+        run: |
+          sdist=$(basename dist/colvars-*.tar.gz .tar.gz)
+          if [ "colvars-v${sdist#colvars-}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package version ${sdist#colvars-}" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: colvars-sdist
+          path: dist/
+
+  wheels:
+    name: Wheel (${{ matrix.os }})
+    needs: sdist
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: colvars-sdist
+          path: dist/
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Build wheel from the sdist
+        env:
+          # The wheels contain no Python extension (tag py3-none-<platform>):
+          # build them only once
+          CIBW_BUILD: "cp313-*"
+          CIBW_ARCHS: "native"
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_SKIP: "*-musllinux_*"
+          # No OpenMP on macOS: delocate cannot relocate libomp for executables
+          # installed in the scripts directory (auditwheel uses shims on Linux)
+          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0
+          CIBW_CONFIG_SETTINGS_MACOS: "cmake.define.COLVARS_OPENMP=OFF"
+          CIBW_BUILD_VERBOSITY: 1
+          CIBW_TEST_REQUIRES: pytest
+          # Smoke tests only; regression tests run in the "test" job below
+          CIBW_TEST_COMMAND: "pytest {project}/python/colvars/tests"
+        run: |
+          python -m pip install cibuildwheel
+          python -m cibuildwheel dist/colvars-*.tar.gz --output-dir wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: colvars-wheel-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  test:
+    name: Regression tests (${{ matrix.os }})
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: colvars-wheel-${{ matrix.os }}
+          path: wheelhouse/
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install wheel and run tests
+        run: |
+          python -m pip install pytest wheelhouse/*.whl
+          python -m pytest python/colvars/tests
+
+  publish:
+    name: Publish colvars
+    needs: [sdist, wheels, test]
+    if: >-
+      startsWith(github.ref, 'refs/tags/colvars-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    # Trusted publishing: the "pypi" and "testpypi" environments must be
+    # registered as trusted publishers for this workflow on (Test)PyPI
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'pypi' || 'testpypi' }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: colvars-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Publish to PyPI
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Publish to TestPyPI
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/

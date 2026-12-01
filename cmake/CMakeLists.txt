@@ -185,3 +185,15 @@ include_directories(${COLVARS_SOURCE_DIR}/src)
 include(buildColvarsTests)
 
 include(buildColvarsCLI)
+
+if(SKBUILD)
+  # Building a Python wheel (scikit-build-core): install the executables into
+  # the environment's scripts directory (bin/ or Scripts/)
+  set(COLVARS_WHEEL_EXECUTABLES)
+  foreach(exe colvars-run abf_integrate poisson_integrator poisson_integrator_conv)
+    if(TARGET ${exe})
+      list(APPEND COLVARS_WHEEL_EXECUTABLES ${exe})
+    endif()
+  endforeach()
+  install(TARGETS ${COLVARS_WHEEL_EXECUTABLES} RUNTIME DESTINATION ${SKBUILD_SCRIPTS_DIR})
+endif()
