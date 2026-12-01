@@ -34,7 +34,9 @@ if(NOT DEFINED LEPTON_DIR)
   set(LEPTON_DIR ${COLVARS_SOURCE_DIR}/lepton)
 endif()
 
-if(EXISTS ${LEPTON_DIR})
+option(COLVARS_LEPTON_FETCH "Download Lepton (from a pinned OpenMM commit) if LEPTON_DIR does not exist" OFF)
+
+if(EXISTS ${LEPTON_DIR} OR COLVARS_LEPTON_FETCH)
   set(COLVARS_LEPTON_DEFAULT ON)
 else()
   set(COLVARS_LEPTON_DEFAULT OFF)
