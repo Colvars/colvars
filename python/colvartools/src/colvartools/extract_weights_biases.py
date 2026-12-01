@@ -26,10 +26,14 @@ def dump_dense_weights_biases(model):
             np.savetxt(f'dense_{index}_biases.txt', biases)
 
 
-if __name__ == '__main__':
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('model_file', type=str, help='model file of the tensorflow trained model (JSON format)')
     parser.add_argument('weights_file', type=str, help='weight file of the tensorflow trained model (HDF5 format)')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     model = load_model(args.model_file, args.weights_file)
     dump_dense_weights_biases(model)
+
+
+if __name__ == '__main__':
+    main()

@@ -4,7 +4,7 @@
 
 # Used in this tutorial: https://colvars.github.io/multi-map/multi-map.html
 
-# Download link: https://github.com/Colvars/colvars/blob/master/colvartools/gen_multimap.py?raw=true
+# Part of the colvartools package: pip install colvartools[multimap]
 
 # Contact: giacomo.fiorin@gmail.com
 
@@ -1602,7 +1602,11 @@ def gen_multimap(args):
             args)
 
 
-if __name__ == '__main__':
+def main():
     args = parse_cmdline_args()
     check_prep_args(args)
     gen_multimap(args)
+
+
+if __name__ == '__main__':
+    main()
