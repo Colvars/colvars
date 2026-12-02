@@ -138,8 +138,8 @@ EOF
 
     # Don't build the NAMD with AVX512
     if grep -q "\-DNAMD_AVXTILES" < ${dirname}/Make.config ; then
-        sed 's/[[:space:]]*-DNAMD_AVXTILES//g' Make.config > Make.config.new
-        mv Make.config.new Make.config
+        sed 's/[[:space:]]*-DNAMD_AVXTILES//g' ${dirname}/Make.config > ${dirname}/Make.config.new
+        mv ${dirname}/Make.config.new ${dirname}/Make.config
     fi
 
     if pushd ${dirname} ; then
