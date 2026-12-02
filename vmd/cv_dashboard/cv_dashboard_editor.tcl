@@ -40,11 +40,7 @@ ${indent}${indent}group2 { atomNumbers 3 4 }\n${indent}}\n}\n"
     set cvs $arg
     if {[llength $cvs] < 1} {
       # if not provided, try selection
-      set cvs [selected_colvars]
-    }
-    if {[llength $cvs] == 0} {
-      # If no selection, edit all variables
-      set cvs $::cv_dashboard::cvs
+      set cvs [selected_colvars true]
     }
     set cfg ""
     foreach c $cvs {
@@ -176,10 +172,10 @@ ${indent}${indent}group2 { atomNumbers 3 4 }\n${indent}}\n}\n"
   set assistant [llm_panel $w.editor.fl $w.editor.fr.text colvar]
 
   # Layout of all frames
-  grid $assistant -sticky ew
   grid $templates -sticky ew
   grid $helpers -sticky ew
   grid $docs -sticky ew
+  grid $assistant -sticky ew
   grid configure $assistant -sticky nsew
   grid columnconfigure $w.editor.fl 0 -weight 1
   # The conversation log takes the extra height

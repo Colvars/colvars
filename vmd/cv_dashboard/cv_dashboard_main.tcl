@@ -697,10 +697,10 @@ proc ::cv_dashboard::format_value val {
 
 
 # Return list of selected colvars in the table, or the lone colvar if there is just one
-proc ::cv_dashboard::selected_colvars {} {
+proc ::cv_dashboard::selected_colvars { {strict false} } {
   set w .cv_dashboard_window
 
-  if { [llength $::cv_dashboard::cvs] == 1 } {
+  if { [llength $::cv_dashboard::cvs] == 1 && !$strict } {
     return [lindex $::cv_dashboard::cvs 0]
   } else {
     set cvs {}
