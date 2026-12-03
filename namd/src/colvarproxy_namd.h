@@ -348,6 +348,8 @@ public:
     /// Lambdas driven independently of the main one (offset by NAMD's lambda type index)
     namd_param_alch_lambda_type_first = 1,
     namd_param_alch_lambda_type_last = 9,
+    /// Temperature scaling factor of tABF (potential energy divided by alpha)
+    namd_param_temperature_scaling = 10,
   };
 
 protected:

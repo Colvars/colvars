@@ -225,6 +225,30 @@ colvar::alch_lambda_bond::alch_lambda_bond(colvarmodule *cvmodule_in)
 }
 
 
+colvar::temperature_scaling::temperature_scaling(colvarmodule *cvmodule_in)
+  : colvar::external_parameter(cvmodule_in)
+{
+  set_function_type("temperatureScaling");
+  param_name = "temperatureScaling";
+  // The engine clamps the scaling factor to its allowed range
+  require_reflecting_engine_boundaries = true;
+}
+
+
+colvar::tabf_alpha::tabf_alpha(colvarmodule *cvmodule_in)
+  : colvar::temperature_scaling(cvmodule_in)
+{
+}
+
+
+int colvar::tabf_alpha::init(std::string const &conf)
+{
+  cvmodule->log("Warning: the tabfAlpha keyword is deprecated, please use temperatureScaling "
+                "instead.\n");
+  return temperature_scaling::init(conf);
+}
+
+
 colvar::alch_Flambda::alch_Flambda(colvarmodule *cvmodule_in)
   : colvar::cvc(cvmodule_in)
 {

@@ -1865,6 +1865,15 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name, int
                            COLVARS_NOT_IMPLEMENTED);
 #endif
   }
+  if (name == "temperatureScaling") {
+#if defined(NAMD_SUPPORT_TABF)
+    *engine_id = namd_param_temperature_scaling;
+    return COLVARS_OK;
+#else
+    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
+                           "supporting tABF.\n", COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
   return colvarproxy::request_engine_external_param(name, engine_id);
 }
 
@@ -1885,6 +1894,12 @@ int colvarproxy_namd::get_external_param_value(int index, cvm::real *value)
     return COLVARS_OK;
   }
 #endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *value = simparams->tabfAlpha;
+    return COLVARS_OK;
+  }
+#endif
   return colvarproxy::get_external_param_value(index, value);
 }
 
@@ -1897,6 +1912,13 @@ int colvarproxy_namd::get_external_param_boundaries(int index, cvm::real *lower,
     *upper = 1.0;
     return COLVARS_OK;
   }
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *lower = simparams->tabfAlphaMin;
+    *upper = simparams->tabfAlphaMax;
+    return COLVARS_OK;
+  }
+#endif
   return colvarproxy::get_external_param_boundaries(index, lower, upper);
 }
 
@@ -1938,6 +1960,35 @@ int colvarproxy_namd::request_driven_external_param(int index, int freq)
     return COLVARS_OK;
   }
 #endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (id == namd_param_temperature_scaling) {
+    if (freq != 1) {
+      return cvmodule->error("Error: temperatureScaling currently requires timeStepFactor 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (!simparams->tabfOn) {
+      return cvmodule->error("Error: tabf must be enabled to drive temperatureScaling.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simparams->nonbondedFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires nonbondedFrequency 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    // NAMD uses zero when the full-electrostatics schedule is inactive.
+    // An active schedule must run every step.
+    if (simparams->fullElectFrequency != 0 && simparams->fullElectFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires fullElectFrequency 1 "
+                             "when the full-electrostatics schedule is active.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simparams->globalMasterFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires "
+                             "globalMasterFrequency 1.\n", COLVARS_INPUT_ERROR);
+    }
+    driven_external_params_.insert(id);
+    return COLVARS_OK;
+  }
+#endif
   return colvarproxy::request_driven_external_param(index, freq);
 }
 
@@ -1958,6 +2009,15 @@ int colvarproxy_namd::send_external_param_value(int index, cvm::real value)
     return COLVARS_OK;
   }
 #endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // Values outside the range are clamped (also done by NAMD at each step)
+    if (value < simparams->tabfAlphaMin) value = simparams->tabfAlphaMin;
+    if (value > simparams->tabfAlphaMax) value = simparams->tabfAlphaMax;
+    simparams->tabfAlpha = value;
+    return COLVARS_OK;
+  }
+#endif
   return colvarproxy::send_external_param_value(index, value);
 }
 
@@ -1970,6 +2030,17 @@ int colvarproxy_namd::get_external_param_dE(int index, cvm::real *dE_dparam)
     // Force data at step zero is garbage in NAMD3, zero in NAMD2
     if (cvmodule->step_relative() > 0) {
       *dE_dparam = controller->getTIderivative(t);
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // dE/dalpha = -U/alpha^2; force data at step zero is not available
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->tabfDEdAlpha;
     } else {
       *dE_dparam = 0.0;
     }

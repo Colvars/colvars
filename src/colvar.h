@@ -632,6 +632,8 @@ public:
   class alch_lambda_elec;
   class alch_lambda_vdw;
   class alch_lambda_bond;
+  class temperature_scaling;
+  class tabf_alpha;
   class alch_Flambda;
   class CartesianBasedPath;
   class aspath;

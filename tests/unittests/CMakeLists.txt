@@ -11,6 +11,7 @@ foreach(CMD
     fatal_error
     reflection
     ui_estimator
+    external_param_boundaries
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
