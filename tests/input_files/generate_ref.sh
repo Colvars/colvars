@@ -16,4 +16,9 @@ do
         SETUP_ARGS="--setup_commands $TEST/setup_commands"
     fi
     $RUN -c $TEST/test.in  -t trajectory.xyz --force -o $TEST/AutoDiff/test_out ${SETUP_ARGS}
+    if [ -f $TEST/test.restart.in ] ; then
+        # Second run, continuing from the state file of the first one
+        $RUN -c $TEST/test.restart.in -t trajectory.xyz --force -o $TEST/AutoDiff/test_out.restart \
+             --input_state $TEST/AutoDiff/test_out ${SETUP_ARGS}
+    fi
 done

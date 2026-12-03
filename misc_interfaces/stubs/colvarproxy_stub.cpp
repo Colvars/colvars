@@ -201,8 +201,11 @@ int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_forc
       for (size_t i = 0; i < numAtoms; ++i) {
         forces_by_id[atoms_ids[i]] = new_forces[i];
       }
-      // Create XYZ trajectory: overwrite on first frame, append on subsequent frames
-      std::ios::openmode mode = (cvmodule->it == 1) ? std::ios::out : std::ios::app;
+      // Create XYZ trajectory: overwrite on the first frame written by this run (which may not be
+      // step 1 when continuing from a state file), append on subsequent frames
+      std::ios::openmode mode =
+          (force_filename != force_filename_written) ? std::ios::out : std::ios::app;
+      force_filename_written = force_filename;
       std::ofstream ofs(force_filename, mode);
       ofs << numAtoms_total << std::endl;
       ofs << std::endl;
