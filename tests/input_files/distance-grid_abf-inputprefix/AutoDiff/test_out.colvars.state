@@ -1,0 +1,29 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name one
+  x        3.570218367726
+}
+
+abf {
+  configuration {
+    step 5
+    name abf1
+  }
+
+samples
+ 0 0 0 0 0 0 23 1
+ 0 0 0 0 0 0 0 0
+ 0 0 0 0
+
+gradient
+ 0 0 0 0 0 0 -1.7402402352987 0
+ 0 0 0 0 0 0 0 0
+ 0 0 0 0
+}
+
