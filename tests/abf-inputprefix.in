@@ -1,0 +1,9 @@
+# Start from gradients recorded in an MD run (NAMD test 000_distance-grid_abf), so that the
+# bias and the integrated PMF are not trivial with the zero total forces of library tests
+abf {
+    colvars one
+    fullSamples 2
+    inputPrefix abf_input/distance-grid
+    outputFreq 2
+    historyFreq 2
+}

@@ -1,0 +1,11 @@
+# Projected ABF on two dihedrals: the PMF is integrated during the run (2D and 3D only),
+# starting from synthetic gradients (the stub proxy provides no total forces)
+abf {
+    colvars        phi2 phi3
+    grid {
+        widths 30.0 30.0
+    }
+    fullSamples    2
+    inputPrefix    abf_input/phi2-phi3
+    pABFintegrateFreq 2
+}

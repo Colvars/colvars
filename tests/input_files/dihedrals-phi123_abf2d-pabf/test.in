@@ -1,0 +1,51 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+    name phi1
+    dihedral {
+        group1 { atomNumbers 5 }
+        group2 { atomNumbers 7 }
+        group3 { atomNumbers 9 }
+        group4 { atomNumbers 15 }
+    }
+}
+
+colvar {
+    name phi2
+    lowerBoundary -180
+    upperBoundary 180
+    width 5.0
+    dihedral {
+        group1 { atomNumbers 15 }
+        group2 { atomNumbers 17 }
+        group3 { atomNumbers 19 }
+        group4 { atomNumbers 25 }
+    }
+}
+
+colvar {
+    name phi3
+    lowerBoundary -180
+    upperBoundary 180
+    width 5.0
+    dihedral {
+        group1 { atomNumbers 25 }
+        group2 { atomNumbers 27 }
+        group3 { atomNumbers 29 }
+        group4 { atomNumbers 35 }
+    }
+}
+
+# Projected ABF on two dihedrals: the PMF is integrated during the run (2D and 3D only),
+# starting from synthetic gradients (the stub proxy provides no total forces)
+abf {
+    colvars        phi2 phi3
+    grid {
+        widths 30.0 30.0
+    }
+    fullSamples    2
+    inputPrefix    abf_input/phi2-phi3
+    pABFintegrateFreq 2
+}

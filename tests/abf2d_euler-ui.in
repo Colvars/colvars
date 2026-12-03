@@ -1,0 +1,8 @@
+abf {
+    colvars        eulerPhi eulerTheta
+    grid {
+        widths 30 30
+    }
+    UIestimator    on
+    writeCZARwindowFile on
+}
