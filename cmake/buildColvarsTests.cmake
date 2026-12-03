@@ -60,6 +60,26 @@ if(BUILD_TESTS)
         set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED "${TEST_SPIFF_FIXTURES}")
       endforeach()
 
+      # Integration of 3D gradient grids by the standalone Poisson integrator (colvartools)
+      if(TARGET poisson_integrator)
+        foreach(TEST_NAME poisson-3d poisson-3d-weighted)
+          set(TEST_ARGS ${TEST_NAME}/gradients.grad --tol 1e-6 --itmax 10000)
+          if(TEST_NAME MATCHES "weighted$")
+            list(APPEND TEST_ARGS --weighted)
+          endif()
+          add_test(NAME ${TEST_NAME}
+            COMMAND poisson_integrator ${TEST_ARGS}
+            WORKING_DIRECTORY
+            ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+          add_test(NAME "${TEST_NAME}_spiff"
+            COMMAND bash compare_test.sh ${TEST_NAME}
+            WORKING_DIRECTORY
+            ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+          set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
+          set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
+        endforeach()
+      endif()
+
       # Copy input files (coordinates, index files, etc)
       add_custom_command(TARGET copy_test_files POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
