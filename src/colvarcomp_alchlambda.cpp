@@ -201,6 +201,30 @@ void colvar::alch_lambda::calc_value()
 }
 
 
+colvar::alch_lambda_elec::alch_lambda_elec(colvarmodule *cvmodule_in)
+  : colvar::external_parameter(cvmodule_in)
+{
+  set_function_type("alchLambdaElec");
+  param_name = "alchLambdaElec";
+}
+
+
+colvar::alch_lambda_vdw::alch_lambda_vdw(colvarmodule *cvmodule_in)
+  : colvar::external_parameter(cvmodule_in)
+{
+  set_function_type("alchLambdaVdw");
+  param_name = "alchLambdaVdw";
+}
+
+
+colvar::alch_lambda_bond::alch_lambda_bond(colvarmodule *cvmodule_in)
+  : colvar::external_parameter(cvmodule_in)
+{
+  set_function_type("alchLambdaBond");
+  param_name = "alchLambdaBond";
+}
+
+
 colvar::alch_Flambda::alch_Flambda(colvarmodule *cvmodule_in)
   : colvar::cvc(cvmodule_in)
 {
@@ -217,6 +241,8 @@ int colvar::alch_Flambda::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   if (error_code != COLVARS_OK) return error_code;
+  // Lambda whose energy derivative is computed (default: main lambda)
+  get_keyval(conf, "parameter", param_name, param_name);
   param_index = cvmodule->proxy->request_external_param(param_name);
   if (param_index < 0) {
     return COLVARS_INPUT_ERROR | cvmodule->get_error();
@@ -244,6 +270,13 @@ void colvar::alch_Flambda::calc_gradients()
 void colvar::alch_Flambda::apply_force(colvarvalue const &force)
 {
   colvarproxy *proxy = cvmodule->proxy;
+
+  if (proxy->get_external_param_id(param_index) != colvarproxy::external_param_alch_lambda) {
+    cvmodule->error("Error: biasing forces on alchFLambda are only implemented for the main "
+                    "lambda (alchLambda), not for \"" + param_name + "\".\n",
+                    COLVARS_NOT_IMPLEMENTED);
+    return;
+  }
 
   // Convert force on Flambda to force on dE/dlambda
   cvm::real f = -1.0 * force.real_value;
