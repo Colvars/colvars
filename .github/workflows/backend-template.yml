@@ -63,7 +63,7 @@ on:
 jobs:
   test_backends:
     runs-on: ${{ inputs.runner_name }}
-    if: ${{ github.event.repository.public }}
+    if: ${{ (!github.event.repository.private && !contains(inputs.runner_name, 'self-hosted')) || (github.event.repository.private && contains(inputs.runner_name, 'self-hosted')) }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/ccache_${{ inputs.container_name }}
       # OpenMPI transport settings suitable for GH VMs
