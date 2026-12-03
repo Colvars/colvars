@@ -34,7 +34,9 @@ if(NOT DEFINED LEPTON_DIR)
   set(LEPTON_DIR ${COLVARS_SOURCE_DIR}/lepton)
 endif()
 
-if(EXISTS ${LEPTON_DIR})
+option(COLVARS_LEPTON_FETCH "Download Lepton (from a pinned OpenMM commit) if LEPTON_DIR does not exist" OFF)
+
+if(EXISTS ${LEPTON_DIR} OR COLVARS_LEPTON_FETCH)
   set(COLVARS_LEPTON_DEFAULT ON)
 else()
   set(COLVARS_LEPTON_DEFAULT OFF)
@@ -195,3 +197,17 @@ endif()
 include_directories(${COLVARS_SOURCE_DIR}/src)
 
 include(buildColvarsTests)
+
+include(buildColvarsCLI)
+
+if(SKBUILD)
+  # Building a Python wheel (scikit-build-core): install the executables into
+  # the environment's scripts directory (bin/ or Scripts/)
+  set(COLVARS_WHEEL_EXECUTABLES)
+  foreach(exe colvars-run abf_integrate poisson_integrator poisson_integrator_conv)
+    if(TARGET ${exe})
+      list(APPEND COLVARS_WHEEL_EXECUTABLES ${exe})
+    endif()
+  endforeach()
+  install(TARGETS ${COLVARS_WHEEL_EXECUTABLES} RUNTIME DESTINATION ${SKBUILD_SCRIPTS_DIR})
+endif()

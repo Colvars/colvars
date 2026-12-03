@@ -1,0 +1,86 @@
+# Packaging of the Colvars library and its standalone tools as the "colvars" Python
+# distribution (wheels built by scikit-build-core from cmake/CMakeLists.txt).
+# The pure-Python "colvartools" package is defined in python/colvartools/.
+
+[build-system]
+requires = ["scikit-build-core>=1.1"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "colvars"
+dynamic = ["version"]
+description = "Collective variables library for molecular simulation and analysis: standalone tools"
+readme = "python/colvars/README.md"
+license = "LGPL-3.0-only AND MIT AND BSD-3-Clause"
+license-files = ["COPYING.LESSER", "python/colvars/LICENSES/*"]
+requires-python = ">=3.10"
+classifiers = [
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://colvars.github.io"
+Documentation = "https://colvars.github.io/colvars-refman-namd/colvars-refman-namd.html"
+Source = "https://github.com/Colvars/colvars"
+Issues = "https://github.com/Colvars/colvars/issues"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.source-dir = "cmake"
+cmake.version = ">=3.18"
+wheel.packages = ["python/colvars/src/colvars"]
+# No Python extension yet: one wheel per platform, for any Python 3 version
+wheel.py-api = "py3"
+# Whitelist: the repository root also hosts the engine interfaces, docs, tests...
+sdist.inclusion-mode = "explicit"
+sdist.include = [
+    "/pyproject.toml",
+    "/README.md",
+    "/COPYING.LESSER",
+    "/cmake/*.txt",
+    "/cmake/*.cmake",
+    "/src/*.cpp",
+    "/src/*.h",
+    "/colvartools/CMakeLists.txt",
+    "/colvartools/*.cpp",
+    "/colvartools/*.h",
+    "/colvartools/*.hpp",
+    "/misc_interfaces/stubs/colvarproxy_stub.*",
+    "/misc_interfaces/standalone/",
+    "/python/colvars/",
+    # Copied from OpenMM by CI before building the sdist (see .github/workflows/colvars-wheels.yml)
+    "/lepton/include/",
+    "/lepton/src/",
+    "/lepton/LICENSE*",
+]
+sdist.exclude = ["__pycache__/", "*.pyc", ".pytest_cache/"]
+
+[tool.scikit-build.cmake.define]
+BUILD_TESTS = "OFF"
+BUILD_UNITTESTS = "OFF"
+BUILD_TOOLS = "ON"
+BUILD_CLI = "ON"
+COLVARS_LEPTON = "ON"
+COLVARS_LEPTON_FETCH = "ON"
+COLVARS_OPENMP = "ON"
+COLVARS_TCL = "OFF"
+COLVARS_TORCH = "OFF"
+
+[[tool.dynamic-metadata]]
+provider = "scikit_build_core.metadata.regex"
+field = "version"
+input = "src/colvars_version.h"
+# "2026-11-24" with patch 0 -> 2026.11.24; with patch 2 -> 2026.11.24.2
+regex = '''COLVARS_VERSION "(?P<y>\d{4})-0?(?P<m>\d+)-0?(?P<d>\d+)"\s*\n#define COLVARS_PATCH_VERSION (?P<p>\d+)'''
+result = "{y}.{m}.{d}.{p}"
+remove = '\.0$'
+
+[tool.pytest.ini_options]
+testpaths = ["python/colvars/tests"]
