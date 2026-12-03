@@ -1172,6 +1172,7 @@ void colvargrid_integrate::nr_linbcg_sym(const bool weighted, const std::vector<
   }
   bnrm = l2norm(b);
   if (bnrm < EPS) {
+    err = 0.0;
     return; // Target is zero, will break relative error calc
   }
   //   asolve(r,z); // precon
