@@ -331,11 +331,14 @@ int colvar::init(std::string const &conf)
 
   error_code |= init_grid_parameters(conf);
 
-  // Detect if we have a single component that is an alchemical lambda
-  if (is_enabled(f_cv_single_cvc) && cvcs[0]->function_type() == "alchLambda") {
-    enable(f_cv_external);
-
-    static_cast<colvar::alch_lambda *>(cvcs[0].get())->init_alchemy(time_step_factor);
+  // Detect if we have a single component that is a parameter controlled by the engine
+  if (is_enabled(f_cv_single_cvc)) {
+    auto *param = dynamic_cast<colvar::external_parameter *>(cvcs[0].get());
+    if (param) {
+      enable(f_cv_external);
+      error_code |= param->init_driven(*this);
+      if (error_code != COLVARS_OK) return error_code;
+    }
   }
 
   // If using scripted biases, any colvar may receive bias forces
@@ -787,8 +790,20 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
       ext_sigma = 0.0;
     }
 
-    get_keyval_feature(this, conf, "reflectingLowerBoundary", f_cv_reflecting_lower_boundary, false);
-    get_keyval_feature(this, conf, "reflectingUpperBoundary", f_cv_reflecting_upper_boundary, false);
+    auto const *param = is_enabled(f_cv_external) ?
+      dynamic_cast<colvar::external_parameter const *>(cvcs[0].get()) : nullptr;
+    bool const reflect_required = param && param->requires_reflecting_boundaries();
+    bool reflect_lower = reflect_required;
+    bool reflect_upper = reflect_required;
+    get_keyval(conf, "reflectingLowerBoundary", reflect_lower, reflect_lower);
+    get_keyval(conf, "reflectingUpperBoundary", reflect_upper, reflect_upper);
+    if (reflect_required && !(reflect_lower && reflect_upper)) {
+      return cvmodule->error("Error: " + param->function_type() +
+                             " requires reflectingLowerBoundary and reflectingUpperBoundary "
+                             "to be enabled.\n", COLVARS_INPUT_ERROR);
+    }
+    if (reflect_lower) enable(f_cv_reflecting_lower_boundary);
+    if (reflect_upper) enable(f_cv_reflecting_upper_boundary);
   }
 
   return COLVARS_OK;
@@ -2655,7 +2670,7 @@ int colvar::set_state_params(std::string const &conf)
     // Externally driven cv (e.g. alchemical lambda) is imposed by restart value
     if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
       // Request immediate sync of driven parameter to back-end code
-      cvcs[0]->set_value(x, true);
+      error_code |= cvcs[0]->set_value(x, true);
     }
   }
 

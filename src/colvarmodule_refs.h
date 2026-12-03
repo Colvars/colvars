@@ -650,6 +650,12 @@
   feature_count_[std::string("alchFLambda colvar component")] = 0;
   feature_paper_map_[std::string("alchFLambda colvar component")] = "Lagardere2023";
 
+  feature_count_[std::string("externalParameter colvar component")] = 0;
+  feature_paper_map_[std::string("externalParameter colvar component")] = "Lagardere2023";
+
+  feature_count_[std::string("alchLambda colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("alchLambda colvar component (derived from externalParameter)")] = "Lagardere2023";
+
   feature_count_[std::string("Tinker-HP interface")] = 0;
   feature_paper_map_[std::string("Tinker-HP interface")] = "Lagardere2023";
 

@@ -272,16 +272,14 @@ public:
   /// \brief Whether or not this CVC will be computed in parallel whenever possible
   bool b_try_scalable = true;
 
-  /// Forcibly set value of CVC - useful for driving an external coordinate,
+  /// \brief Forcibly set value of CVC - useful for driving an external parameter,
   /// eg. lambda dynamics
-  inline void set_value(colvarvalue const &new_value, bool now=false) {
+  /// \param now If true, send the value to the engine immediately (e.g. at restart)
+  virtual int set_value(colvarvalue const &new_value, bool now = false)
+  {
+    (void) now;
     x = new_value;
-    // Cache value to be communicated to back-end between time steps
-    cvmodule->proxy->set_alch_lambda(x.real_value);
-    if (now) {
-      // If requested (e.g. upon restarting), sync to back-end
-      cvmodule->proxy->send_alch_lambda();
-    }
+    return COLVARS_OK;
   }
 
 protected:
@@ -1114,21 +1112,68 @@ public:
 };
 
 
-// \brief Colvar component: alch_lambda
-// To communicate value with back-end in lambda-dynamics
-class colvar::alch_lambda
+/// \brief Colvar component: a parameter of the simulated ensemble that is
+/// controlled by the engine (e.g. alchemical lambda), which a colvar may follow
+/// or drive through extended-Lagrangian dynamics
+class colvar::external_parameter
   : public colvar::cvc
 {
 protected:
   // No atom groups needed
+
+  /// Name of the parameter in the engine
+  std::string param_name;
+
+  /// Index of the parameter in the proxy
+  int param_index = -1;
+
+  /// Whether the engine defines an allowed range for this parameter
+  bool has_engine_boundaries = false;
+
+  /// \brief Whether boundaries defined by the user must lie within the engine's range
+  /// (disabled only for alchLambda, for backward compatibility)
+  bool check_boundaries_in_range = true;
+
+  /// \brief Whether a driven parameter must use exactly the engine's range with
+  /// reflecting boundaries (needed when the engine clamps the parameter)
+  bool require_reflecting_engine_boundaries = false;
+
+public:
+  external_parameter(colvarmodule *cvmodule_in);
+  ~external_parameter() override {}
+  int init(std::string const &conf) override;
+
+  /// Set up the parent colvar (made only of this component) to follow or drive the parameter
+  virtual int init_driven(colvar &cv);
+
+  /// Name of the parameter in the engine
+  inline std::string const &get_param_name() const
+  {
+    return param_name;
+  }
+
+  /// Whether the parent colvar must use reflecting boundaries when driving the parameter
+  inline bool requires_reflecting_boundaries() const
+  {
+    return require_reflecting_engine_boundaries;
+  }
+
+  void calc_value() override;
+  void calc_force_invgrads() override;
+  void calc_Jacobian_derivative() override;
+  void apply_force(colvarvalue const &force) override;
+  int set_value(colvarvalue const &new_value, bool now = false) override;
+};
+
+
+/// \brief Colvar component: main alchemical lambda parameter (lambda-dynamics)
+class colvar::alch_lambda
+  : public colvar::external_parameter
+{
 public:
   alch_lambda(colvarmodule* cvmodule_in);
-  int init_alchemy(int time_step_factor);
-  virtual ~alch_lambda() {}
-  virtual void calc_value();
-  virtual void calc_force_invgrads();
-  virtual void calc_Jacobian_derivative();
-  virtual void apply_force(colvarvalue const &force);
+  ~alch_lambda() override {}
+  void calc_value() override;
 };
 
 
@@ -1139,12 +1184,20 @@ class colvar::alch_Flambda
 {
 protected:
   // No atom groups needed
+
+  /// Name of the lambda parameter in the engine
+  std::string param_name = "alchLambda";
+
+  /// Index of the parameter in the proxy
+  int param_index = -1;
+
 public:
   alch_Flambda(colvarmodule* cvmodule_in);
-  virtual ~alch_Flambda() {}
-  virtual void calc_value();
-  virtual void calc_gradients();
-  virtual void apply_force(colvarvalue const &force);
+  ~alch_Flambda() override {}
+  int init(std::string const &conf) override;
+  void calc_value() override;
+  void calc_gradients() override;
+  void apply_force(colvarvalue const &force) override;
 };
 
 

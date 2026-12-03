@@ -627,6 +627,7 @@ public:
   class alpha_dihedrals;
   class alpha_angles;
   class dihedPC;
+  class external_parameter;
   class alch_lambda;
   class alch_Flambda;
   class CartesianBasedPath;
