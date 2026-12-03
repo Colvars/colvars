@@ -10,6 +10,7 @@ foreach(CMD
     parse_error
     fatal_error
     reflection
+    ui_estimator
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
