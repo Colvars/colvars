@@ -74,7 +74,7 @@ jobs:
   build-doc:
     name: Build documentation
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-doc-x86_64
@@ -97,7 +97,7 @@ jobs:
     name: CodeQL analysis
     runs-on: ubuntu-latest
     needs: basicchecks
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
 
     steps:
       - uses: actions/checkout@v7
@@ -132,7 +132,7 @@ jobs:
   build-linux-x86_64-clang-analyzer:
     name: Linux x86_64 (Clang analyzer)
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -183,7 +183,7 @@ jobs:
   address-sanitizer:
     name: Linux x86_64 (Clang address sanitizer)
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -221,7 +221,7 @@ jobs:
   build-linux-x86_64-gcc-clang:
     name: Linux x86_64 (GCC, Clang)
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -340,7 +340,7 @@ jobs:
   build-linux-x86_64-intel:
     name: Linux x86_64 (Intel oneAPI)
     runs-on: ubuntu-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-oneAPI-x86_64
@@ -411,7 +411,7 @@ jobs:
   build-windows-x86_64-msvc:
     name: Windows x86_64 (MSVC)
     runs-on: windows-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
 
     steps:
@@ -433,7 +433,7 @@ jobs:
   build-macos-ARM64-clang:
     name: macOS ARM64 (AppleClang)
     runs-on: macos-latest
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
 
     steps:
@@ -455,7 +455,7 @@ jobs:
   build-linux-ARM64-gcc:
     name: Linux ARM64 (GCC, Clang)
     runs-on: ubuntu-24.04-arm
-    if: ${{ github.event.repository.public }}
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-arm64
