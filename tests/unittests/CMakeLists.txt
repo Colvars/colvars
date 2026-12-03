@@ -10,12 +10,20 @@ foreach(CMD
     parse_error
     fatal_error
     empty_group_ref_positions
+    reflection
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
   target_include_directories(${CMD} PRIVATE ${COLVARS_SOURCE_DIR}/src)
   target_include_directories(${CMD} PRIVATE ${COLVARS_STUBS_DIR})
   target_link_libraries(${CMD} PRIVATE colvars colvars_stubs)
+  if(COLVARS_LEPTON)
+    # Some classes (e.g. colvar) have members that depend on LEPTON:
+    # use the same definition as the library to get the same layout
+    target_compile_definitions(${CMD} PRIVATE LEPTON
+      $<$<CXX_COMPILER_ID:MSVC>:LEPTON_USE_STATIC_LIBRARIES>)
+    target_include_directories(${CMD} PRIVATE ${LEPTON_DIR}/include)
+  endif()
   add_test(NAME ${CMD} COMMAND ${CMD})
   add_dependencies(${CMD} link_files)
 endforeach()
