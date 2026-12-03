@@ -11,6 +11,7 @@ foreach(CMD
     fatal_error
     empty_group_ref_positions
     reflection
+    ui_estimator
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
