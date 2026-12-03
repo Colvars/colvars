@@ -1,0 +1,24 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name nn_builtin
+  x      0.61685975588768
+}
+
+colvar {
+  name nn_custom
+  x      0.32260364754848
+}
+
+restraint {
+  configuration {
+    step 5
+    name harmonic1
+  }
+}
+
