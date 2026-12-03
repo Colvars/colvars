@@ -365,6 +365,17 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         write_colvars_config ${colvar} ${bias}
     done
 
+    colvar="distance-grid"
+    for bias in \
+        "alb" \
+        "metadynamics-nogrids" \
+        "metadynamics-ebmeta" \
+        "metadynamics-replicas" \
+        ; do
+        create_test_dir ${colvar}_${bias}
+        write_colvars_config ${colvar} ${bias}
+    done
+
     # Colvars and biases in the same file
     for colvar in \
         "paths-cartesian" \
