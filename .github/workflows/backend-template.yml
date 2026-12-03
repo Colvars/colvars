@@ -13,8 +13,8 @@ on:
   workflow_call:
     # Variables needed by the template
     inputs:
-      runner_name:
-        description: "Name of the runner"
+      runner_labels:
+        description: "JSON array of runner labels; must include self-hosted for self-hosted runners"
         required: true
         type: string
       backend_name:
@@ -69,12 +69,11 @@ jobs:
       # OpenMPI transport settings suitable for GH VMs
       OMPI_MCA_mtl: "^ofi"
       OMPI_MCA_btl: "vader,self"
-    container:
-      image: ghcr.io/colvars/devel-containers:${{ inputs.container_name }}
-      options: --user 1001:1001
+    # GitHub-hosted runners define a "container:" option, whereas self-hosted runners use the Apptainer command as their shell below
+    container: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') && fromJSON(format('{{"image":"ghcr.io/colvars/devel-containers:{0}","options":"--user 1001:1001"}}', inputs.container_name)) || null }}
     defaults:
       run:
-        shell: bash
+        shell: ${{ contains(fromJSON(inputs.runner_labels), 'self-hosted') && format('apptainer exec "docker://ghcr.io/colvars/devel-containers:{0}" bash --noprofile --norc -eo pipefail {{0}}', inputs.container_name) || 'bash' }}
 
     steps:
       - name: Checkout Colvars
