@@ -1,0 +1,13 @@
+opes_metad {
+    colvars phi1 phi2 phi3
+    newHillFrequency 1
+    barrier 10.0
+    explore on
+    gaussianSigma 25.0 25.0 25.0
+    fixedGaussianSigma on
+    noZed on
+    recursiveMerge off
+    compressionThreshold 2.0
+    printTrajectoryFrequency 1
+    outputEnergy on
+}
