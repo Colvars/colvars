@@ -11,5 +11,9 @@ for TEST in $TESTS
 do
     # remove trailing _spiff if present (output from ctest)
     TEST=${TEST%_spiff}
-    $RUN -c $TEST/test.in  -t trajectory.xyz --force -o $TEST/AutoDiff/test_out
+    SETUP_ARGS=""
+    if [ -f $TEST/setup_commands ] ; then
+        SETUP_ARGS="--setup_commands $TEST/setup_commands"
+    fi
+    $RUN -c $TEST/test.in  -t trajectory.xyz --force -o $TEST/AutoDiff/test_out ${SETUP_ARGS}
 done

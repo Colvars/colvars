@@ -29,8 +29,13 @@ if(BUILD_TESTS)
       foreach(TEST_CONFIG_FILE ${TEST_CONFIG_FILES})
         get_filename_component(TEST_NAME ${TEST_CONFIG_FILE} DIRECTORY)
         get_filename_component(TEST_NAME ${TEST_NAME} NAME)
+        # Optional scripting commands to run before reading the configuration
+        set(TEST_SETUP_ARGS "")
+        if(EXISTS ${COLVARS_SOURCE_DIR}/tests/input_files/${TEST_NAME}/setup_commands)
+          set(TEST_SETUP_ARGS --setup_commands ${TEST_NAME}/setup_commands)
+        endif()
         add_test(NAME ${TEST_NAME}
-          COMMAND run_colvars_test --configuration_file ${TEST_NAME}/test.in --trajectory_file trajectory.xyz --output_prefix "${TEST_NAME}/test_out" --force
+          COMMAND run_colvars_test --configuration_file ${TEST_NAME}/test.in --trajectory_file trajectory.xyz --output_prefix "${TEST_NAME}/test_out" --force ${TEST_SETUP_ARGS}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
         add_test(NAME "${TEST_NAME}_spiff"
