@@ -45,7 +45,19 @@ if(BUILD_TESTS)
         # Compare outputs only after they are written (also under ctest --parallel);
         # if the run fails, the comparison is skipped instead of using stale outputs
         set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
-        set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
+        set(TEST_SPIFF_FIXTURES ${TEST_NAME}_output)
+        # Optional second run, continuing from the state file of the first one
+        if(EXISTS ${COLVARS_SOURCE_DIR}/tests/input_files/${TEST_NAME}/test.restart.in)
+          add_test(NAME "${TEST_NAME}_restart"
+            COMMAND run_colvars_test --configuration_file ${TEST_NAME}/test.restart.in --trajectory_file trajectory.xyz --output_prefix "${TEST_NAME}/test_out.restart" --force --input_state "${TEST_NAME}/test_out" ${TEST_SETUP_ARGS}
+            WORKING_DIRECTORY
+            ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+          set_tests_properties("${TEST_NAME}_restart" PROPERTIES
+            FIXTURES_REQUIRED ${TEST_NAME}_output
+            FIXTURES_SETUP ${TEST_NAME}_restart_output)
+          list(APPEND TEST_SPIFF_FIXTURES ${TEST_NAME}_restart_output)
+        endif()
+        set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED "${TEST_SPIFF_FIXTURES}")
       endforeach()
 
       # Copy input files (coordinates, index files, etc)

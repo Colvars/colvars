@@ -76,6 +76,8 @@ By default, only the end products of each test are compared to the reference: th
 
 Library tests run with a target temperature of 0 K and without other engine settings.  If a test needs some setup before its configuration is read, write scripting commands, one per line, in a file named `setup_commands` in the test's folder (e.g. `cv targettemperature 300`); `run_colvars_test` runs them through its `--setup_commands` option.
 
+If a test's folder contains a `test.restart.in` file (written by `write_colvars_config <colvar> <bias> ${dirname}/test.restart.in` in `build_tests.sh`), a second run of the trajectory is performed with that configuration, continuing from the state file of the first run, as MD engine tests do.  Its outputs (`test_out.restart.*`) are compared in the same way as those of the first run, and `generate_ref.sh` generates their references as well.
+
 
 ## MD engine regression tests
 

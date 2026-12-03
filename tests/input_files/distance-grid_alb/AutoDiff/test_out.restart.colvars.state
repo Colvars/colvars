@@ -1,0 +1,44 @@
+configuration {
+  step           10
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name one
+  x        3.570218367726
+}
+
+alb {
+  configuration {
+    step 10
+    name alb_explicit
+    setCoupling       8.5355339059327
+    currentCoupling       8.5355339059327
+    maxCouplingRange                     5
+    couplingRate       1.7677669529664
+    couplingAccum    2.573108977354e-06
+    mean                     0
+    ssd                     0
+    updateCalls 2
+    b_equilibration yes
+  }
+}
+
+alb {
+  configuration {
+    step 10
+    name alb_defaults
+    setCoupling             1.7884719
+    currentCoupling           0.625965165
+    maxCouplingRange             1.7884719
+    couplingRate           0.089423595
+    couplingAccum   2.9177603052684e-07
+    mean                     0
+    ssd                     0
+    updateCalls 7
+    b_equilibration yes
+  }
+}
+

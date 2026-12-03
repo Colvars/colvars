@@ -40,6 +40,9 @@ protected:
 
   /// Applied forces of the current frame, ordered by atom ID
   std::vector<cvm::rvector> forces_by_id;
+
+  /// Name of the force file written so far (overwritten when first written, appended to later)
+  std::string force_filename_written;
 };
 
 
