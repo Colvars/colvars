@@ -77,7 +77,7 @@ jobs:
     container: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') && fromJSON(format('{{"image":"ghcr.io/colvars/devel-containers:{0}","options":"--user 1001:1001"}}', inputs.container_name)) || null }}
     defaults:
       run:
-        shell: ${{ contains(fromJSON(inputs.runner_labels), 'self-hosted') && format('apptainer exec "docker://ghcr.io/colvars/devel-containers:{0}" bash --noprofile --norc -eo pipefail {{0}}', inputs.container_name) || 'bash' }}
+        shell: ${{ contains(fromJSON(inputs.runner_labels), 'self-hosted') && format('apptainer exec --nv "docker://ghcr.io/colvars/devel-containers:{0}" bash --noprofile --norc -eo pipefail {{0}}', inputs.container_name) || 'bash' }}
 
     steps:
       - name: Checkout Colvars
