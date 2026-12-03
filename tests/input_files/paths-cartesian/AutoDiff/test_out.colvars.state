@@ -1,0 +1,34 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name s_apath
+  x      0.55293847345013
+}
+
+colvar {
+  name z_apath
+  x       4.1076726037901
+}
+
+colvar {
+  name s_gpath
+  x      0.56257105418893
+}
+
+colvar {
+  name z_gpath
+  x       42.217631860935
+}
+
+restraint {
+  configuration {
+    step 5
+    name harmonic1
+  }
+}
+
