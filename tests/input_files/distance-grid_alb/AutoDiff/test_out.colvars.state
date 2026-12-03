@@ -12,6 +12,8 @@ colvar {
 
 alb {
   configuration {
+    step 5
+    name alb_explicit
     setCoupling                     5
     currentCoupling                     4
     maxCouplingRange                     5
@@ -26,6 +28,8 @@ alb {
 
 alb {
   configuration {
+    step 5
+    name alb_defaults
     setCoupling             1.7884719
     currentCoupling            0.17884719
     maxCouplingRange             1.7884719
