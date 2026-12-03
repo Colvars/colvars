@@ -165,6 +165,30 @@ int colvarproxy_stub::init_atom(int atom_number)
 }
 
 
+// Scripted forces and functions use the Tcl interpreter (if available), as in NAMD
+
+int colvarproxy_stub::run_force_callback()
+{
+  return colvarproxy::tcl_run_force_callback();
+}
+
+
+int colvarproxy_stub::run_colvar_callback(std::string const &name,
+                                          std::vector<const colvarvalue *> const &cvcs,
+                                          colvarvalue &value)
+{
+  return colvarproxy::tcl_run_colvar_callback(name, cvcs, value);
+}
+
+
+int colvarproxy_stub::run_colvar_gradient_callback(
+    std::string const &name, std::vector<const colvarvalue *> const &cvcs,
+    std::vector<cvm::matrix2d<cvm::real> > &gradient)
+{
+  return colvarproxy::tcl_run_colvar_gradient_callback(name, cvcs, gradient);
+}
+
+
 int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_force_file)
 {
   // The XYZ file lists atoms by increasing ID, but atom slots follow the order in which the
