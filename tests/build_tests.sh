@@ -365,6 +365,16 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         write_colvars_config ${colvar} ${bias}
     done
 
+    # Path variables (colvars and biases in the same file)
+    for colvar in \
+        "paths-cartesian" \
+        "paths-dihedrals" \
+        "paths-distancevec" \
+        ; do
+        create_test_dir ${colvar}
+        write_colvars_config ${colvar} ""
+    done
+
 fi
 
 # TODO uncomment this and the add two-dimensional regtests
