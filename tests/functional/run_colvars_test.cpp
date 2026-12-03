@@ -102,12 +102,14 @@ int main(int argc, char *argv[]) {
   if (argc > 3) {
     err |= proxy->set_output_prefix(output_prefix);
   }
-  err |= cvmodule->setup_input();
-  err |= cvmodule->setup_output();
   if (setup_commands_file.size()) {
     err |= run_commands_file(proxy, setup_commands_file);
   }
   err |= cvmodule->read_config_file(configuration_file.c_str());
+  // As the MD engines do, set up input and output after the variables and biases are defined
+  // (biases set up their own output files only when the output prefix changes)
+  err |= cvmodule->setup_input();
+  err |= cvmodule->setup_output();
 
   if (trajectory_file.size() > 0) {
     int io_err = 0;
