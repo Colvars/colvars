@@ -371,9 +371,22 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         "metadynamics-nogrids" \
         "metadynamics-ebmeta" \
         "metadynamics-replicas" \
+        "abf-inputprefix" \
+        "abf-maxforce" \
         ; do
         create_test_dir ${colvar}_${bias}
         write_colvars_config ${colvar} ${bias}
+    done
+
+    for colvar_bias in \
+        "eulerangles_ext abf2d_euler-ui" \
+        "dihedrals-phi123 abf2d-pabf" \
+        "dihedrals-phi123 abf2d-weighted" \
+        "dihedrals-phi123 histogram-3d" \
+        ; do
+        set -- ${colvar_bias}
+        create_test_dir ${1}_${2}
+        write_colvars_config ${1} ${2}
     done
 
     # Colvars and biases in the same file

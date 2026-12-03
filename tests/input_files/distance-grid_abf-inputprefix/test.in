@@ -1,0 +1,35 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+
+    name one
+
+    outputAppliedForce on
+
+    # use a non-trivial width to test bias behavior
+    width 0.5
+    # The lower boundary is already defined at 0 for a distance function
+    # lowerBoundary 0.0
+    upperBoundary 10.0
+
+    distance {
+        group1 {
+            indexGroup group1
+        }
+        group2 {
+            indexGroup group2
+        }
+    }
+} 
+
+# Start from gradients recorded in an MD run (NAMD test 000_distance-grid_abf), so that the
+# bias and the integrated PMF are not trivial with the zero total forces of library tests
+abf {
+    colvars one
+    fullSamples 2
+    inputPrefix abf_input/distance-grid
+    outputFreq 2
+    historyFreq 2
+}
