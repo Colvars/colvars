@@ -1207,6 +1207,27 @@ public:
 };
 
 
+/// \brief Colvar component: temperature scaling factor alpha, where the engine
+/// uses the potential energy U/alpha (equivalent to sampling configurations at
+/// temperature alpha*T), e.g. for tempering ABF (tABF)
+class colvar::temperature_scaling
+  : public colvar::external_parameter
+{
+public:
+  temperature_scaling(colvarmodule *cvmodule_in);
+};
+
+
+/// \brief Deprecated alias of temperatureScaling
+class colvar::tabf_alpha
+  : public colvar::temperature_scaling
+{
+public:
+  tabf_alpha(colvarmodule *cvmodule_in);
+  int init(std::string const &conf) override;
+};
+
+
 // \brief Colvar component: alch_Flambda
 // To communicate force on lambda with back-end in lambda-dynamics
 class colvar::alch_Flambda
