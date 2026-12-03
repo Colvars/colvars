@@ -397,6 +397,15 @@ int colvarproxy_namd::reset()
   error_code |= colvarproxy::reset();
   internal_gridforce_grids_.clear();
 
+  // Lambdas driven by deleted colvars follow the main lambda again
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  for (int driven_id : driven_external_params_) {
+    int const t = alch_lambda_type_index(driven_id);
+    if (t >= 0) simparams->alchLambdaDrivenOn[t] = FALSE;
+  }
+#endif
+  driven_external_params_.clear();
+
   return error_code;
 }
 
@@ -1754,11 +1763,6 @@ int colvarproxy_namd::replica_comm_send(char* msg_data, int msg_len,
 
 /// Request alchemical energy computation every freq steps
 int colvarproxy_namd::request_alch_energy_freq(int const freq) {
-  // This test is only valid for NAMD3
-  if (freq % simparams->computeEnergies) {
-    cvmodule->error("computeEnergies must be a divisor of lambda-dynamics period (" + cvm::to_str(freq) + ").\n");
-    return COLVARS_INPUT_ERROR;
-  }
   if (!simparams->alchOn) {
     cvmodule->error("alchOn must be enabled for lambda-dynamics.\n");
     return COLVARS_INPUT_ERROR;
@@ -1766,6 +1770,17 @@ int colvarproxy_namd::request_alch_energy_freq(int const freq) {
   if (!simparams->alchThermIntOn) {
     cvmodule->error("alchType must be set to TI for lambda-dynamics.\n");
     return COLVARS_INPUT_ERROR;
+  }
+  if (freq % simparams->computeEnergies) {
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+    // dU/dlambda is needed on steps without energy evaluation:
+    // have the Sequencer request it on those steps
+    simparams->alchComputeTIDerivative = TRUE;
+#else
+    // This test is only valid for NAMD3
+    cvmodule->error("computeEnergies must be a divisor of lambda-dynamics period (" + cvm::to_str(freq) + ").\n");
+    return COLVARS_INPUT_ERROR;
+#endif
   }
   return COLVARS_OK;
 }
@@ -1802,4 +1817,164 @@ int colvarproxy_namd::get_dE_dlambda(cvm::real* dE_dlambda) {
     *dE_dlambda = 0.0;
   }
   return COLVARS_OK;
+}
+
+
+int colvarproxy_namd::alch_lambda_type_index(int engine_id) const
+{
+  if (engine_id >= namd_param_alch_lambda_type_first &&
+      engine_id <= namd_param_alch_lambda_type_last) {
+    return engine_id - namd_param_alch_lambda_type_first;
+  }
+  return -1;
+}
+
+
+int colvarproxy_namd::request_engine_external_param(std::string const &name, int *engine_id)
+{
+  std::string const prefix("alchLambda");
+  if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0) {
+    // Lambda of a specific type, e.g. alchLambdaElec -> "elec"
+    std::string type = name.substr(prefix.size());
+    std::transform(type.begin(), type.end(), type.begin(), ::tolower);
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+    int const t = SimParameters::alchLambdaTypeFromName(type.c_str());
+    if (t < 0 || t + namd_param_alch_lambda_type_first > namd_param_alch_lambda_type_last) {
+      std::string types;
+      for (int i = 0; i < SimParameters::ALCH_LAMBDA_NUM_TYPES; i++) {
+        std::string tn(SimParameters::alchLambdaTypeName(i));
+        tn[0] = ::toupper(tn[0]);
+        types += std::string(i ? ", " : "") + prefix + tn;
+      }
+      return cvmodule->error("Error: unknown parameter \"" + name + "\"; NAMD supports: " +
+                             types + ".\n", COLVARS_INPUT_ERROR);
+    }
+    if (simparams->alchLambdaFreq > 0) {
+      return cvmodule->error("Error: " + name + " cannot be used with alchLambdaFreq.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (t == SimParameters::ALCH_LAMBDA_VDW && simparams->alchWCAOn) {
+      return cvmodule->error("Error: " + name + " is not supported with alchWCA.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    *engine_id = t + namd_param_alch_lambda_type_first;
+    return COLVARS_OK;
+#else
+    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
+                           "supporting independently driven alchemical lambdas.\n",
+                           COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
+  return colvarproxy::request_engine_external_param(name, engine_id);
+}
+
+
+int colvarproxy_namd::get_external_param_value(int index, cvm::real *value)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    // Scaling factor of partition 1 (appearing atoms): the driven value if any,
+    // otherwise its value along the schedule of the main lambda
+    BigReal const l = simparams->getCurrentLambda(NAMD_step);
+    switch (t) {
+      case SimParameters::ALCH_LAMBDA_ELEC: *value = simparams->getElecLambdaUp(l); break;
+      case SimParameters::ALCH_LAMBDA_VDW:  *value = simparams->getVdwLambdaUp(l); break;
+      case SimParameters::ALCH_LAMBDA_BOND: *value = simparams->getBondLambdaUp(l); break;
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_value(index, value);
+}
+
+
+int colvarproxy_namd::get_external_param_boundaries(int index, cvm::real *lower,
+                                                    cvm::real *upper)
+{
+  if (alch_lambda_type_index(external_params_ids[index]) >= 0) {
+    *lower = 0.0;
+    *upper = 1.0;
+    return COLVARS_OK;
+  }
+  return colvarproxy::get_external_param_boundaries(index, lower, upper);
+}
+
+
+int colvarproxy_namd::request_driven_external_param(int index, int freq)
+{
+  int const id = external_params_ids[index];
+  std::string const &name = external_params_names[index];
+  int const t = alch_lambda_type_index(id);
+  if (t >= 0 || id == external_param_alch_lambda) {
+    if (t >= 0 && driven_external_params_.count(id)) {
+      return cvmodule->error("Error: " + name + " is used by more than one colvar.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    driven_external_params_.insert(id);
+    // The main lambda has no meaning once other lambdas are driven independently
+    bool any_typed = false;
+    for (int driven_id : driven_external_params_) {
+      if (alch_lambda_type_index(driven_id) >= 0) any_typed = true;
+    }
+    if (any_typed && driven_external_params_.count(external_param_alch_lambda)) {
+      return cvmodule->error("Error: alchLambda and lambdas of a specific type (e.g. "
+                             "alchLambdaElec) cannot be used together.\n", COLVARS_INPUT_ERROR);
+    }
+  }
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  if (t >= 0) {
+    int error_code = request_alch_energy_freq(freq);
+    if (error_code != COLVARS_OK) return error_code;
+    // Drive this lambda from now on, starting from its current scaling factor,
+    // so that dE/dlambda refers to it from the first step
+    cvm::real lambda = 0.0;
+    error_code = get_external_param_value(index, &lambda);
+    if (error_code != COLVARS_OK) return error_code;
+    simparams->alchLambdaDriven[t] = lambda;
+    simparams->alchLambdaDrivenOn[t] = TRUE;
+    cvmodule->log("Driving alchemical lambda \"" + name +
+                  "\" independently of alchLambda, starting from " + cvm::to_str(lambda) + "\n");
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::request_driven_external_param(index, freq);
+}
+
+
+int colvarproxy_namd::send_external_param_value(int index, cvm::real value)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    if (value < 0.0 || value > 1.0) {
+      return cvmodule->error("Error: " + external_params_names[index] +
+                             " is out of range [0, 1]: " + cvm::to_str(value) +
+                             ". Use reflecting boundaries or walls on the extended coordinate.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    simparams->alchLambdaDrivenOn[t] = TRUE;
+    simparams->alchLambdaDriven[t] = value;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::send_external_param_value(index, value);
+}
+
+
+int colvarproxy_namd::get_external_param_dE(int index, cvm::real *dE_dparam)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    // Force data at step zero is garbage in NAMD3, zero in NAMD2
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->getTIderivative(t);
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_dE(index, dE_dparam);
 }

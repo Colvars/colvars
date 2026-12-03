@@ -1177,6 +1177,36 @@ public:
 };
 
 
+/// \brief Colvar component: alchemical lambda for electrostatic interactions,
+/// driven independently of other lambdas
+class colvar::alch_lambda_elec
+  : public colvar::external_parameter
+{
+public:
+  alch_lambda_elec(colvarmodule *cvmodule_in);
+};
+
+
+/// \brief Colvar component: alchemical lambda for van der Waals interactions,
+/// driven independently of other lambdas
+class colvar::alch_lambda_vdw
+  : public colvar::external_parameter
+{
+public:
+  alch_lambda_vdw(colvarmodule *cvmodule_in);
+};
+
+
+/// \brief Colvar component: alchemical lambda for bonded interactions,
+/// driven independently of other lambdas
+class colvar::alch_lambda_bond
+  : public colvar::external_parameter
+{
+public:
+  alch_lambda_bond(colvarmodule *cvmodule_in);
+};
+
+
 // \brief Colvar component: alch_Flambda
 // To communicate force on lambda with back-end in lambda-dynamics
 class colvar::alch_Flambda
