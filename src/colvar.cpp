@@ -10,6 +10,10 @@
 #include <list>
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <iostream>
 #include <iomanip>
 
@@ -2007,6 +2011,100 @@ cvm::real colvar::update_forces_energy()
 }
 
 
+namespace {
+// Floating-point classification may be folded to true under -ffast-math.
+// Inspect the IEEE binary64 exponent instead, without type-punning.  Supported
+// targets use the same byte order for double and uint64_t (including x86/ARM);
+// mixed-endian floating-point representations are not supported by this helper.
+bool reflection_is_finite(cvm::real value)
+{
+#if defined(__FLOAT_WORD_ORDER__) && defined(__BYTE_ORDER__)
+  static_assert(__FLOAT_WORD_ORDER__ == __BYTE_ORDER__,
+                "Reflection does not support mixed-endian floating point");
+#endif
+  static_assert(sizeof(cvm::real) == sizeof(std::uint64_t) &&
+                std::numeric_limits<cvm::real>::is_iec559 &&
+                std::numeric_limits<cvm::real>::radix == 2 &&
+                std::numeric_limits<cvm::real>::digits == 53 &&
+                std::numeric_limits<cvm::real>::max_exponent == 1024,
+                "Reflection requires IEEE 754 binary64 cvm::real");
+  std::uint64_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  // LLVM can recognize even memcpy + exponent masking as floating-point
+  // classification and fold it under finite-math assumptions.  Observe the
+  // representation through a volatile integer to prevent that transformation.
+  volatile std::uint64_t observed_bits = bits;
+  return (observed_bits & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
+}
+}
+
+int colvar::reflect_extended_coordinate(colvarvalue &position,
+                                        bool &reflected,
+                                        bool &odd_reflections)
+{
+  reflected = false;
+  odd_reflections = false;
+
+  const bool reflect_lower = is_enabled(f_cv_reflecting_lower_boundary);
+  const bool reflect_upper = is_enabled(f_cv_reflecting_upper_boundary);
+  if (!reflect_lower && !reflect_upper) return COLVARS_OK;
+
+  const cvm::real value = position.real_value;
+  if (!reflection_is_finite(value)) {
+    return cvmodule->error("Error: extended coordinate is non-finite and cannot be reflected.\n",
+                           COLVARS_INPUT_ERROR);
+  }
+
+  if (reflect_lower && reflect_upper) {
+    const cvm::real lower = lower_boundary.real_value;
+    const cvm::real upper = upper_boundary.real_value;
+    const cvm::real boundary_width = upper - lower;
+    const cvm::real reflection_period = 2.0 * boundary_width;
+    if (!reflection_is_finite(lower) || !reflection_is_finite(upper) ||
+        !(boundary_width > 0.0) || !reflection_is_finite(reflection_period)) {
+      return cvmodule->error("Error: reflecting boundaries do not define a finite, positive interval.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (value >= lower && value <= upper) return COLVARS_OK;
+
+    const cvm::real shifted_value = value - lower;
+    if (!reflection_is_finite(shifted_value)) {
+      return cvmodule->error("Error: extended coordinate overflow while applying reflecting boundaries.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    cvm::real folded_value = std::fmod(shifted_value, reflection_period);
+    if (folded_value < 0.0) folded_value += reflection_period;
+
+    if (folded_value == 0.0) {
+      odd_reflections = shifted_value > 0.0;
+    } else if (folded_value == boundary_width) {
+      odd_reflections = shifted_value < 0.0;
+    } else {
+      odd_reflections = folded_value > boundary_width;
+    }
+    position.real_value = folded_value > boundary_width ?
+      upper - (folded_value - boundary_width) : lower + folded_value;
+    reflected = true;
+    return COLVARS_OK;
+  }
+
+  if (reflect_lower && value < lower_boundary.real_value) {
+    position.real_value = 2.0 * lower_boundary.real_value - value;
+    reflected = true;
+    odd_reflections = true;
+  } else if (reflect_upper && value > upper_boundary.real_value) {
+    position.real_value = 2.0 * upper_boundary.real_value - value;
+    reflected = true;
+    odd_reflections = true;
+  }
+  if (!reflection_is_finite(position.real_value)) {
+    return cvmodule->error("Error: extended coordinate overflow while applying reflecting boundary.\n",
+                           COLVARS_INPUT_ERROR);
+  }
+  return COLVARS_OK;
+}
+
+
 void colvar::update_extended_Lagrangian()
 {
   if (cvm::debug()) {
@@ -2123,17 +2221,14 @@ void colvar::update_extended_Lagrangian()
   // [A] Second half step in position (10d)
   x_ext  += dt * v_ext / 2.0;
 
-  cvm::real delta = 0; // Length of overshoot past either reflecting boundary
-  if ((is_enabled(f_cv_reflecting_lower_boundary) && (delta = x_ext - lower_boundary) < 0) ||
-      (is_enabled(f_cv_reflecting_upper_boundary) && (delta = x_ext - upper_boundary) > 0)) {
-    // Reflect arrival position
-    x_ext -= 2.0 * delta;
-    // Bounce happened on average at t+1/2 -> reflect velocity at t+1/2
-    v_ext = -0.5 * (prev_v_ext + v_ext);
-    if ((is_enabled(f_cv_reflecting_lower_boundary) && (x_ext - lower_boundary) < 0.0) ||
-        (is_enabled(f_cv_reflecting_upper_boundary) && (x_ext - upper_boundary) > 0.0)) {
-      cvmodule->error("Error: extended coordinate value " + cvm::to_str(x_ext) + " is still outside boundaries after reflection.\n");
-    }
+  bool reflected = false;
+  bool odd_reflections = false;
+  if (reflect_extended_coordinate(x_ext, reflected, odd_reflections) != COLVARS_OK) return;
+  if (reflected) {
+    // A bounce happens on average at t+1/2; preserve the existing half-step
+    // velocity convention and use reflection parity for multiple crossings.
+    v_ext = 0.5 * (prev_v_ext + v_ext);
+    if (odd_reflections) v_ext = -1.0 * v_ext;
   }
 
   x_ext.apply_constraints();
