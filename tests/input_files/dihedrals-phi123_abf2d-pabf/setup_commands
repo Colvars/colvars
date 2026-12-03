@@ -1,0 +1,2 @@
+# Library tests run at 0 K by default
+cv targettemperature 300
