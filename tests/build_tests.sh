@@ -173,12 +173,12 @@ else
     write_colvars_config "distance-extended" "fk"
 fi
 
-# FK-eABF on two extended dihedrals, which uses the zero-mean gauge on both periodic
-# axes.  The NAMD version also uses a biasFactor above 1 (it needs the NVT thermostat
-# of the NAMD test wrappers), with narrow kernels deposited at every step: its 100-step
-# first run reaches the 64 samples and 8 kernels at which the exploration force is
-# switched on.  Its restart computes the density scale of that force on several threads,
-# which must reproduce the serial result.
+# FK-eABF on two extended dihedrals (periodic axes; their kernels do not cover a whole
+# period, so the zero-mean gauge stays zero: see the next test).  The NAMD version also
+# uses a biasFactor above 1 (it needs the NVT thermostat of the NAMD test wrappers), with
+# narrow kernels deposited at every step: its 100-step first run reaches the 64 samples
+# and 8 kernels at which the exploration force is switched on.  Its restart computes the
+# density scale of that force on several threads, which must reproduce the serial result.
 create_test_dir "dihedral2-extended_fk"
 if echo ${WORKDIR} | grep -q namd ; then
     write_colvars_config "dihedral2-extended" "fk-2d-namd"
@@ -186,6 +186,15 @@ if echo ${WORKDIR} | grep -q namd ; then
     echo 'smp inner_loop' >> ${dirname}/test.restart.in
 else
     write_colvars_config "dihedral2-extended" "fk-2d"
+fi
+
+# FK-eABF on an extended dihedral with a soft spring, which a moving restraint drags
+# through about half of the period: from step 60 on, the kernels cover the whole period
+# within their cutoff, and the zero-mean gauge changes the applied force.  NAMD only: the
+# library test driver resets each extended coordinate to its colvar value every frame.
+if echo ${WORKDIR} | grep -q namd ; then
+    create_test_dir "dihedral-extended-soft_fk-gauge"
+    write_colvars_config "dihedral-extended-soft" "fk-gauge-namd"
 fi
 
 # FK-eABF on an extended dihedral and an ordinary distance with boundaries and walls; in
