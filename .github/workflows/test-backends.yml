@@ -66,21 +66,6 @@ jobs:
       container_name: CentOS9-devel-arm64
     secrets: inherit
 
-  namd-main-x86_64-self-hosted:
-    name: NAMD main / Linux x86_64 (self-hosted)
-    uses: ./.github/workflows/backend-template.yml
-    with:
-      runner_labels: '["self-hosted", "linux", "apptainer", "x64"]'
-      backend_name: NAMD
-      backend_repo: Colvars/namd
-      backend_repo_ref: main
-      path_compile_script: devel-tools/compile-namd.sh
-      test_lib_directory: namd/tests/library
-      test_interface_directory: namd/tests/interface
-      rpath_exe: Linux-x86_64-g++.mpi/namd3
-      container_name: CentOS9-devel-x86_64
-    secrets: inherit
-
   namd-main-x86_64:
     name: NAMD main - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
@@ -94,6 +79,22 @@ jobs:
       test_interface_directory: namd/tests/interface
       rpath_exe: Linux-x86_64-g++.mpi/namd3
       container_name: CentOS9-devel-x86_64
+    secrets: inherit
+
+  namd-main-x86_64-self-hosted-CUDA:
+    name: NAMD main CUDA - Linux x86_64 (self-hosted)
+    uses: ./.github/workflows/backend-template.yml
+    with:
+      runner_labels: '["self-hosted", "linux", "apptainer", "x64", "cuda"]'
+      backend_name: NAMD
+      backend_repo: Colvars/namd
+      backend_repo_ref: main
+      path_compile_script: devel-tools/compile-namd.sh
+      compile_script_args: multicore-cuda
+      test_lib_directory: namd/tests/library
+      test_interface_directory: namd/tests/interface
+      rpath_exe: Linux-x86_64-g++.multicore-cuda/namd3
+      container_name: CentOS9-devel-CUDA13.5-x86_64
     secrets: inherit
 
   vmd-develop-x86_64:
