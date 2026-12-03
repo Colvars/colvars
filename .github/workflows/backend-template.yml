@@ -45,6 +45,10 @@ on:
         description: "Path of the compilation script of the backend"
         required: true
         type: string
+      compile_script_args:
+        description: "Array of arguments to pass to the compilation script (space-separated)"
+        required: false
+        type: string
       # At least one of test_lib_directory or test_interface_directory need
       # to be set to launch the regression tests.
       test_lib_directory:
@@ -139,6 +143,7 @@ jobs:
           path: 'devel-tools/packages'
 
       - name: Build and test standalone library (to catch errors early)
+        if: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') }}
         run: cmake -P devel-tools/build_test_library.cmake
 
       - name: Update and build ${{ inputs.backend_name }}
@@ -148,7 +153,7 @@ jobs:
         run: |
           ./update-colvars-code.sh -f ${{ inputs.backend_name }}-source
           mkdir -p ${CCACHE_DIR}
-          bash ${{ inputs.path_compile_script }} ${{ inputs.backend_name }}-source
+          bash ${{ inputs.path_compile_script }} ${{ inputs.backend_name }}-source ${{ inputs.compile_script_args || '' }}
 
       - name: Print ccache statistics
         run: ccache -sv
