@@ -1,0 +1,81 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+# Path variables over Cartesian coordinates (adapted from NAMD tests 020 and 034)
+colvar {
+    name s_apath
+    aspath {
+        debugGradients on
+        atoms { atomNumbers 5 7 9 15 17 19 25 27 29 35 }
+        refPositionsFile1 paths/string-00.xyz
+        refPositionsFile2 paths/string-03.xyz
+        refPositionsFile3 paths/string-06.xyz
+        refPositionsFile4 paths/string-09.xyz
+        refPositionsFile5 paths/string-12.xyz
+        refPositionsFile6 paths/string-15.xyz
+        refPositionsFile7 paths/string-18.xyz
+        refPositionsFile8 paths/string-21.xyz
+        refPositionsFile9 paths/string-24.xyz
+        refPositionsFile10 paths/string-27.xyz
+    }
+}
+
+colvar {
+    name z_apath
+    azpath {
+        debugGradients on
+        atoms { atomNumbers 5 7 9 15 17 19 25 27 29 35 }
+        refPositionsFile1 paths/string-00.xyz
+        refPositionsFile2 paths/string-03.xyz
+        refPositionsFile3 paths/string-06.xyz
+        refPositionsFile4 paths/string-09.xyz
+        refPositionsFile5 paths/string-12.xyz
+        refPositionsFile6 paths/string-15.xyz
+        refPositionsFile7 paths/string-18.xyz
+        refPositionsFile8 paths/string-21.xyz
+        refPositionsFile9 paths/string-24.xyz
+        refPositionsFile10 paths/string-27.xyz
+    }
+}
+
+colvar {
+    name s_gpath
+    gspath {
+        atoms { atomNumbers 5 7 9 15 17 19 25 27 29 35 }
+        refPositionsFile1 paths/string-00.xyz
+        refPositionsFile2 paths/string-03.xyz
+        refPositionsFile3 paths/string-06.xyz
+        refPositionsFile4 paths/string-09.xyz
+        refPositionsFile5 paths/string-12.xyz
+        refPositionsFile6 paths/string-15.xyz
+        refPositionsFile7 paths/string-18.xyz
+        refPositionsFile8 paths/string-21.xyz
+        refPositionsFile9 paths/string-24.xyz
+        refPositionsFile10 paths/string-27.xyz
+    }
+}
+
+colvar {
+    name z_gpath
+    gzpath {
+        useZsquare on
+        atoms { atomNumbers 5 7 9 15 17 19 25 27 29 35 }
+        refPositionsFile1 paths/string-00.xyz
+        refPositionsFile2 paths/string-03.xyz
+        refPositionsFile3 paths/string-06.xyz
+        refPositionsFile4 paths/string-09.xyz
+        refPositionsFile5 paths/string-12.xyz
+        refPositionsFile6 paths/string-15.xyz
+        refPositionsFile7 paths/string-18.xyz
+        refPositionsFile8 paths/string-21.xyz
+        refPositionsFile9 paths/string-24.xyz
+        refPositionsFile10 paths/string-27.xyz
+    }
+}
+
+harmonic {
+    colvars s_apath z_apath s_gpath z_gpath
+    centers 0.5 0.0 0.5 0.0
+    forceConstant 0.05
+}

@@ -1,0 +1,127 @@
+# Path variables over dihedral angles (adapted from NAMD tests 019, 023 and 032)
+colvar {
+    name s_apath
+    aspathCV {
+        lambda 0.006
+        dihedral {
+            name 001
+            group1 { atomNumbers 5 }
+            group2 { atomNumbers 7 }
+            group3 { atomNumbers 9 }
+            group4 { atomNumbers 15 }
+        }
+        dihedral {
+            name 002
+            group1 { atomNumbers 15 }
+            group2 { atomNumbers 17 }
+            group3 { atomNumbers 19 }
+            group4 { atomNumbers 25 }
+        }
+        dihedral {
+            name 003
+            group1 { atomNumbers 25 }
+            group2 { atomNumbers 27 }
+            group3 { atomNumbers 29 }
+            group4 { atomNumbers 35 }
+        }
+        pathFile paths/path_dihedrals.txt
+    }
+}
+
+colvar {
+    name z_apath
+    azpathCV {
+        lambda 0.002
+        dihedral {
+            name 001
+            scalable off
+            group1 { atomNumbers 5 }
+            group2 { atomNumbers 7 }
+            group3 { atomNumbers 9 }
+            group4 { atomNumbers 15 }
+        }
+        dihedral {
+            name 002
+            scalable off
+            group1 { atomNumbers 15 }
+            group2 { atomNumbers 17 }
+            group3 { atomNumbers 19 }
+            group4 { atomNumbers 25 }
+        }
+        dihedral {
+            name 003
+            scalable off
+            group1 { atomNumbers 25 }
+            group2 { atomNumbers 27 }
+            group3 { atomNumbers 29 }
+            group4 { atomNumbers 35 }
+        }
+        pathFile paths/path_dihedrals.txt
+    }
+}
+
+colvar {
+    name s_gpath
+    gspathCV {
+        dihedral {
+            name 001
+            group1 { atomNumbers 5 }
+            group2 { atomNumbers 7 }
+            group3 { atomNumbers 9 }
+            group4 { atomNumbers 15 }
+        }
+        dihedral {
+            name 002
+            group1 { atomNumbers 15 }
+            group2 { atomNumbers 17 }
+            group3 { atomNumbers 19 }
+            group4 { atomNumbers 25 }
+        }
+        dihedral {
+            name 003
+            group1 { atomNumbers 25 }
+            group2 { atomNumbers 27 }
+            group3 { atomNumbers 29 }
+            group4 { atomNumbers 35 }
+        }
+        pathFile paths/path_dihedrals.txt
+    }
+}
+
+colvar {
+    name z_gpath
+    gzpathCV {
+        useZsquare on
+        dihedral {
+            name 001
+            scalable off
+            group1 { atomNumbers 5 }
+            group2 { atomNumbers 7 }
+            group3 { atomNumbers 9 }
+            group4 { atomNumbers 15 }
+        }
+        dihedral {
+            name 002
+            scalable off
+            group1 { atomNumbers 15 }
+            group2 { atomNumbers 17 }
+            group3 { atomNumbers 19 }
+            group4 { atomNumbers 25 }
+        }
+        dihedral {
+            name 003
+            scalable off
+            group1 { atomNumbers 25 }
+            group2 { atomNumbers 27 }
+            group3 { atomNumbers 29 }
+            group4 { atomNumbers 35 }
+        }
+        pathFile paths/path_dihedrals.txt
+    }
+}
+
+harmonic {
+    colvars s_apath z_apath s_gpath z_gpath
+    centers 0.5 0.0 0.5 0.0
+    forceConstant 0.05
+}
