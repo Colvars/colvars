@@ -311,6 +311,8 @@ int colvarbias_alb::set_state_params(std::string const &conf)
 std::string const colvarbias_alb::get_state_params() const
 {
   std::ostringstream os;
+  // Step and name, required to read back the state of this bias
+  os << colvarbias::get_state_params();
   os << "    setCoupling ";
   size_t i;
   for (i = 0; i < num_variables(); i++) {
