@@ -352,8 +352,9 @@ for colvar in \
 done
 
 
-# Nested CVs (the path file is only available in functional tests)
+# Tests that are only run as library (functional) tests for now
 if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
+    # Nested CVs (the path file is only available in functional tests)
     for colvar in \
         "linearcombination-coordnum" \
         "gspathcv-coordnum" \
@@ -365,8 +366,18 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         create_test_dir ${colvar}_harmonic-fixed
         write_colvars_config ${colvar} harmonic-fixed
     done
-fi
 
+    colvar="dihedrals-phi123"
+    for bias in \
+        "opes-adaptive" \
+        "opes-biasfactor-inf" \
+        "opes-explore" \
+        ; do
+        create_test_dir ${colvar}_${bias}
+        write_colvars_config ${colvar} ${bias}
+    done
+
+fi
 
 # TODO uncomment this and the add two-dimensional regtests
 # # Generate two-variables versions of bias configurations
