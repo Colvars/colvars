@@ -1418,6 +1418,8 @@ int colvar::calc()
     error_code |= update_cvc_flags();
     if (error_code != COLVARS_OK) return error_code;
     error_code |= calc_cvcs();
+    // CPU components report failures through the module (calc_value() is void).
+    error_code |= cvmodule->get_error();
     if (error_code != COLVARS_OK) return error_code;
     error_code |= collect_cvc_data();
   }
