@@ -92,16 +92,157 @@ int colvarproxy::get_alch_lambda(cvm::real * /* lambda */)
 }
 
 
-void colvarproxy::set_alch_lambda(cvm::real lambda)
+int colvarproxy::request_external_param(std::string const &name)
 {
-  cached_alch_lambda = lambda;
-  cached_alch_lambda_changed = true;
+  for (size_t i = 0; i < external_params_names.size(); i++) {
+    if (external_params_names[i] == name) {
+      external_params_refcount[i] += 1;
+      return static_cast<int>(i);
+    }
+  }
+  int engine_id = -1;
+  if (request_engine_external_param(name, &engine_id) != COLVARS_OK) {
+    return -1;
+  }
+  external_params_names.push_back(name);
+  external_params_ids.push_back(engine_id);
+  external_params_refcount.push_back(1);
+  external_params_new_values.push_back(0.0);
+  external_params_changed.push_back(false);
+  return static_cast<int>(external_params_names.size() - 1);
+}
+
+
+int colvarproxy::request_engine_external_param(std::string const &name, int *engine_id)
+{
+  if (name == "alchLambda") {
+    *engine_id = external_param_alch_lambda;
+    return COLVARS_OK;
+  }
+  return cvmodule->error("Error: the parameter \"" + name +
+                         "\" is not available in this build.\n", COLVARS_NOT_IMPLEMENTED);
+}
+
+
+int colvarproxy::clear_external_param(int index)
+{
+  if (index < 0 || static_cast<size_t>(index) >= external_params_names.size()) {
+    return COLVARS_BUG_ERROR;
+  }
+  if (external_params_refcount[index] > 0) {
+    external_params_refcount[index] -= 1;
+  }
+  return COLVARS_OK;
+}
+
+
+int colvarproxy::reset_external_params()
+{
+  external_params_names.clear();
+  external_params_ids.clear();
+  external_params_refcount.clear();
+  external_params_new_values.clear();
+  external_params_changed.clear();
+  return COLVARS_OK;
+}
+
+
+int colvarproxy::get_external_param_value(int index, cvm::real *value)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    return get_alch_lambda(value);
+  }
+  return cvmodule->error("Error: cannot get the value of parameter \"" +
+                         external_params_names[index] + "\".\n", COLVARS_NOT_IMPLEMENTED);
+}
+
+
+int colvarproxy::get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    *lower = 0.0;
+    *upper = 1.0;
+    return COLVARS_OK;
+  }
+  return COLVARS_NOT_IMPLEMENTED;
+}
+
+
+int colvarproxy::request_driven_external_param(int index, int freq)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    return request_alch_energy_freq(freq);
+  }
+  return COLVARS_OK;
+}
+
+
+void colvarproxy::set_external_param_value(int index, cvm::real value)
+{
+  external_params_new_values[index] = value;
+  external_params_changed[index] = true;
+}
+
+
+int colvarproxy::send_external_param_value(int index, cvm::real value)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    cached_alch_lambda = value;
+    return send_alch_lambda();
+  }
+  return cvmodule->error("Error: cannot set the value of parameter \"" +
+                         external_params_names[index] + "\".\n", COLVARS_NOT_IMPLEMENTED);
+}
+
+
+int colvarproxy::send_cached_external_params()
+{
+  int error_code = COLVARS_OK;
+  for (size_t i = 0; i < external_params_names.size(); i++) {
+    if (external_params_changed[i]) {
+      error_code |= send_external_param_value(i, external_params_new_values[i]);
+      external_params_changed[i] = false;
+    }
+  }
+  return error_code;
+}
+
+
+int colvarproxy::get_external_param_dE(int index, cvm::real *dE_dparam)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    return get_dE_dlambda(dE_dparam);
+  }
+  return cvmodule->error("Error: cannot get the energy derivative with respect to parameter \"" +
+                         external_params_names[index] + "\".\n", COLVARS_NOT_IMPLEMENTED);
+}
+
+
+int colvarproxy::apply_external_param_dE_force(int index, cvm::real force)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    return apply_force_dE_dlambda(&force);
+  }
+  return cvmodule->error("Error: cannot apply a force on the energy derivative with respect to "
+                         "parameter \"" + external_params_names[index] + "\".\n",
+                         COLVARS_NOT_IMPLEMENTED);
+}
+
+
+int colvarproxy::get_external_param_d2E(int index, cvm::real *d2E_dparam2)
+{
+  if (external_params_ids[index] == external_param_alch_lambda) {
+    return get_d2E_dlambda2(d2E_dparam2);
+  }
+  return cvmodule->error("Error: cannot get the second energy derivative with respect to "
+                         "parameter \"" + external_params_names[index] + "\".\n",
+                         COLVARS_NOT_IMPLEMENTED);
 }
 
 
 int colvarproxy::send_alch_lambda()
 {
-  return cvm::error_static(cvmodule, "Error in set_alch_lambda: alchemical lambda dynamics is not supported by this build.",
+  return cvm::error_static(cvmodule, "Error in send_alch_lambda: alchemical lambda dynamics is not supported by this build.",
     COLVARS_NOT_IMPLEMENTED);
 }
 
