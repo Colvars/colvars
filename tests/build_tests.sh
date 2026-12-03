@@ -389,6 +389,19 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         write_colvars_config ${1} ${2}
     done
 
+    # Second run continuing from the state file of the first one (test.restart.in)
+    for colvar_bias in \
+        "dihedrals-phi123 opes-adaptive" \
+        "distance-grid alb" \
+        "distance-grid metadynamics-nogrids" \
+        "eulerangles_ext abf2d_euler-ui" \
+        "dihedrals-phi123 histogram-3d" \
+        ; do
+        set -- ${colvar_bias}
+        create_test_dir ${1}_${2}
+        write_colvars_config ${1} ${2} ${dirname}/test.restart.in
+    done
+
     # Colvars and biases in the same file
     for colvar in \
         "paths-cartesian" \
