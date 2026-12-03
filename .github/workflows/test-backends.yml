@@ -94,7 +94,7 @@ jobs:
       test_lib_directory: namd/tests/library
       test_interface_directory: namd/tests/interface
       rpath_exe: Linux-x86_64-g++.multicore-cuda/namd3
-      container_name: CentOS9-devel-CUDA13.5-x86_64
+      container_name: CentOS9-devel-CUDA12.9-x86_64
     secrets: inherit
 
   vmd-develop-x86_64:
