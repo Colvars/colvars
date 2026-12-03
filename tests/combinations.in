@@ -1,0 +1,62 @@
+# Helper components combining other components, and a periodic custom function
+colvar {
+    name lc
+    linearCombination {
+        distance {
+            name d1
+            componentCoeff 0.5
+            group1 { indexGroup group1 }
+            group2 { indexGroup group2 }
+        }
+        angle {
+            name a1
+            componentCoeff 0.01
+            group1 { indexGroup group1 }
+            group2 { indexGroup group2 }
+            group3 { indexGroup group3 }
+        }
+    }
+}
+
+colvar {
+    name cc
+    customColvar {
+        customFunction d1 * cos(a1 / 180.0 * 3.14159265358979)
+        distance {
+            name d1
+            group1 { indexGroup group1 }
+            group2 { indexGroup group2 }
+        }
+        angle {
+            name a1
+            group1 { indexGroup group1 }
+            group2 { indexGroup group2 }
+            group3 { indexGroup group3 }
+        }
+    }
+}
+
+# Adapted from NAMD test 028
+colvar {
+    name per
+    customFunction atan2(r3, r1) * 180 / 3.14159265358979
+    period 360
+    wrapAround 0.0
+    distanceDir {
+        name r
+        group1 { indexGroup group3 }
+        group2 { indexGroup group4 }
+    }
+}
+
+harmonic {
+    colvars lc cc
+    centers 1.0 1.0
+    forceConstant 1.0
+}
+
+harmonic {
+    colvars per
+    centers -179.0
+    forceConstant 0.01
+}
