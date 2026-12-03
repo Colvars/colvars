@@ -1,0 +1,9 @@
+# Three-dimensional histogram, written in OpenDX format by default
+histogram {
+    colvars    phi1 phi2 phi3
+    grid {
+        widths 60.0 60.0 60.0
+        lowerBoundary -180.0 -180.0 -180.0
+        upperBoundary 180.0 180.0 180.0
+    }
+}
