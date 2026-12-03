@@ -142,7 +142,6 @@ jobs:
         run: cmake -P devel-tools/build_test_library.cmake
 
       - name: Update and build ${{ inputs.backend_name }}
-        shell: bash
         env:
           OPENMM_SOURCE: ${GITHUB_WORKSPACE}/openmm-source
           CMAKE_GENERATOR: Ninja
@@ -163,7 +162,6 @@ jobs:
           key: Backends_${{ inputs.backend_name }}_${{ inputs.container_name }}_${{ github.sha }}
 
       - name: Keep only one cache besides the one from this job
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -175,7 +173,6 @@ jobs:
 
       - name: Run regression tests for ${{ inputs.backend_name }} interface code
         if: ${{ inputs.test_interface_directory }}
-        shell: bash
         working-directory: ${{ inputs.test_interface_directory }}
         env:
           VMDNORLWRAP: 1
@@ -195,7 +192,6 @@ jobs:
 
       - name: Run regression tests for library code with ${{ inputs.backend_name }}
         if: ${{ inputs.test_lib_directory }}
-        shell: bash
         working-directory: ${{ inputs.test_lib_directory }}
         env:
           VMDNORLWRAP: 1
@@ -216,7 +212,6 @@ jobs:
       - name: Run regression tests for library code with ${{ inputs.backend_name }} (binary restarts)
         # Skipping GROMACS, because its restarts are always binary anyway
         if: inputs.test_lib_directory != '' && inputs.backend_name != 'GROMACS-main'
-        shell: bash
         working-directory: ${{ inputs.test_lib_directory }}
         env:
           COLVARS_BINARY_RESTART: 1
