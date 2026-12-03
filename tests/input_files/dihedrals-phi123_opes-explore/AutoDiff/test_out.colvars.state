@@ -1,0 +1,42 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name phi1
+  x       77.357484281925
+}
+
+colvar {
+  name phi2
+  x        66.30166025918
+}
+
+colvar {
+  name phi3
+  x      -2.8809796187281
+}
+
+opes_metad {
+  configuration {
+    step 5
+    name opes_metad1
+  }
+
+opes_metad_opes_metad1
+biasfactor               16.7741
+epsilon  3.45281561816106e-01
+kernel_cutoff  5.79208017327940e+00
+compression_threshold  2.00000000000000e+00
+zed  1.00000000000000e+00
+sum_weights  1.00000000000000e+00
+sum_weights2  1.00000000000000e+00
+counter                     5
+num_hills                     0
+hills {
+}
+}
+
