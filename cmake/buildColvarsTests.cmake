@@ -25,6 +25,9 @@ if(BUILD_TESTS)
         # TODO create a way to detect test dependencies at some point
         list(REMOVE_ITEM TEST_CONFIG_FILES ${COLVARS_SOURCE_DIR}/tests/input_files/torchann-dihedral_harmonic-fixed/test.in)
       endif()
+      if(NOT COLVARS_TCL)
+        list(REMOVE_ITEM TEST_CONFIG_FILES ${COLVARS_SOURCE_DIR}/tests/input_files/scripted-tcl/test.in)
+      endif()
 
       foreach(TEST_CONFIG_FILE ${TEST_CONFIG_FILES})
         get_filename_component(TEST_NAME ${TEST_CONFIG_FILE} DIRECTORY)

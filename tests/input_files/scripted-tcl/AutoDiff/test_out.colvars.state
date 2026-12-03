@@ -1,0 +1,17 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name ds
+  x        3.570218367726
+}
+
+colvar {
+  name pair
+  x (       6.7782923041779 ,       11.453524492944 )
+}
+
