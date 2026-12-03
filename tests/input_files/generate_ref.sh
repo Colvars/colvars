@@ -2,8 +2,9 @@
 # This script generates reference output for the AutoDiff tests.
 # Run from the tests/input_files directory, with the test names as arguments, e.g.:
 #   ./generate_ref.sh test1 test2 test3
+# Set RUN to use a run_colvars_test binary other than the default build tree's
 
-RUN=~/Projects/colvars/build/tests/functional/run_colvars_test
+RUN=${RUN:-~/Projects/colvars/build/tests/functional/run_colvars_test}
 TESTS=$*
 
 for TEST in $TESTS

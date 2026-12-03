@@ -67,6 +67,13 @@ write_colvars_config <colvar_name> <bias_name>
 make
 ```
 
+4. Generate the reference output files in the test's `AutoDiff` folder (the variable `RUN` may be set to the path of the `run_colvars_test` executable to use), and check them before committing:
+```
+cd input_files
+RUN=<build_dir>/tests/functional/run_colvars_test ./generate_ref.sh <my_test_name>
+```
+By default, only the end products of each test are compared to the reference: the colvars trajectory (`*.colvars.traj`) and the atomic forces (`*.forces.xyz`).  When a feature's results are found only in other output files (e.g. histograms or PMFs), list glob patterns for those files, one per line, in a file named `compare_extra` in the test's folder (e.g. `*.histogram1.dat`).  Each pattern must match at least one reference file.
+
 
 ## MD engine regression tests
 
