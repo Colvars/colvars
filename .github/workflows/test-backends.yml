@@ -21,7 +21,7 @@ env:
 jobs:
 
   gromacs-main-x86_64:
-    name: GROMACS main / Linux x86_64
+    name: GROMACS main - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
       runner_labels: '["ubuntu-latest"]'
@@ -36,7 +36,7 @@ jobs:
     secrets: inherit
 
   lammps-develop-x86_64:
-    name: LAMMPS develop / Linux x86_64
+    name: LAMMPS develop - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
       runner_labels: '["ubuntu-latest"]'
@@ -51,7 +51,7 @@ jobs:
     secrets: inherit
 
   namd-main-arm64:
-    name: NAMD (main) / Linux ARM64
+    name: NAMD main - Linux ARM64
     uses: ./.github/workflows/backend-template.yml
     if: ${{ !github.event.repository.private }}  # ARM64 runners only work for public repos
     with:
@@ -82,7 +82,7 @@ jobs:
     secrets: inherit
 
   namd-main-x86_64:
-    name: NAMD main / Linux x86_64
+    name: NAMD main - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
       runner_labels: '["ubuntu-latest"]'
@@ -97,7 +97,7 @@ jobs:
     secrets: inherit
 
   vmd-develop-x86_64:
-    name: VMD main / Linux x86_64
+    name: VMD develop - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
       runner_labels: '["ubuntu-latest"]'
