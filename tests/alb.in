@@ -1,0 +1,19 @@
+ALB {
+    name alb_explicit
+    colvars one
+    centers 3.0
+    updateFrequency 4
+    forceRange 5.0
+    rateMax 2.0
+    outputCenters on
+    outputGradient on
+}
+
+ALB {
+    # Default force range and rate, from the temperature
+    name alb_defaults
+    colvars one
+    centers 3.2
+    updateFrequency 4
+    hardForceRange off
+}

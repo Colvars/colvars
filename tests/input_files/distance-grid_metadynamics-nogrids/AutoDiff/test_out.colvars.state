@@ -1,0 +1,43 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name one
+  x        3.570218367726
+}
+
+metadynamics {
+  configuration {
+    step 5
+    name metadynamics1
+  }
+hill {
+step            1
+weight  1.00000000000000e-01
+centers   3.37115836977922e+00
+widths   1.00000000000000e+00
+}
+hill {
+step            2
+weight  1.00000000000000e-01
+centers   3.44180284310277e+00
+widths   1.00000000000000e+00
+}
+hill {
+step            3
+weight  1.00000000000000e-01
+centers   3.41345101232362e+00
+widths   1.00000000000000e+00
+}
+hill {
+step            4
+weight  1.00000000000000e-01
+centers   3.57021836772597e+00
+widths   1.00000000000000e+00
+}
+}
+
