@@ -1,0 +1,138 @@
+colvars: ----------------------------------------------------------------------
+colvars: Please cite Fiorin et al, Mol Phys 2013:
+colvars:   https://doi.org/10.1080/00268976.2013.813594
+colvars: as well as all other papers listed below for individual features used.
+colvars: Summary of compile-time features available in this build:
+colvars:   - C++ language version: 201703
+colvars:   - Multiple replicas: enabled (replica number 1 of 1)
+colvars:   - Lepton custom functions: available
+colvars:   - Tcl interpreter: available
+colvars: Redefining the Tcl "cv" command to the new script interface.
+colvars: The restart output state file will be "test.tmp.colvars.state".
+colvars: The final output state file will be "test.colvars.state".
+colvars: ----------------------------------------------------------------------
+colvars: Reading new configuration from file "test.in":
+colvars: # units = "" [default]
+colvars: # smp = "" [default]
+colvars: SMP parallelism is not set.
+colvars: Available SMP parallelism modes of this proxy are:
+colvars:    - cvcs
+colvars:    - inner_loop
+colvars:    - none
+colvars: Set SMP parallelism to the preferred (default) mode to the proxy.
+colvars: SMP parallelism will be applied to Colvars components.
+colvars:   - SMP parallelism: enabled (num. threads = 1)
+colvars: # colvarsTrajFrequency = 1
+colvars: # colvarsRestartFrequency = 10
+colvars: # scriptedColvarForces = off [default]
+colvars: # scriptingAfterBiases = off [default]
+colvars: # sourceTclFile = "" [default]
+colvars: ----------------------------------------------------------------------
+colvars:   Initializing a new collective variable.
+colvars:   # name = "lambda"
+colvars:     Initializing a new "alchLambda" component.
+colvars:     # name = "" [default]
+colvars:     # componentCoeff = 1 [default]
+colvars:     # componentExp = 1 [default]
+colvars:     # period = 0 [default]
+colvars:     # wrapAround = 0 [default]
+colvars:     # forceNoPBC = off [default]
+colvars:     # scalable = on [default]
+colvars:   All components initialized.
+colvars:   # timeStepFactor = 1 [default]
+colvars:   # width = 1 [default]
+colvars:   # lowerBoundary = 0 [default]
+colvars:   # upperBoundary = 1 [default]
+colvars:   # hardLowerBoundary = on [default]
+colvars:   # hardUpperBoundary = on [default]
+colvars:   # expandBoundaries = off [default]
+colvars:   # extendedLagrangian = on
+colvars:     Enabling the extended Lagrangian term for colvar "lambda".
+colvars:     # extendedTemp = 300 [default]
+colvars:     # extendedMass = 150000
+colvars:     # outputEnergy = off [default]
+colvars:     # extendedLangevinDamping = 1 [default]
+colvars:     # reflectingLowerBoundary = on
+colvars:     # reflectingUpperBoundary = on
+colvars:     # outputValue = on [default]
+colvars:     # outputVelocity = off [default]
+colvars:     # outputTotalForce = on
+colvars:     # outputAppliedForce = on
+colvars:     # subtractAppliedForce = off [default]
+colvars:     # runAve = off [default]
+colvars:     # corrFunc = off [default]
+colvars: ----------------------------------------------------------------------
+colvars: Collective variables initialized, 1 in total.
+colvars: ----------------------------------------------------------------------
+colvars:   Initializing a new "fk" instance.
+colvars:   # name = "fk1" [default]
+colvars:   # colvars = { lambda }
+colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1 [default]
+colvars:   # outputEnergy = off [default]
+colvars:   # outputFreq = 10 [default]
+colvars:   # pace = 1
+colvars:   # refreshStride = 10
+colvars:   # biasFactor = 1 [default]
+colvars:   # maxForce = { 500 } [default]
+colvars:   # muxClamp = { 500 } [default]
+colvars:   # sigmaMin = { 0.05 }
+colvars:   # nsigmaCut = 4 [default]
+colvars:   # thresh = 1 [default]
+colvars:   # updateBias = on
+colvars:   # noSilverman = off [default]
+colvars:   # CZARestimator = off [default]
+colvars:   # historyFreq = 0 [default]
+colvars:   # sigma0 = { 0.05 }
+colvars:   # adaptiveSigmaStride = 500 [default]
+colvars:   FK NOTE: no geometric extended-Lagrangian axis, so CZARestimator is off and no .czar file is written; set it on for the TI/ABF kernel estimator.
+colvars:   # sigmaMaxFactor = 4 [default]
+colvars:   # nlistSkin = 1 [default]
+colvars:   # z0SampleCap = 256 [default]
+colvars:   # zeroMeanPeriodic = on [default]
+colvars:   # smp = off [default]
+colvars: ----------------------------------------------------------------------
+colvars: Collective variables biases initialized, 1 in total.
+colvars: ----------------------------------------------------------------------
+colvars: Collective variables module (re)initialized.
+colvars: ----------------------------------------------------------------------
+colvars: Updating NAMD interface:
+colvars: updating atomic data (0 atoms).
+colvars: updating group data (0 scalable groups, 0 atoms in total).
+colvars: updating grid object data (0 grid objects in total).
+colvars: 
+colvars: SUMMARY OF COLVARS FEATURES USED SO FAR AND THEIR CITATIONS:
+colvars: 
+colvars: - BAOA integrator:
+colvars:   BouRabee2010 https://doi.org/10.1137/090758842
+colvars: 
+colvars: - Colvars module:
+colvars: - Colvars-NAMD interface:
+colvars:   Fiorin2013 https://doi.org/10.1080/00268976.2013.813594
+colvars: 
+colvars: - Force-Kernel eABF (FK-eABF):
+colvars:   Kang2026 https://doi.org/10.1021/acs.jctc.6c00879
+colvars: 
+colvars: - alchLambda colvar component:
+colvars:   Lagardere2023 https://arxiv.org/abs/2307.08006
+colvars: 
+colvars: - NAMD engine:
+colvars:   Phillips2020 https://doi.org/10.1063/5.0014475
+colvars: 
+colvars: updating target temperature (T = 300 K).
+colvars: Updating NAMD interface:
+colvars: updating atomic data (0 atoms).
+colvars: updating group data (0 scalable groups, 0 atoms in total).
+colvars: updating grid object data (0 grid objects in total).
+colvars: updating target temperature (T = 300 K).
+colvars: Current simulation parameters: initial step = 0, integration timestep = 1
+colvars: Updating atomic parameters (masses, charges, etc).
+colvars: The restart output state file will be "test.tmp.colvars.state".
+colvars:   Initializing extended coordinate to colvar value.
+colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".
+colvars:   FK: freeze #1 at step 10: 1 kernels frozen
+colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".
+colvars: Saving collective variables state to "test.tmp.colvars.state".
+colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".
+colvars: Saving collective variables state to "test.tmp.colvars.state".
+colvars: Saving collective variables state to "test.colvars.state".

@@ -9,6 +9,7 @@ foreach(CMD
     read_xyz_traj
     parse_error
     fatal_error
+    fk_input_errors
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)

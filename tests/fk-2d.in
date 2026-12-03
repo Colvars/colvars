@@ -1,0 +1,10 @@
+fk {
+    colvars       phi1 phi2
+    updateBias    on
+    pace          2
+    refreshStride 2
+    biasFactor    1.0
+    sigma0        5.0 5.0
+    sigmaMin      5.0 5.0
+    CZARestimator on
+}

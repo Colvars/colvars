@@ -159,6 +159,45 @@ done
 create_test_dir "distance-extended"
 write_colvars_config "distance-extended" ""
 
+# FK-eABF tests: the library tests (no forces) and NAMD, which has the references.  They are
+# not generated for LAMMPS, which would need its own references.
+if ! echo ${WORKDIR} | grep -q lammps ; then
+
+# FK-eABF on an extended-Lagrangian colvar.  The library tests run five steps, so their
+# versions refresh the applied field every two; the NAMD version also writes the history
+# that its reload test reads.
+create_test_dir "distance-extended_fk"
+if echo ${WORKDIR} | grep -q namd ; then
+    write_colvars_config "distance-extended" "fk-namd"
+else
+    write_colvars_config "distance-extended" "fk"
+fi
+
+# FK-eABF on two extended dihedrals, which uses the zero-mean gauge on both periodic
+# axes.  The NAMD version also uses a biasFactor above 1 (it needs the NVT thermostat
+# of the NAMD test wrappers), with narrow kernels deposited at every step: its 100-step
+# first run reaches the 64 samples and 8 kernels at which the exploration force is
+# switched on.  Its restart computes the density scale of that force on several threads,
+# which must reproduce the serial result.
+create_test_dir "dihedral2-extended_fk"
+if echo ${WORKDIR} | grep -q namd ; then
+    write_colvars_config "dihedral2-extended" "fk-2d-namd"
+    write_colvars_config "dihedral2-extended" "fk-2d-namd" ${dirname}/test.restart.in
+    echo 'smp inner_loop' >> ${dirname}/test.restart.in
+else
+    write_colvars_config "dihedral2-extended" "fk-2d"
+fi
+
+# FK-eABF on an extended dihedral and an ordinary distance with boundaries and walls; in
+# NAMD the total force of the distance arrives one step late, so samples are completed on
+# the next step.  GROMACS does not provide total forces, so the test is not created there.
+if ! echo ${WORKDIR} | grep -q gromacs ; then
+    create_test_dir "dihedral-extended-distance_fk"
+    write_colvars_config "dihedral-extended-distance" "fk-mixed"
+fi
+
+fi
+
 create_test_dir "distance-runave"
 write_colvars_config "distance-runave" ""
 
