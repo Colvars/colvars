@@ -20,8 +20,13 @@ public:
   bool fail_boundaries = false;
   bool reject_send = false;
   bool reject_frequency = false;
+  bool provide_dE = false;
   int boundary_queries = 0;
   int sends = 0;
+  /// Current value of the parameter in the "engine"
+  cvm::real alpha = 1.0;
+  /// Constant energy derivative, pushing alpha towards its upper boundary
+  cvm::real const dE_dalpha = -0.005;
   void start_simulation() { b_simulation_running = true; }
 
   int request_engine_external_param(std::string const &name, int *engine_id) override
@@ -35,7 +40,7 @@ public:
   int get_external_param_value(int index, cvm::real *value) override
   {
     if (get_external_param_id(index) == temperature_scaling_id) {
-      *value = 1.0;
+      *value = alpha;
       return COLVARS_OK;
     }
     return colvarproxy_stub::get_external_param_value(index, value);
@@ -69,9 +74,18 @@ public:
         return cvmodule->error("Error: the engine rejected the new value.",
                                COLVARS_NOT_IMPLEMENTED);
       }
+      alpha = value;
       return COLVARS_OK;
     }
     return colvarproxy_stub::send_external_param_value(index, value);
+  }
+  int get_external_param_dE(int index, cvm::real *dE) override
+  {
+    if (provide_dE && get_external_param_id(index) == temperature_scaling_id) {
+      *dE = dE_dalpha;
+      return COLVARS_OK;
+    }
+    return colvarproxy_stub::get_external_param_dE(index, dE);
   }
 };
 
@@ -258,6 +272,34 @@ int main()
         reported_once(proxy, "rejected the new value");
     }
     report(ok, "runtime read, restart and deferred send");
+  }
+
+  // Extended dynamics of the parameter under a constant force (without friction):
+  // it bounces on the upper boundary, and the engine follows it
+  {
+    param_proxy proxy;
+    proxy.provide_dE = true;
+    int rc = proxy.cvmodule->read_config_string(
+      "colvar {\n name a\n width 0.01\n temperatureScaling {}\n"
+      " extendedLagrangian on\n extendedMass 1\n extendedLangevinDamping 0\n}\n");
+    colvar *cv = proxy.cvmodule->colvar_by_name("a");
+    bool ok = rc == COLVARS_OK && cv;
+    proxy.start_simulation();
+    int n_reflections = 0;
+    cvm::real prev_alpha = proxy.alpha, prev_delta = 0.0;
+    for (int step = 0; ok && step < 500; step++) {
+      ok = ok && proxy.cvmodule->calc() == COLVARS_OK; // includes proxy.end_of_step()
+      // The colvar reads the value sent to the engine at the end of the previous step
+      ok = ok && cvm::fabs(cv->value().real_value - prev_alpha) < 1.0e-12;
+      ok = ok && proxy.alpha >= 0.97 && proxy.alpha <= 2.03;
+      cvm::real const delta = proxy.alpha - prev_alpha;
+      if (prev_delta > 0.0 && delta < 0.0) n_reflections++;
+      prev_delta = delta;
+      prev_alpha = proxy.alpha;
+      proxy.cvmodule->it++;
+    }
+    report(ok && n_reflections > 2, "extended dynamics with reflections (" +
+           cvm::to_str(n_reflections) + " reflections)");
   }
 
   // Keep the engine's diagnostic about its settings
