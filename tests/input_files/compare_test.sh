@@ -64,15 +64,38 @@ DIFF_ABS_PREC=12
 # Minimum precision to be tested
 MIN_PREC=1
 
-# Match only the trajectory file and force files
-trajFileNamePattern="*.colvars.traj"
-forceFileNamePattern="*.forces.xyz"
+# By default, match only the trajectory file and force files (the end products)
+COMPARE_PATTERNS=("*.colvars.traj" "*.forces.xyz")
+# A test may list additional glob patterns (one per line) in a file named compare_extra, for features
+# whose results are found only in other output files (e.g. histograms, PMFs)
+if [ -f compare_extra ] ; then
+  while read -r pattern ; do
+    if [ -z "${pattern}" ] || [[ "${pattern}" == \#* ]] ; then
+      continue
+    fi
+    if ! compgen -G "AutoDiff/${pattern}" > /dev/null ; then
+      echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) pattern \"${pattern}\" in compare_extra matches no file in AutoDiff/"
+      exit 1
+    fi
+    COMPARE_PATTERNS+=("${pattern}")
+  done < compare_extra
+fi
+
+matches_compare_patterns() {
+  local pattern
+  for pattern in "${COMPARE_PATTERNS[@]}" ; do
+    if [[ $1 == ${pattern} ]] ; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 SUCCESS=1
 for f in "AutoDiff"/*
 do
   base=`basename $f`
-  if [[ ! ( $base = $trajFileNamePattern || $base = $forceFileNamePattern ) ]]
+  if ! matches_compare_patterns "$base"
   then
     echo "Skip file $base"
     continue
