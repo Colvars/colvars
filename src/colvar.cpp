@@ -2667,11 +2667,6 @@ int colvar::set_state_params(std::string const &conf)
              cvm::to_str(x)+"\n");
     x_restart = x;
     after_restart = true;
-    // Externally driven cv (e.g. alchemical lambda) is imposed by restart value
-    if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
-      // Request immediate sync of driven parameter to back-end code
-      error_code |= cvcs[0]->set_value(x, true);
-    }
   }
 
   if (is_enabled(f_cv_extended_Lagrangian)) {
@@ -2685,6 +2680,23 @@ int colvar::set_state_params(std::string const &conf)
                                COLVARS_INPUT_ERROR);
     }
     x_reported = x_ext;
+    if (is_enabled(f_cv_external)) {
+      // The extended coordinate drives the parameter: reflect it into the
+      // boundaries (for older or hand-edited state files), then send it to the
+      // engine immediately
+      bool reflected = false;
+      bool odd_reflections = false;
+      int const reflection_error =
+        reflect_extended_coordinate(x_ext, reflected, odd_reflections);
+      error_code |= reflection_error;
+      if (reflection_error == COLVARS_OK) {
+        if (reflected && odd_reflections) v_ext = -1.0 * v_ext;
+        x = x_ext;
+        x_restart = x_ext;
+        x_reported = x_ext;
+        error_code |= cvcs[0]->set_value(x_ext, true);
+      }
+    }
   } else {
     x_reported = x;
   }
