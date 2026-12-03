@@ -409,6 +409,7 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         "paths-distancevec" \
         "combinations" \
         "neuralnetwork" \
+        "scripted-tcl" \
         ; do
         create_test_dir ${colvar}
         write_colvars_config ${colvar} ""
