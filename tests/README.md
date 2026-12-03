@@ -74,6 +74,8 @@ RUN=<build_dir>/tests/functional/run_colvars_test ./generate_ref.sh <my_test_nam
 ```
 By default, only the end products of each test are compared to the reference: the colvars trajectory (`*.colvars.traj`) and the atomic forces (`*.forces.xyz`).  When a feature's results are found only in other output files (e.g. histograms or PMFs), list glob patterns for those files, one per line, in a file named `compare_extra` in the test's folder (e.g. `*.histogram1.dat`).  Each pattern must match at least one reference file.
 
+Library tests run with a target temperature of 0 K and without other engine settings.  If a test needs some setup before its configuration is read, write scripting commands, one per line, in a file named `setup_commands` in the test's folder (e.g. `cv targettemperature 300`); `run_colvars_test` runs them through its `--setup_commands` option.
+
 
 ## MD engine regression tests
 
