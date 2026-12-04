@@ -1,0 +1,17 @@
+harmonic {
+    colvars        phi1
+    centers        60.0
+    targetCenters  -110.0
+    targetNumSteps 50
+    forceConstant  0.3
+}
+
+fk {
+    colvars       phi1
+    updateBias    on
+    pace          1
+    refreshStride 10
+    sigma0        30.0
+    sigmaMin      30.0
+    CZARestimator on
+}

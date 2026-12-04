@@ -285,6 +285,22 @@
     "  url = {https://doi.org/10.1021/acs.jpcb.6b10055}\n"
     "}\n";
 
+  paper_count_[std::string("Kang2026")] = 0;
+  paper_url_[std::string("Kang2026")] = "https://doi.org/10.1021/acs.jctc.6c00879";
+  paper_bibtex_[std::string("Kang2026")] =
+    "\n"
+    "@article{Kang2026,\n"
+    "  author = {Kang, Christopher and Verma, Rahul and Sonpal, Aditya and Shoji, Alyson and Chipot, Christophe and Pfaendtner, Jim},\n"
+    "  title = {A Force-Kernel Reformulation of the Extended-System Adaptive Biasing Force for Free-Energy Calculations},\n"
+    "  journal = {J. Chem. Theory Comput.},\n"
+    "  year = {2026},\n"
+    "  volume = {22},\n"
+    "  number = {14},\n"
+    "  pages = {7313-7325},\n"
+    "  doi = {10.1021/acs.jctc.6c00879},\n"
+    "  url = {https://doi.org/10.1021/acs.jctc.6c00879}\n"
+    "}\n";
+
   paper_count_[std::string("Marinelli2015")] = 0;
   paper_url_[std::string("Marinelli2015")] = "https://doi.org/10.1016/j.bpj.2015.05.024";
   paper_bibtex_[std::string("Marinelli2015")] =
@@ -658,6 +674,9 @@
 
   feature_count_[std::string("CZAR eABF estimator")] = 0;
   feature_paper_map_[std::string("CZAR eABF estimator")] = "Lesage2017";
+
+  feature_count_[std::string("Force-Kernel eABF (FK-eABF)")] = 0;
+  feature_paper_map_[std::string("Force-Kernel eABF (FK-eABF)")] = "Kang2026";
 
   feature_count_[std::string("Ensemble-biased metadynamics (ebMetaD)")] = 0;
   feature_paper_map_[std::string("Ensemble-biased metadynamics (ebMetaD)")] = "Marinelli2015";

@@ -298,6 +298,45 @@ obj/libcudaglobalmastercolvars/colvarbias_alb.o: \
 	lepton/include/lepton/Parser.h \
 	lepton/include/lepton/windowsIncludes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarbias_alb.o $(COPTC) colvars/src/colvarbias_alb.cpp
+obj/libcudaglobalmastercolvars/colvarbias_fk.o: \
+	obj/libcudaglobalmastercolvars/.exists \
+	colvars/src/colvar.h \
+	colvars/src/colvar_geometricpath.h \
+	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_rotation_derivative.h \
+	colvars/src/colvaratoms.h \
+	colvars/src/colvaratoms_gpu.h \
+	colvars/src/colvarbias.h \
+	colvars/src/colvarbias_fk.cpp \
+	colvars/src/colvarbias_fk.h \
+	colvars/src/colvarcomp.h \
+	colvars/src/colvardeps.h \
+	colvars/src/colvarmodule.h \
+	colvars/src/colvarparams.h \
+	colvars/src/colvarparse.h \
+	colvars/src/colvarproxy.h \
+	colvars/src/colvarproxy_gpu.h \
+	colvars/src/colvarproxy_io.h \
+	colvars/src/colvarproxy_replicas.h \
+	colvars/src/colvarproxy_system.h \
+	colvars/src/colvarproxy_tcl.h \
+	colvars/src/colvarproxy_volmaps.h \
+	colvars/src/colvars_memstream.h \
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h \
+	colvars/src/colvarvalue.h \
+	lepton/include/Lepton.h \
+	lepton/include/lepton/CompiledExpression.h \
+	lepton/include/lepton/CustomFunction.h \
+	lepton/include/lepton/Exception.h \
+	lepton/include/lepton/ExpressionProgram.h \
+	lepton/include/lepton/ExpressionTreeNode.h \
+	lepton/include/lepton/Operation.h \
+	lepton/include/lepton/ParsedExpression.h \
+	lepton/include/lepton/Parser.h \
+	lepton/include/lepton/windowsIncludes.h
+	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarbias_fk.o $(COPTC) colvars/src/colvarbias_fk.cpp
 obj/libcudaglobalmastercolvars/colvarbias_histogram.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar.h \
@@ -1070,6 +1109,7 @@ obj/libcudaglobalmastercolvars/colvarmodule.o: \
 	colvars/src/colvarbias_abf.h \
 	colvars/src/colvarbias_abmd.h \
 	colvars/src/colvarbias_alb.h \
+	colvars/src/colvarbias_fk.h \
 	colvars/src/colvarbias_histogram.h \
 	colvars/src/colvarbias_histogram_reweight_amd.h \
 	colvars/src/colvarbias_meta.h \

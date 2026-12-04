@@ -1,0 +1,11 @@
+# -*- tcl -*-
+
+# Run this test in NVT (Langevin at 300 K, see ../Common/common.namd) so that
+# kT > 0: FK writes kT into its .czar output for the CZAR density term, and
+# biasFactor > 1 refuses to start without a thermostat.
+set NVT 1
+
+# Long enough for the exploration force to be switched on (see tests/build_tests.sh).
+set numsteps 100
+
+source ../Common/test.namd

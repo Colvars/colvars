@@ -7335,6 +7335,374 @@ Similar to the output file specified by the \texttt{FILE} option in the PLUMED i
 \end{cvexampleinput}
 
 
+\cvsubsec{Force-Kernel eABF (FK-eABF)}{sec:colvarbias_fk}
+
+Force-Kernel eABF (FK-eABF) is a variant of extended-system ABF
+(\ref{sec:colvarbias_abf_extended}) that replaces the histogram-based
+mean-force accumulator of conventional eABF with a compressed population of
+Gaussian \emph{force kernels}, each storing a local running-mean generalized
+force.
+The biasing force is recovered at the current value of the extended variable by
+Nadaraya--Watson kernel regression over this population, which yields smooth
+mean-force estimates from the earliest stages of a simulation without a
+minimum-count threshold. The method is described in
+reference~\cite{Kang2026}.
+
+Every \refkey{pace}{fk|pace} steps, a force sample taken at the biased coordinate
+$\boldsymbol{\lambda}$ (the extended coordinate, or the colvar itself when it has none) is
+merged into the nearest kernel whose center lies within \refkey{thresh}{fk|thresh}
+bandwidths, or starts a new kernel. Kernel $k$ holds a center, a mean force
+$\boldsymbol{\mu}_k$, a number of samples $N_k$ and bandwidths $\sigma_{k,i}$. The mean force
+is estimated as
+\begin{equation}\label{eq:fk_nw}
+\hat{\mathbf{g}}(\boldsymbol{\lambda}) = \frac{\sum_k \alpha_k N_k\, \phi_k(\boldsymbol{\lambda})\,
+\boldsymbol{\mu}_k}{\sum_k \alpha_k N_k\, \phi_k(\boldsymbol{\lambda})},
+\qquad \alpha_k = \prod_i \frac{\sigma_{0,i}}{\sigma_{k,i}},
+\end{equation}
+where $\phi_k$ is a Gaussian of bandwidths $\sigma_{k,i}$, truncated at
+\refkey{nsigmaCut}{fk|nsigmaCut} bandwidths and shifted so that its value and slope vanish
+there, and $\sigma_{0,i}$ is \refkey{sigma0}{fk|sigma0}. The bandwidths follow Silverman's
+rule, $\sigma_i = \sigma_{0,i}\,[n_{\mathrm{eff}}(d+2)/4]^{-1/(d+4)}$ for $d$ colvars and
+$n_{\mathrm{eff}} = (\sum_k N_k)^2 / \sum_k N_k^2$ effective samples, down to
+\refkey{sigmaMin}{fk|sigmaMin}. The applied force is
+\begin{equation}\label{eq:fk_force}
+\mathbf{F}(\boldsymbol{\lambda}) = -\hat{\mathbf{g}}(\boldsymbol{\lambda})
+- k_{\mathrm{B}}T(\gamma-1)\,\frac{\nabla Z(\boldsymbol{\lambda})}{Z_0 + Z(\boldsymbol{\lambda})},
+\qquad Z(\boldsymbol{\lambda}) = \sum_k \alpha_k N_k\, \phi_k(\boldsymbol{\lambda}),
+\end{equation}
+where both terms are computed from a copy of the kernels that is frozen between refreshes,
+every \refkey{refreshStride}{fk|refreshStride} steps. The second term, with $\gamma$ given
+by \refkey{biasFactor}{fk|biasFactor}, drives the coordinate away from regions already
+sampled and fades as the sampled density $Z$ flattens; $Z_0$ is the median density at the
+kernel centers. The applied force is not, in general, the gradient of a potential, so the
+bias energy reported by FK-eABF is zero. On a periodic axis the mean of
+$\hat{\mathbf{g}}$ along each closed loop that the kernels cover is subtracted
+(\refkey{zeroMeanPeriodic}{fk|zeroMeanPeriodic}), the multidimensional analogue of the
+zero-mean correction ABF applies to one-dimensional periodic grids. Coordinates and
+bandwidths are in the units of each colvar (degrees for angles, \lengthunit{} for
+distances), and periodic displacements use the minimum image.
+
+Each colvar is sampled with the force that Colvars provides for it. On a geometric
+extended-Lagrangian colvar the sample is the spring force $k(z-\lambda)$ on the extended
+coordinate $\lambda$, recorded at $\lambda$ for the bias and at the colvar value $z$ for the
+CZAR estimator; an ordinary colvar uses its projected total force, with the usual one-step
+delay where the back-end has it.
+\cvalchlambdaonly{An \texttt{alchLambda} colvar (\refkey{alchLambda}{colvar|alchLambda}) with
+\texttt{extendedLagrangian} enabled uses the alchemical derivative reported by the back-end
+(thermodynamic integration).}
+These kinds may be mixed in one multidimensional bias\cvalchlambdaonly{, with at most one
+\texttt{alchLambda} colvar, because the back-end reports a single alchemical derivative}.
+A \texttt{fk \{...\}} block is defined as follows, where \texttt{phi} is a colvar with
+\texttt{extendedLagrangian} enabled:
+\begin{cvexampleinput}
+\-fk~\{\\
+\-~~colvars~~~~~~~~~phi\\
+\-~~updateBias~~~~~~on\\
+\-~~biasFactor~~~~~~10.0\\
+\-~~sigma0~~~~~~~~~~10.0\\
+\-~~sigmaMin~~~~~~~~5.0\\
+\-~~CZARestimator~~~on\\
+\-\}
+\end{cvexampleinput}
+
+To recover the free energy of $\xi$, FK-eABF provides the corrected z-averaged
+restraint (CZAR) estimator of eABF
+(\ref{sec:colvarbias_ti_ext_czar}), controlled with
+\refkey{CZARestimator}{fk|czar}. As in eABF, it is enabled by default when at
+least one geometric extended colvar is present and disabled otherwise. The CZAR
+density correction is used only on geometric extended colvars; on the others the mean
+generalized force is used without it. The current snapshot is overwritten in
+\outputName\texttt{.}\textit{name}\texttt{.czar}; with
+\refkey{historyFreq}{fk|historyFreq}, snapshots are also appended as frames to the
+corresponding \texttt{.czar.hist} file.
+
+\cvsubsubsec{Implementation notes}{sec:colvarbias_fk_notes}
+\begin{itemize}
+\item FK-eABF does not confine the extended coordinate: for a non-periodic extended
+  colvar, enable both \texttt{reflectingLowerBoundary} and
+  \texttt{reflectingUpperBoundary} (a warning is printed otherwise).
+\item Like ABF outside its grid, FK-eABF neither applies a force nor deposits a sample
+  while an ordinary colvar is outside its \texttt{lowerBoundary} and
+  \texttt{upperBoundary}, so walls placed there are not learned.
+\item Boundaries that cover only part of the period of a periodic colvar make it a
+  non-periodic axis for FK-eABF. Such a window spans at most half a period and must not
+  contain the point where the colvar wraps.
+\end{itemize}
+
+\cvsubsubsec{General options}{sec:colvarbias_fk_general_options}
+The \texttt{fk} block supports the following options:
+\begin{itemize}
+
+\item \dupkey{name}{\texttt{fk}}{sec:colvarbias}{biasing and analysis methods}
+
+\item \dupkey{colvars}{\texttt{fk}}{sec:colvarbias}{biasing and analysis methods}
+
+\item %
+  \labelkey{fk|updateBias}
+  \keydef
+    {updateBias}{\texttt{fk}}{%
+    Whether new force kernels are deposited}{%
+    boolean}{%
+    \texttt{on}}{%
+    When \texttt{off}, no new samples are deposited and the field is not refreshed:
+    a field loaded from a state file is applied unchanged.}
+
+\item %
+  \labelkey{fk|pace}
+  \keydef
+    {pace}{\texttt{fk}}{%
+    Number of steps between kernel depositions}{%
+    positive integer}{%
+    5}{%
+    A force sample is collected and merged into the kernel population every
+    \texttt{pace} steps.}
+
+\item %
+  \labelkey{fk|refreshStride}
+  \keydef
+    {refreshStride}{\texttt{fk}}{%
+    Number of steps between refreshes of the applied (frozen) bias field}{%
+    positive integer}{%
+    500}{%
+    Between refreshes the kernel population driving the applied bias is frozen
+    in time; the direct Nadaraya--Watson force still varies with the current
+    coordinate. No force is applied before the first refresh that finds deposited
+    kernels. Both populations are saved in the state file, so a restart need not fall on a refresh
+    step.}
+
+\item %
+  \labelkey{fk|biasFactor}
+  \keydef
+    {biasFactor}{\texttt{fk}}{%
+    Density-boost factor $\gamma$}{%
+    decimal $\geq 1$}{%
+    1.0}{%
+    Controls the exploration force, which fades as the sampled density flattens. A value of 1.0 reduces to
+    pure mean-force biasing (no boost); larger values promote broader
+    exploration without requiring prior knowledge of barrier heights.  The exploration
+    term starts at the first refresh with at least 64 samples and 8 frozen kernels of
+    positive density.  Values of 5 to 20 are typical.}
+
+\item %
+  \labelkey{fk|sigma0}
+  \key
+    {sigma0}{\texttt{fk}}{%
+    Base bandwidth of the force kernels, in the units of each colvar}{%
+    positive decimal, or one value per colvar}{%
+    If omitted, the bandwidth is measured automatically during an initial warm-up of
+    \refkey{adaptiveSigmaStride}{fk|adaptiveSigmaStride} bias steps in which FK-eABF
+    applies no force; this is meant for tests only.  Production runs should provide a
+    value close to the typical fluctuation of the colvar (e.g.\ the bin width one would
+    use with eABF).  On a
+    periodic colvar every kernel width is capped at the smaller of a sixth of the
+    period and the period divided by twice \texttt{nsigmaCut} (45 degrees for a
+    dihedral at the default cutoff), so that no kernel reaches past the point opposite
+    its center, where its force would be discontinuous.  A wider \texttt{sigma0} is
+    kept as the reference width; an explicit value above a quarter of the period is an
+    error.}
+
+\item %
+  \labelkey{fk|sigmaMin}
+  \keydef
+    {sigmaMin}{\texttt{fk}}{%
+    Smallest bandwidth of the force kernels, in the units of each colvar}{%
+    positive decimal, or one value per colvar}{%
+    none}{%
+    At each refresh the bandwidths follow Silverman's rule with the effective number of
+    samples of each kernel population (unless \texttt{noSilverman} is on), shrinking as
+    the samples spread over more kernels, down to \texttt{sigmaMin} if it is given, as with
+    \refkey{gaussianSigmaMin}{opes_metad|sigma_min} in OPES.  Setting it is
+    recommended, and needed for efficiency with three or more colvars: without it the
+    bandwidths keep shrinking and the kernel populations keep growing, so the run
+    slows down and covers the colvars more slowly, although the estimate stays
+    correct.  On a periodic colvar it may
+    not exceed the width cap described above.}
+
+\item %
+  \labelkey{fk|czar}
+  \keydef
+    {CZARestimator}{\texttt{fk}}{%
+    Whether to accumulate the CZAR free-energy estimator}{%
+    boolean}{%
+    \texttt{on} for geometric extended FK; otherwise \texttt{off}}{%
+    When \texttt{on}, the kernels of the CZAR estimator (the force samples recorded at
+    $z$) are written to \outputName\texttt{.}\textit{name}\texttt{.czar}.  The separate
+    program \texttt{czar\_integrate}, distributed with the FK-eABF source
+    (\url{https://github.com/chrisalkang/fk-eabf}), applies the density correction of CZAR
+    and integrates the gradient; it reads from the file header which axes take the
+    correction, since only geometric extended colvars do.
+    An explicit \texttt{on} or \texttt{off} overrides the conditional default.}
+
+\item %
+  \labelkey{fk|historyFreq}
+  \keydef
+    {historyFreq}{\texttt{fk}}{%
+    Frequency (in steps) of the appended CZAR history}{%
+    non-negative integer}{%
+    0}{%
+    When greater than zero, a self-describing, explicitly framed CZAR snapshot
+    is appended to \texttt{.czar.hist} every \texttt{historyFreq} steps. This
+    requires \refkey{CZARestimator}{fk|czar} to resolve to \texttt{on} and a
+    positive \texttt{outputFreq}, of which it must be a multiple.  Each frame holds
+    the complete kernel population.  Like other output files, an existing
+    \texttt{.czar.hist} is backed up when a new run opens it, so a run continued
+    under the same output name starts a new history file.}
+
+\item %
+  \labelkey{fk|thresh}
+  \keydef
+    {thresh}{\texttt{fk}}{%
+    Kernel-merge threshold, in units of the merge bandwidth}{%
+    positive decimal}{%
+    1.0}{%
+    A new sample is absorbed into the nearest kernel whose center lies within
+    \texttt{thresh} merge bandwidths, which then absorbs any neighbor within the same
+    distance; otherwise it spawns a new kernel.  The default should not normally be
+    changed: larger values merge too much, and smaller ones only cost memory and time.}
+
+\item %
+  \labelkey{fk|adaptiveSigmaStride}
+  \keydef
+    {adaptiveSigmaStride}{\texttt{fk}}{%
+    Length of the warm-up used to measure
+    \refkey{sigma0}{fk|sigma0} when it is not given}{%
+    positive integer}{%
+    500}{%
+    Counted in steps on which the bias runs, i.e.\ MD steps divided by the bias
+    \texttt{timeStepFactor}.  Not used when \refkey{sigma0}{fk|sigma0} is specified
+    explicitly, although a restart still requires the same value.}
+
+\item %
+  \labelkey{fk|zeroMeanPeriodic}
+  \keydef
+    {zeroMeanPeriodic}{\texttt{fk}}{%
+    Subtract the mean of the applied field along each periodic axis}{%
+    boolean}{%
+    \texttt{on} for at most two colvars, \texttt{off} otherwise}{%
+    On each periodic axis, the mean of the mean-force estimate along that axis is
+    computed (by quadrature over the frozen kernels, for every slice of the other
+    coordinates that the field spans) and subtracted from the estimate, so that the
+    estimate averages to zero around every periodic loop that the frozen kernels
+    cover; a loop they cover only in part is left unchanged.  Without it a constant
+    offset in the estimate drives the extended coordinate around the loop and is
+    read back as mean force.  This removes the net drive around each periodic loop;
+    it does not make a multidimensional field conservative.  The free-energy
+    estimators are not affected.  The cost per refresh grows quickly with dimension,
+    hence the default.  When the bias has a periodic colvar, a state file written with
+    the other setting is refused on restart.}
+
+\item %
+  \labelkey{fk|maxForce}
+  \keydef
+    {maxForce}{\texttt{fk}}{%
+    Largest bias force applied to each colvar}{%
+    positive decimal, or one value per colvar}{%
+    500}{%
+    The force that the bias applies to each colvar (the mean-force estimate plus the
+    exploration term) is limited to this magnitude, in energy per colvar unit, before
+    any \texttt{scaledBiasingForce} factor.  The free-energy estimators record the
+    unlimited forces.  A warning is printed when the limit acts on more than 1\% of the
+    force components in a run.  The default is far above the forces of most geometric
+    colvars\cvalchlambdaonly{; set it explicitly for \texttt{alchLambda} axes}.}
+
+\item %
+  \labelkey{fk|muxClamp}
+  \keydef
+    {muxClamp}{\texttt{fk}}{%
+    Largest force sample kept in the estimate that gives the bias}{%
+    positive decimal, or one value per colvar}{%
+    500}{%
+    Each force sample deposited in the kernels of the applied bias is limited to this
+    magnitude, in energy per colvar unit.  The CZAR estimator records the unlimited
+    samples.  A warning is printed when more than 1\% of the sample components have been
+    limited.  The limit must lie well above the thermal spread of the spring force,
+    $\sqrt{k\,k_BT}$, which a very stiff spring can exceed.\cvalchlambdaonly{  As for \refkey{maxForce}{fk|maxForce}, set it
+    explicitly for \texttt{alchLambda} axes.}}
+
+\item %
+  \labelkey{fk|nsigmaCut}
+  \keydef
+    {nsigmaCut}{\texttt{fk}}{%
+    Cutoff of the kernels, in bandwidths}{%
+    positive decimal}{%
+    4.0}{%
+    Each kernel is evaluated up to this many bandwidths from its center, where its value
+    and its slope go to zero.  On a periodic colvar it also enters the largest bandwidth
+    allowed (see \refkey{sigma0}{fk|sigma0}).}
+
+\item %
+  \labelkey{fk|noSilverman}
+  \keydef
+    {noSilverman}{\texttt{fk}}{%
+    Keep the bandwidths at the base bandwidth}{%
+    boolean}{%
+    \texttt{off}}{%
+    By default the bandwidths shrink by Silverman's rule as the samples spread, down to
+    \refkey{sigmaMin}{fk|sigmaMin}.  With this keyword the merge bandwidth stays at
+    \refkey{sigma0}{fk|sigma0}: the kernels of the applied bias keep that width, and
+    those of the CZAR estimator start from it and widen with the spread of the samples
+    they absorb.  It is meant for tests; for a constant width, set \texttt{sigmaMin} equal
+    to \texttt{sigma0}.}
+
+\item %
+  \labelkey{fk|sigmaMaxFactor}
+  \keydef
+    {sigmaMaxFactor}{\texttt{fk}}{%
+    Largest bandwidth, in units of the base bandwidth}{%
+    decimal not smaller than 1}{%
+    4.0}{%
+    The bandwidth of a kernel is at most this factor times \refkey{sigma0}{fk|sigma0},
+    and on a periodic colvar at most the limit given there.  A larger
+    \refkey{sigmaMin}{fk|sigmaMin} raises this cap to its own value.}
+
+\item %
+  \labelkey{fk|nlistSkin}
+  \keydef
+    {nlistSkin}{\texttt{fk}}{%
+    Skin of the neighbor list of the applied bias, in bandwidths}{%
+    positive decimal}{%
+    1.0}{%
+    The list of kernels within reach of the current position is rebuilt when the
+    position has moved by this distance.  It affects the speed only.}
+
+\item %
+  \labelkey{fk|z0SampleCap}
+  \keydef
+    {z0SampleCap}{\texttt{fk}}{%
+    Number of kernel centers used for the density scale of the exploration term}{%
+    0, or an integer not smaller than 8}{%
+    256}{%
+    The density scale is the median density at up to this many kernel centers, chosen
+    so that the choice does not depend on the order in which the kernels are stored;
+    0 uses all centers.  The value is part of the configuration that a restart checks.}
+
+\item %
+  \labelkey{fk|smp}
+  \keydef
+    {smp}{\texttt{fk}}{%
+    Compute the density scale on several threads}{%
+    boolean}{%
+    \texttt{on} in the \texttt{inner\_loop} SMP mode, the only mode where it is available}{%
+    The result does not depend on the number of threads.}
+
+\item \dupkey{outputEnergy}{\texttt{fk}}{sec:colvarbias}{biasing and analysis methods}
+
+\item \dupkey{outputFreq}{\texttt{fk}}{colvarbias|outputFreq}{biasing and analysis methods}
+
+\end{itemize}
+
+A restart is refused when the state file was written with a different
+configuration of the bias.  This includes a different temperature (the target
+temperature when the bias was initialized), because the kernel pools hold mean
+forces and densities of the temperature at which they were collected; for the same
+reason a change of the target temperature during the run stops it with an error.
+\texttt{maxForce}, \texttt{muxClamp}, \texttt{nlistSkin}, \texttt{smp},
+\texttt{updateBias}, \texttt{outputFreq} and \texttt{historyFreq} may change between
+runs; the other keywords of this section may not.  Write the state at the same steps as the
+back-end's restart files\cvnamdonly{ (\texttt{colvarsRestartFrequency} equal to
+\texttt{restartfreq})}, or the restart is refused.  A colvar,
+extended coordinate or force that is not finite stops the run.
+
 \cvsubsec{Harmonic restraints}{sec:colvarbias_harmonic}
 
 The harmonic biasing method may be used to enforce fixed or moving restraints,

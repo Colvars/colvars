@@ -1,0 +1,34 @@
+# CZAR z-kernel file -- FK-eABF (Colvars)
+# Generated at step 40
+# write_index 4
+#
+# KEY METADATA
+format fk_czar 2
+snapshot_mode cumulative
+kernel_form standard_gauss
+dim 1
+kT 0.5961573
+energy_unit kcal/mol
+cv_name one
+cv_type distance
+cv_unit angstrom
+axis_estimator czar
+kappa 99.359549999999984
+periodic 0
+period 0
+domMin 2.793033046886725
+domMax 3.6004387514411187
+sigma0 0.10000000000000001
+sigma_min_mode manual
+sigma_min 0.10000000000000001
+nkernels 1
+#
+# COLUMNS: Nk center_0 mu_0 sigma_k_0
+# NOTE: each mu is an unclamped native generalized force.
+# domMin/domMax: colvar boundaries, a full period, or (non-periodic colvar
+# without boundaries) the extent of these kernels +- nsigmaCut widths.
+# axis_estimator=czar: dA/dq=-mu_NW-kT*d(ln rho)/dq.
+# axis_estimator=ti or abf: dA/dq=-mu_NW (no density term).
+# Gaussian convention: kernel = (prod sigma0_i/sigma_k_i) * exp(-0.5*sum (d_i/sigma_k_i)^2).
+#
+20 3.1967358991639219 -0.873419496005991 0.10092571306929926
