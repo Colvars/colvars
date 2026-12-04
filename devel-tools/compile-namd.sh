@@ -94,7 +94,7 @@ EOF
         if [ -x "${CUDA_HOME}/bin/nvcc" ] ; then
             export PATH="${CUDA_HOME}/bin:${PATH}"
         else
-            "Error: no CUDA compiler found under directory ${CUDA_HOME}/bin" >& 2
+            echo "Error: no CUDA compiler found under directory ${CUDA_HOME}/bin" >& 2
             return 1
         fi
         cmd+=(--with-cuda --cuda-prefix ${CUDA_HOME})
