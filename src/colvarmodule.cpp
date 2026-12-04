@@ -2391,6 +2391,12 @@ int colvarmodule::load_coords(char const *file_name,
 {
   int error_code = COLVARS_OK;
 
+  if (atoms->size() == 0) {
+    // Nothing to read (this happens after an error in the definition of the atom group)
+    return this->error("Error: cannot read coordinates from \"" + std::string(file_name) +
+                       "\" for an atom group without atoms.\n", COLVARS_INPUT_ERROR);
+  }
+
   std::string const ext(strlen(file_name) > 4 ?
                         (file_name + (strlen(file_name) - 4)) :
                         file_name);

@@ -10,6 +10,7 @@ foreach(CMD
     parse_error
     fatal_error
     fk_input_errors
+    empty_group_ref_positions
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
