@@ -1139,6 +1139,11 @@ void CudaGlobalMasterColvars::onBuffersUpdated() {
 }
 
 int CudaGlobalMasterColvars::updateFromTCLCommand(const std::vector<std::string>& arguments) {
+  mTCLResult.clear();
+  if (!mImpl->script || !mImpl->cvmodule) {
+    mTCLResult = "Error: the Colvars scripting interface is not available.\n";
+    return TCL_ERROR;
+  }
   // Prepare the arguments
   const int objc = arguments.size();
   unsigned char** objv = new unsigned char*[objc];
@@ -1149,22 +1154,19 @@ int CudaGlobalMasterColvars::updateFromTCLCommand(const std::vector<std::string>
                  arguments[i].c_str(), len + 1);
     objv[i][len] = '\0';
   }
-  // Call Colvars scripting interface
-  int error_code = TCL_ERROR;
-  mTCLResult.clear();
-  if (mImpl->script) {
-    // objv[0] is the name of this client
-    if (COLVARSCRIPT_OK == mImpl->script->run(objc-1, objv+1)) {
-      error_code = TCL_OK;
-      mTCLResult = mImpl->get_error_msgs() + mImpl->script->str_result();
-    }
-  }
+  // Clear the errors of previous commands, as tcl_run_colvarscript_command does
+  mImpl->cvmodule->clear_error();
+  // Call Colvars scripting interface (objv[0] is the name of this client)
+  const int error_code = mImpl->script->run(objc-1, objv+1);
+  // Return the error messages and the result whether or not the command
+  // succeeded, so that a failed command reports why
+  mTCLResult = mImpl->get_error_msgs() + mImpl->script->str_result();
   // Cleanups
   for (int i = 0; i < objc; ++i) {
     delete[] objv[i];
   }
   delete[] objv;
-  return error_code;
+  return (error_code == COLVARSCRIPT_OK) ? TCL_OK : TCL_ERROR;
 }
 
 #endif // defined (NAMD_CUDA) || defined (NAMD_HIP)
