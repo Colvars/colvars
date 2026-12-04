@@ -20,11 +20,26 @@ env:
 
 jobs:
 
-  lammps-develop:
-    name: LAMMPS (develop)
+  gromacs-main-x86_64:
+    name: GROMACS main - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
-      runner_name: ubuntu-latest
+      runner_labels: '["ubuntu-latest"]'
+      backend_name: GROMACS-main
+      backend_repo: gromacs/gromacs
+      backend_repo_ref: main
+      container_name: CentOS9-devel-x86_64
+      path_compile_script: devel-tools/compile-gromacs.sh
+      test_lib_directory: gromacs/tests/library
+      test_interface_directory: gromacs/tests/interface
+      rpath_exe: install/bin/gmx_mpi_d
+    secrets: inherit
+
+  lammps-develop-x86_64:
+    name: LAMMPS develop - Linux x86_64
+    uses: ./.github/workflows/backend-template.yml
+    with:
+      runner_labels: '["ubuntu-latest"]'
       backend_name: LAMMPS
       backend_repo: lammps/lammps
       backend_repo_ref: develop
@@ -35,11 +50,27 @@ jobs:
       rpath_exe: install/bin/lmp
     secrets: inherit
 
-  namd-main:
-    name: NAMD (main)
+  namd-main-arm64:
+    name: NAMD main - Linux ARM64
+    uses: ./.github/workflows/backend-template.yml
+    if: ${{ !github.event.repository.private }}  # ARM64 runners only work for public repos
+    with:
+      runner_labels: '["ubuntu-24.04-arm"]'
+      backend_name: NAMD
+      backend_repo: Colvars/namd
+      backend_repo_ref: main
+      path_compile_script: devel-tools/compile-namd.sh
+      test_lib_directory: namd/tests/library
+      test_interface_directory: namd/tests/interface
+      rpath_exe: Linux-ARM64-g++.multicore/namd3
+      container_name: CentOS9-devel-arm64
+    secrets: inherit
+
+  namd-main-x86_64:
+    name: NAMD main - Linux x86_64
     uses: ./.github/workflows/backend-template.yml
     with:
-      runner_name: ubuntu-latest
+      runner_labels: '["ubuntu-latest"]'
       backend_name: NAMD
       backend_repo: Colvars/namd
       backend_repo_ref: main
@@ -50,11 +81,27 @@ jobs:
       container_name: CentOS9-devel-x86_64
     secrets: inherit
 
-  vmd-develop:
-    name: VMD
+  namd-main-x86_64-self-hosted-CUDA:
+    name: NAMD main CUDA - Linux x86_64 (self-hosted)
     uses: ./.github/workflows/backend-template.yml
     with:
-      runner_name: ubuntu-latest
+      runner_labels: '["self-hosted", "linux", "apptainer", "x64", "cuda"]'
+      backend_name: NAMD
+      backend_repo: Colvars/namd
+      backend_repo_ref: main
+      path_compile_script: devel-tools/compile-namd.sh
+      compile_script_args: multicore-cuda
+      test_lib_directory: namd/tests/library
+      test_interface_directory: namd/tests/interface
+      rpath_exe: Linux-x86_64-g++.multicore-cuda/namd3
+      container_name: CentOS9-devel-CUDA12.9-x86_64
+    secrets: inherit
+
+  vmd-develop-x86_64:
+    name: VMD develop - Linux x86_64
+    uses: ./.github/workflows/backend-template.yml
+    with:
+      runner_labels: '["ubuntu-latest"]'
       backend_name: VMD
       backend_repo: Colvars/vmd
       backend_repo_ref: develop
@@ -66,34 +113,4 @@ jobs:
       path_compile_script: devel-tools/compile-vmd.sh
       test_interface_directory: vmd/tests/interface
       rpath_exe: install/vmd
-    secrets: inherit
-
-  gromacs-main:
-    name: GROMACS (main)
-    uses: ./.github/workflows/backend-template.yml
-    with:
-      runner_name: ubuntu-latest
-      backend_name: GROMACS-main
-      backend_repo: gromacs/gromacs
-      backend_repo_ref: main
-      container_name: CentOS9-devel-x86_64
-      path_compile_script: devel-tools/compile-gromacs.sh
-      test_lib_directory: gromacs/tests/library
-      test_interface_directory: gromacs/tests/interface
-      rpath_exe: install/bin/gmx_mpi_d
-    secrets: inherit
-
-  namd-main-arm64:
-    name: NAMD (main ARM64)
-    uses: ./.github/workflows/backend-template.yml
-    with:
-      runner_name: ubuntu-24.04-arm
-      backend_name: NAMD
-      backend_repo: Colvars/namd
-      backend_repo_ref: main
-      path_compile_script: devel-tools/compile-namd.sh
-      test_lib_directory: namd/tests/library
-      test_interface_directory: namd/tests/interface
-      rpath_exe: Linux-ARM64-g++.multicore/namd3
-      container_name: CentOS9-devel-arm64
     secrets: inherit
