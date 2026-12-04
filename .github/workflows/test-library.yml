@@ -509,6 +509,13 @@ jobs:
             ${{ github.workspace }}/build*/Testing/Temporary/*.log
             ${{ github.workspace }}/build*/Testing/Temporary/*.log
 
+      - name: Keep only one cache besides the one from this job
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-${{ runner.arch }}-build-gcc-clang-arm64-
+
 
   build-linux-x86_64-self-hosted-CUDA:
     name: Linux x86_64 CUDA (self-hosted)
@@ -539,7 +546,7 @@ jobs:
           ref: 'master'
           path: 'devel-tools/packages'
 
-      - name: Build with GCC 
+      - name: Build with GCC
         env:
           CXX_STANDARD: 17
           CXX: g++
