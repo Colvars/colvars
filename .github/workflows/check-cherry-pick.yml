@@ -60,7 +60,7 @@ jobs:
       - name: Try cherry-pick onto ${{ matrix.branch }}
         if: steps.commits.outputs.empty == 'false'
         run: |
-          git checkout -b test-cherry-pick "origin/${{ matrix.branch }}"
+          git switch -c test-cherry-pick "origin/${{ matrix.branch }}"
           if git cherry-pick ${{ steps.commits.outputs.list }}; then
             echo "Cherry-pick onto ${{ matrix.branch }} succeeded."
           else
@@ -120,7 +120,7 @@ jobs:
       - name: Try cherry-pick onto ${{ matrix.branch }}
         if: steps.commits.outputs.empty == 'false'
         run: |
-          git checkout -b test-cherry-pick "origin/${{ matrix.branch }}"
+          git switch -c test-cherry-pick "origin/${{ matrix.branch }}"
           if git cherry-pick ${{ steps.commits.outputs.list }}; then
             echo "Cherry-pick onto ${{ matrix.branch }} succeeded."
           else
