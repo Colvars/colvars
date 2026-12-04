@@ -509,10 +509,10 @@ jobs:
             ${{ github.workspace }}/build*/Testing/Temporary/*.log
 
 
-  build-linux-x86_64-self-hosted:
-    name: Linux x86_64 (self-hosted)
+  build-linux-x86_64-self-hosted-CUDA:
+    name: Linux x86_64 CUDA (self-hosted)
     if: ${{ github.event.repository.private }}
-    runs-on: [self-hosted, linux, apptainer, x64]
+    runs-on: [self-hosted, linux, apptainer, x64, cuda]
     needs: basicchecks
     env:
       CCACHE: ccache
@@ -521,7 +521,7 @@ jobs:
     defaults:
       run:
         shell: >-
-          apptainer exec docker://ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64 /bin/sh -e "{0}"
+          apptainer exec --nv docker://ghcr.io/colvars/devel-containers:CentOS9-devel-CUDA12.9-x86_64 /bin/sh -e "{0}"
     steps:
       - uses: actions/checkout@v7
 
@@ -539,13 +539,28 @@ jobs:
           ref: 'master'
           path: 'devel-tools/packages'
 
-      - name: Build with C++17 and Clang
+      - name: Build with GCC 
         env:
           CXX_STANDARD: 17
-          CXX: clang++
-          CC: clang
+          CXX: g++
+          CC: gcc
         run: |
           cmake -D CMAKE_CXX_STANDARD=${CXX_STANDARD} -P devel-tools/build_test_library.cmake
+
+      - name: Build with GCC and nvcc
+        env:
+          CXX_STANDARD: 17
+          CXX: g++
+          CC: gcc
+          CUDACXX: /usr/local/cuda/bin/nvcc
+          CCACHE: ccache
+        run: |
+          cmake -D CMAKE_CXX_STANDARD=${CXX_STANDARD} cmake -D CMAKE_CUDA_COMPILER_LAUNCHER=${CCACHE} -D CMAKE_CXX_COMPILER_LAUNCHER=${CCACHE} -S tests/functional_gpu -B build_gpu
+          cmake --build build_gpu --parallel
+
+      - name: Run CUDA functional tests
+        run: |
+          ctest --test-dir build_gpu --output-on-failure --no-tests=error
 
       - name: Keep only one cache besides the one from this job
         shell: bash
