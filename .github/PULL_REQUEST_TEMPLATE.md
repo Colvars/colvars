@@ -10,6 +10,10 @@
 
 <!--If the PR only changes the behavior of some of the engines (e.g. it only affects VMD), please briefly mention why this is the case, and tag this PR with the corresponding label(s).  If unsure, skip this part.-->
 
+## Target engine release(s)
+
+<!--If the PR targets one or more specific engine releases, please mention them here. For example, if you want your code appears in NAMD 3.3 and GROMACS 2028, you can say "I would like my code appear in NAMD 3.3 and GROMACS 2028".-->
+
 ## Author(s)
 
 <!--Please tag here the GitHub usernames of everyone who contributed to this PR including yourself, or provide an email address if you don't have a GitHub username.-->
