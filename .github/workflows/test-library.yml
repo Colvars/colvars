@@ -11,6 +11,7 @@ jobs:
 
     name: Basic checks
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     # env:
     #   CCACHE: ccache
     #   CCACHE_DIR: ${{ github.workspace }}/ccache
@@ -513,7 +514,6 @@ jobs:
     name: Linux x86_64 CUDA (self-hosted)
     if: ${{ github.event.repository.private }}
     runs-on: [self-hosted, linux, apptainer, x64, cuda]
-    needs: basicchecks
     env:
       CCACHE: ccache
       CMAKE_GENERATOR: Ninja
