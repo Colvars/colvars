@@ -47,6 +47,14 @@ compile_namd_target() {
         fi
     done
 
+    if [ ! -f "src/NamdTypes.h" ] ; then
+        echo "Error: ${source_dir:-${PWD}} is not a NAMD worktree." >& 2
+        if [ -n "${source_dir}" ] ; then
+            popd
+        fi
+        return 1
+    fi
+
     local dirname="${dirname_prefix}.${label}"
 
     if [ "${use_cmake}" == "yes" ] && [ ! -f CMakeLists.txt ] ; then
