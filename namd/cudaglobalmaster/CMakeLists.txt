@@ -9,6 +9,7 @@ option(NAMD_NVTX_ENABLED "If your NAMD is built with -DNAMD_NVTX_ENABLED, use ON
 set(NAMD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE STRING "NAMD source code directory")
 set(NAMD_HEADER_DIR "${NAMD_DIR}/src" CACHE STRING "NAMD header directory")
 set(CHARM_HEADER_DIR "${NAMD_DIR}/charm/include" CACHE STRING "Charm++ header directory")
+set(NAMD_INC_DIR "" CACHE STRING "Directory of the headers that a NAMD build generates from its .ci files (inc in the NAMD build directory)")
 set(MOLFILE_PLUGIN_HEADER_DIR "${NAMD_DIR}/plugins/include" CACHE STRING "Molfile plugin header directory")
 set(COLVARS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src" CACHE STRING "Colvars source code directory")
 set(NAMD_TCL_INCLUDE_DIR "${NAMD_DIR}/tcl8.6.13-linux-x86_64-threaded/include" CACHE STRING "TCL header directory")
@@ -18,6 +19,7 @@ set(NAMD_LEPTON_SOURCE_DIR "${NAMD_LEPTON_DIR}/src" CACHE STRING "Lepton source 
 
 message(STATUS "NAMD_HEADER_DIR is ${NAMD_HEADER_DIR}")
 message(STATUS "CHARM_HEADER_DIR is ${CHARM_HEADER_DIR}")
+message(STATUS "NAMD_INC_DIR is ${NAMD_INC_DIR}")
 message(STATUS "MOLFILE_PLUGIN_HEADER_DIR is ${MOLFILE_PLUGIN_HEADER_DIR}")
 message(STATUS "COLVARS_SOURCE_DIR is ${COLVARS_SOURCE_DIR}")
 message(STATUS "NAMD_TCL_INCLUDE_DIR is ${NAMD_TCL_INCLUDE_DIR}")
@@ -26,6 +28,21 @@ message(STATUS "NAMD_LEPTON_SOURCE_DIR is ${NAMD_LEPTON_SOURCE_DIR}")
 
 if(NOT EXISTS ${NAMD_HEADER_DIR})
   message(FATAL_ERROR "The NAMD header directory ${NAMD_HEADER_DIR} does not exist!")
+endif()
+
+if(NOT NAMD_INC_DIR)
+  message(FATAL_ERROR "NAMD_INC_DIR is not set: set it to the inc directory of a NAMD build, which contains the headers generated from NAMD's .ci files (e.g. Node.decl.h).")
+endif()
+
+# Built on its own, this plugin needs an already built NAMD and Charm++. When
+# NAMD's CMake build includes it, it may build them too, and orders the build.
+if(PROJECT_IS_TOP_LEVEL)
+  if(NOT EXISTS "${CHARM_HEADER_DIR}/charm++.h")
+    message(FATAL_ERROR "The Charm++ header ${CHARM_HEADER_DIR}/charm++.h does not exist! Set CHARM_HEADER_DIR to the include directory of the Charm++ build used by NAMD (e.g. <charm>/multicore-linux-x86_64/include).")
+  endif()
+  if(NOT EXISTS "${NAMD_INC_DIR}/Node.decl.h")
+    message(FATAL_ERROR "The NAMD header ${NAMD_INC_DIR}/Node.decl.h does not exist! Set NAMD_INC_DIR to the inc directory of a NAMD build.")
+  endif()
 endif()
 
 if(NOT EXISTS ${MOLFILE_PLUGIN_HEADER_DIR})
@@ -133,6 +150,7 @@ add_library(
 target_include_directories(cudaglobalmastercolvars
   PUBLIC "${COLVARS_SOURCE_DIR}"
   PUBLIC "${NAMD_HEADER_DIR}"
+  PUBLIC "${NAMD_INC_DIR}"
   PUBLIC "${CHARM_HEADER_DIR}"
   PUBLIC "${MOLFILE_PLUGIN_HEADER_DIR}"
   PUBLIC "${NAMD_TCL_INCLUDE_DIR}"
