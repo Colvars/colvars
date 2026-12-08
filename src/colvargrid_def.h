@@ -71,10 +71,20 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     periodic.push_back(static_cast<bool>(periodic_in[i]));
   }
 
-  // Reset the istream for read_multicol, which expects the whole file
-  is.clear();
-  is.seekg(0);
-  read_multicol(is);
+  // Read the data directly rather than with read_multicol(): no remapping is needed (the grid
+  // was just defined from the same header), and read_multicol() calls the virtual function
+  // value_input(), which cannot dispatch to derived classes during construction
+  for (std::vector<int> ix = new_index(); index_ok(ix); incr(ix)) {
+    cvm::real x;
+    for (i = 0; i < nd; i++) {
+      is >> x; // Skip the colvar values
+    }
+    for (size_t imult = 0; imult < mult; imult++) {
+      is >> data[address(ix) + imult];
+    }
+  }
+  has_data = true;
+
   cvmodule->proxy->close_input_stream(filename);
 }
 
