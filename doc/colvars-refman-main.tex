@@ -1361,9 +1361,9 @@ Occasionally, if the Colvars configuration is changed mid-run certain quantities
 \-~~~~~~~10100~~~~1.36437184346326e+01~~9.99574091957314e-01~~3.37726286543895e+02
 \end{datafileexample}
 
-Analyzing the above file with standard tools is possible, but laborious: a \href{https://github.com/Colvars/colvars/blob/master/colvartools/plot_colvars_traj.py?raw=true}{convenience script} is provided for this and related purposes.  It may be used either as a command-line tool or as a Python module:
+Analyzing the above file with standard tools is possible, but laborious: the \href{https://pypi.org/project/colvartools/}{\texttt{colvartools}} Python package (\texttt{pip install colvartools}) provides a convenience module for this and related purposes.  It may be used either as a command-line tool (\texttt{plot-colvars-traj -{}-help}) or as a Python module:
 \begin{mdexampleinput}
-\->{}>{}>~from~plot\_colvars\_traj~import~Colvars\_traj\\
+\->{}>{}>~from~colvartools~import~Colvars\_traj\\
 \->{}>{}>~traj~=~Colvars\_traj('test.colvars.traj')\\
 \->{}>{}>~print(traj['A'].steps,~traj['A'].values)\\
 \-[~~~~0~~~100~~...~~10000~10100]~[14.246745~14.228256~...~13.813692~13.643718]\\
@@ -3785,7 +3785,7 @@ The usage of \texttt{azpath} and \texttt{aspath} is illustrated below:
 
 This colvar component computes a non-linear combination of other scalar colvar components, where the transformation is defined by a dense neural network.\cite{Chen2022}
 The network can be optimized using any framework, and its parameters are provided to Colvars in plain text files, as detailed below.
-An example Python script to export the parameters of a TensorFlow model is provided in \texttt{colvartools/extract\_weights\_biases.py} in the Colvars source tree. The values of sub-CVs are passed \textbf{by their sorted names}. It is very important to manually specify the \texttt{name} fields of the sub-CVs, and if the \texttt{name} fields are not specified, Colvars would assign default names to sub-CVs, which would yield unexpected behavior.
+An example Python script to export the parameters of a TensorFlow model is provided by the \texttt{colvartools} Python package as the command \texttt{extract-weights-biases} (install it with \texttt{pip install colvartools[nn]}). The values of sub-CVs are passed \textbf{by their sorted names}. It is very important to manually specify the \texttt{name} fields of the sub-CVs, and if the \texttt{name} fields are not specified, Colvars would assign default names to sub-CVs, which would yield unexpected behavior.
 
 \begin{figure}[!ht]
 	\centering
