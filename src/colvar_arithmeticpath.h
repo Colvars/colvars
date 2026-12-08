@@ -38,7 +38,7 @@ protected:
     scalar_type saved_exponent_sum;
     scalar_type normalization_factor;
     scalar_type saved_s;
-    colvarmodule* cvmodule;
+    colvarmodule* cvmodule = nullptr;
 };
 
 template <typename scalar_type>
