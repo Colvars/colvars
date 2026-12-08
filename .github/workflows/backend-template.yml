@@ -142,9 +142,9 @@ jobs:
           ref: 'master'
           path: 'devel-tools/packages'
 
-      - name: Build and test standalone library (to catch errors early)
+      - name: Build standalone library (to catch build errors early)
         if: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') }}
-        run: cmake -P devel-tools/build_test_library.cmake
+        run: cmake -P devel-tools/build_test_library.cmake -D RUN_TESTS=OFF
 
       - name: Update and build ${{ inputs.backend_name }}
         env:
