@@ -479,7 +479,7 @@ colvarproxy::~colvarproxy()
   // TODO: I guess that "delete cvmodule" will need to flush the streams, so close them after destructing cvmodule.
   // Destruct colvarproxy_io
   close_input_streams();
-  close_output_streams();
+  colvarproxy::close_output_streams();
   if (input_stream_error_) {
     delete input_stream_error_;
   }
