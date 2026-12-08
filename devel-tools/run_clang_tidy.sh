@@ -27,7 +27,7 @@ COLVARS_SOURCE_FILES=($(find $COLVARS_STUB_SOURCE_DIR $COLVARS_TEST_SOURCE_DIR $
 
 printf '%s\n' ${COLVARS_SOURCE_FILES[@]} | \
     xargs -I{} -P $(nproc) \
-    bash -c "$CLANG_TIDY_BINARY -p=$COLVARS_BUILD_DIR -header-filter=.* --warnings-as-errors='*' --extra-arg=\"-I$COLVARS_SOURCE_DIR\" --extra-arg=\"-I$COLVARS_STUB_SOURCE_DIR\" '{}' > '{}'.log"
+    bash -c '"$1" "-p=$2" -header-filter=".*" --warnings-as-errors="*" "--extra-arg=-I$4" "--extra-arg=-I$5" "$3" > "$3.log"' _ "$CLANG_TIDY_BINARY" "$COLVARS_BUILD_DIR" '{}' "$COLVARS_SOURCE_DIR" "$COLVARS_STUB_SOURCE_DIR"
 
 retcode=$?
 
