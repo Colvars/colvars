@@ -44,7 +44,14 @@ colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in, std::strin
 {
   // The colvar_grid constructor stored the values as read (averages) without calling
   // value_input(), and doesn't know about samples: convert the averages to sums here
-  if (samples) {
+  if (samples && has_data) {
+    if (samples->data.size() * nd != data.size()) {
+      cvmodule->error("Error: the grid of sample counts (" + cvm::to_str(samples->data.size()) +
+                      " points) does not match the gradient grid read from \"" + filename +
+                      "\" (" + cvm::to_str(data.size() / nd) + " points).\n",
+                      COLVARS_INPUT_ERROR);
+      return;
+    }
     // Need to multiply by weights
     for (size_t i = 0; i < samples->data.size(); i++) {
       for (size_t a = 0; a < nd; a++) {

@@ -24,7 +24,7 @@
 
 template <class T>
 colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filename, size_t mult_i)
-  : colvarparse(cvmodule_in)
+  : colvarparse(cvmodule_in), nt(0), has_parent_data(false), has_data(false)
 {
   std::istream &is = cvmodule_in->proxy->input_stream(filename, "multicol grid file");
   if (!is) {
@@ -44,7 +44,14 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     return;
   }
 
-  is >> nd;
+  // Zero variables would make the loop over grid points never end; if nd is unreadable,
+  // set it to 0 as well so that callers can detect the failure
+  if (!(is >> nd) || (nd == 0)) {
+    nd = 0;
+    cvmodule->error("Error reading grid file \"" + filename + "\": invalid number of variables.\n",
+                    COLVARS_INPUT_ERROR);
+    return;
+  }
   mult = (mult_i == 0) ? nd : mult_i;
 
   std::vector<cvm::real> lower_in(nd), widths_in(nd);
@@ -62,7 +69,9 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     is >> lower_in[i] >> widths_in[i] >> nx_in[i] >> periodic_in[i];
   }
 
-  this->setup(nx_in, 0., mult);
+  if (this->setup(nx_in, 0., mult) != COLVARS_OK) {
+    return;
+  }
 
   widths = widths_in;
 
