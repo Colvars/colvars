@@ -148,6 +148,7 @@ for dir in ${DIRLIST} ; do
   fi
 
   echo -ne "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ... "
+  START_TIME=${SECONDS}
   cd $dir
 
   if [ ! -d AutoDiff ] ; then
@@ -412,7 +413,7 @@ ls -l
     if $gen_ref_output; then
       echo "Reference files copied successfully."
     else
-      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR})"
+      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR}) (duration: $((SECONDS - START_TIME)) s)"
     fi
     if $cleanup; then
       cleanup_files ${simulations[@]}
