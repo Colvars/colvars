@@ -42,7 +42,8 @@ colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in, std::strin
   : colvar_grid<cvm::real>(cvmodule_in, filename, 0),
     samples(samples_in)
 {
-  // We have called the colvar_grid constructor, which doesn't know about samples
+  // The colvar_grid constructor stored the values as read (averages) without calling
+  // value_input(), and doesn't know about samples: convert the averages to sums here
   if (samples) {
     // Need to multiply by weights
     for (size_t i = 0; i < samples->data.size(); i++) {

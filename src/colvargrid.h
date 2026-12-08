@@ -281,6 +281,8 @@ public:
   }
 
   /// \brief Constructor from a multicol file
+  /// Values are stored as read, without calling the virtual function value_input(): derived
+  /// classes needing a different internal representation must convert them in their constructors
   /// \param filename multicol file containing data to be read
   /// \param multi_i multiplicity of the data - if 0, assume gradient multiplicity (mult = nd)
   colvar_grid(colvarmodule* cvmodule_in, std::string const &filename, size_t mult_i = 1);
