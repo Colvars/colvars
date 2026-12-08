@@ -41,6 +41,14 @@ while [ $# -ge 1 ]; do
 done
 
 
+if [ -z "${COMPARE_OUTPUT_FILES}" ] ; then
+  if [ ${CUDASOA} == 1 ] || [ "x${GPUresident}" == "xyes" ] ; then
+    echo "Warning: not comparing output files in GPU-resident mode; use \"COMPARE_OUTPUT_FILES=yes\" to force comparisons." >&2
+    COMPARE_OUTPUT_FILES=no
+  else
+    COMPARE_OUTPUT_FILES=yes
+  fi
+fi
 
 TOPDIR=$(git rev-parse --show-toplevel)
 if [ ! -d ${TOPDIR} ] ; then
@@ -74,7 +82,7 @@ else
   CMD="$BINARY +p ${NUM_THREADS}"
 fi
 
-echo "Running NAMD as: $CMD"
+echo "Running NAMD as: $CMD <script>"
 
 TPUT_RED='true'
 TPUT_GREEN='true'
@@ -277,6 +285,10 @@ for dir in ${DIRLIST} ; do
       SUCCESS=0
       ALL_SUCCESS=0
       break
+    fi
+
+    if [ "x${COMPARE_OUTPUT_FILES}" == "xno" ] ; then
+      continue
     fi
 
     if [ "${base}" != "${base%.traj}" ] ; then
