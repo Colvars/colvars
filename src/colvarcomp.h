@@ -1218,16 +1218,6 @@ public:
 };
 
 
-/// \brief Deprecated alias of temperatureScaling
-class colvar::tabf_alpha
-  : public colvar::temperature_scaling
-{
-public:
-  tabf_alpha(colvarmodule *cvmodule_in);
-  int init(std::string const &conf) override;
-};
-
-
 // \brief Colvar component: alch_Flambda
 // To communicate force on lambda with back-end in lambda-dynamics
 class colvar::alch_Flambda

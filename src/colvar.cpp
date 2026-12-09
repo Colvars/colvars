@@ -872,6 +872,10 @@ int colvar::init_components_type(const std::string& conf, const char* def_config
              "a new \""+std::string(def_config_key)+"\" component"+
              (cvm::debug() ? ", with configuration:\n"+def_conf
               : ".\n"));
+    if (std::string(def_config_key) == "tabfAlpha") {
+      cvmodule->log("Warning: the tabfAlpha keyword is deprecated, please use temperatureScaling "
+                    "instead.\n");
+    }
     cvc *cvcp = global_cvc_map[def_config_key](cvmodule);
     if (!cvcp) {
       return cvmodule->error("Error: in creating object of type \"" + std::string(def_config_key) +
@@ -957,7 +961,7 @@ void colvar::define_component_types()
   add_component_type<alch_lambda_vdw>("alchemical coupling parameter for van der Waals interactions", "alchLambdaVdw");
   add_component_type<alch_lambda_bond>("alchemical coupling parameter for bonded interactions", "alchLambdaBond");
   add_component_type<temperature_scaling>("temperature scaling factor", "temperatureScaling");
-  add_component_type<tabf_alpha>("temperature scaling factor (deprecated keyword)", "tabfAlpha");
+  add_component_type<temperature_scaling>("temperature scaling factor (deprecated keyword)", "tabfAlpha");
   add_component_type<alch_Flambda>("force on alchemical coupling parameter", "alchFLambda");
   add_component_type<aspath>("arithmetic path collective variables (s)", "aspath");
   add_component_type<azpath>("arithmetic path collective variables (z)", "azpath");
