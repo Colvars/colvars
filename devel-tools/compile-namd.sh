@@ -51,15 +51,19 @@ compile_namd_target() {
 
     local ret_code
 
-    if [ -d /opt/charm ] ; then
-        rm -f charm
-        ln -s /opt/charm charm
-    else
-        echo "Error: Missing charm folder." >& 2
-        return 1
+    if [ -z "${CHARM_HOME}" ] ; then
+        if  [ -d /opt/charm ] ; then
+            # Location in the CI container
+            export CHARM_HOME=/opt/charm
+        fi
+        if [ -z "${CHARM_HOME}" ] && [ ! -d charm ] ; then
+            echo "Error: Missing charm folder." >& 2
+            return 1
+        fi
     fi
 
     local -a cmd=(./config ${dirname})
+    local CHARM_ARCH=""
 
     if [ "${dirname_prefix}" = "Linux-${arch_string}-g++-debug" ] ; then
         cat > arch/Linux-${arch_string}-g++-debug.arch <<EOF
@@ -74,37 +78,48 @@ EOF
     fi
 
     if [ "${label}" = "multicore" ] ; then
-        cmd+=(--charm-arch multicore-linux-${charm_arch_string})
+        CHARM_ARCH="multicore-linux-${charm_arch_string}"
     fi
 
     if [ "${label}" = "multicore-cuda" ] ; then
-        cmd+=(--charm-arch multicore-linux-${charm_arch_string})
-        if ! hash nvcc >& /dev/null ; then
-            if [ -x /usr/local/cuda/bin/nvcc ] ; then
-                export PATH=/usr/local/cuda/bin:${PATH}
+        CHARM_ARCH="multicore-linux-${charm_arch_string}"
+        if [ -z "${CUDA_HOME}" ] ; then
+            if hash nvcc >& /dev/null ; then
+                CUDA_HOME=$(which nvcc)
+                CUDA_HOME="${CUDA_HOME%/bin/nvcc}"
+            else
+                CUDA_HOME="/usr/local/cuda"
             fi
         fi
-        if hash nvcc >& /dev/null ; then
-            CUDA_HOME=$(which nvcc)
-            export CUDA_HOME=${CUDA_HOME%/bin/nvcc}
-            cmd+=(--with-cuda --cuda-prefix ${CUDA_HOME})
-            if [ -f src/SequencerCUDA.C ] ; then
-                # NAMD >= 3.0
-                cmd+=(--with-single-node-cuda)
-            fi
+        if [ -x "${CUDA_HOME}/bin/nvcc" ] ; then
+            export PATH="${CUDA_HOME}/bin:${PATH}"
         else
-            echo "Error: Missing CUDA compiler." >& 2
+            echo "Error: no CUDA compiler found under directory ${CUDA_HOME}/bin" >& 2
             return 1
+        fi
+        cmd+=(--with-cuda --cuda-prefix ${CUDA_HOME})
+        if [ -f src/SequencerCUDA.C ] ; then
+            # NAMD >= 3.0
+            cmd+=(--with-single-node-cuda)
+        fi
+        if [ -n "${CCACHE}" ] ; then
+            sed -i 's/CUDACC=$(CUDADIR)\/bin\/nvcc/CUDACC=$(CCACHE) $(CUDADIR)\/bin\/nvcc/' arch/Linux-${arch_string}.cuda
+            sed -i 's/-Xptxas -v//' arch/Linux-${arch_string}.cuda
         fi
     fi
 
     if [ "${label}" = "mpi" ] ; then
-        cmd+=(--charm-arch mpi-linux-${charm_arch_string}-smp)
+        CHARM_ARCH="mpi-linux-${charm_arch_string}-smp"
     fi
 
     if [ "${label}" = "netlrts" ] ; then
-        cmd+=(--charm-arch netlrts-linux-${charm_arch_string}-smp)
+        CHARM_ARCH="netlrts-linux-${charm_arch_string}-smp"
     fi
+
+    if [ -n "${CHARM_HOME}" ] ; then
+        cmd+=(--charm-base ${CHARM_HOME})
+    fi
+    cmd+=(--charm-arch ${CHARM_ARCH})
 
     if [ -z "${TCL_HOME}" ] ; then
         if [ -f /usr/local/include/tcl.h ] ; then
@@ -145,6 +160,10 @@ EOF
     if pushd ${dirname} ; then
         make -j$(nproc --all)
         ret_code=$?
+        if [ ${ret_code} == 0 ] && [ -d colvars/namd/cudaglobalmaster ] && echo "${label}" | grep -q "cuda" ; then
+            make -j$(nproc --all) libcudaglobalmastercolvars.so
+            ret_code=$?
+        fi
         popd
     else
         ret_code=1

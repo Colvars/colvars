@@ -76,7 +76,11 @@ private:
     std::vector<double> m_biases;
 public:
     /// empty constructor
-    denseLayer() {}
+    denseLayer() : m_input_size(0), m_output_size(0), cvmodule(nullptr)
+#ifdef LEPTON
+        , m_use_custom_activation(false)
+#endif
+    {}
     /*! @param[in]  weights_file    filename of the weights file
      *  @param[in]  biases_file     filename of the biases file
      *  @param[in]  f               activation function

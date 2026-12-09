@@ -66,7 +66,7 @@ typedef void Tcl_Interp;
 /// Interface between Colvars and MD engine (GROMACS, LAMMPS, NAMD, VMD...)
 ///
 /// This is the base class: each engine is supported by a derived class.
-class colvarproxy
+class colvarproxy // NOLINT(clang-analyzer-optin.performance.Padding)
 {
 
 public:

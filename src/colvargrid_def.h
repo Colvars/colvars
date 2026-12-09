@@ -24,7 +24,7 @@
 
 template <class T>
 colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filename, size_t mult_i)
-  : colvarparse(cvmodule_in)
+  : colvarparse(cvmodule_in), nt(0), has_parent_data(false), has_data(false)
 {
   std::istream &is = cvmodule_in->proxy->input_stream(filename, "multicol grid file");
   if (!is) {
@@ -44,7 +44,14 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     return;
   }
 
-  is >> nd;
+  // Zero variables would make the loop over grid points never end; if nd is unreadable,
+  // set it to 0 as well so that callers can detect the failure
+  if (!(is >> nd) || (nd == 0)) {
+    nd = 0;
+    cvmodule->error("Error reading grid file \"" + filename + "\": invalid number of variables.\n",
+                    COLVARS_INPUT_ERROR);
+    return;
+  }
   mult = (mult_i == 0) ? nd : mult_i;
 
   std::vector<cvm::real> lower_in(nd), widths_in(nd);
@@ -62,7 +69,9 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     is >> lower_in[i] >> widths_in[i] >> nx_in[i] >> periodic_in[i];
   }
 
-  this->setup(nx_in, 0., mult);
+  if (this->setup(nx_in, 0., mult) != COLVARS_OK) {
+    return;
+  }
 
   widths = widths_in;
 
@@ -71,10 +80,20 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
     periodic.push_back(static_cast<bool>(periodic_in[i]));
   }
 
-  // Reset the istream for read_multicol, which expects the whole file
-  is.clear();
-  is.seekg(0);
-  read_multicol(is);
+  // Read the data directly rather than with read_multicol(): no remapping is needed (the grid
+  // was just defined from the same header), and read_multicol() calls the virtual function
+  // value_input(), which cannot dispatch to derived classes during construction
+  for (std::vector<int> ix = new_index(); index_ok(ix); incr(ix)) {
+    cvm::real x;
+    for (i = 0; i < nd; i++) {
+      is >> x; // Skip the colvar values
+    }
+    for (size_t imult = 0; imult < mult; imult++) {
+      is >> data[address(ix) + imult];
+    }
+  }
+  has_data = true;
+
   cvmodule->proxy->close_input_stream(filename);
 }
 

@@ -11,6 +11,7 @@ jobs:
 
     name: Basic checks
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     # env:
     #   CCACHE: ccache
     #   CCACHE_DIR: ${{ github.workspace }}/ccache
@@ -74,6 +75,7 @@ jobs:
   build-doc:
     name: Build documentation
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-doc-x86_64
@@ -96,7 +98,7 @@ jobs:
     name: CodeQL analysis
     runs-on: ubuntu-latest
     needs: basicchecks
-    if: ${{ ! github.event.repository.private }}
+    if: ${{ !github.event.repository.private }}
 
     steps:
       - uses: actions/checkout@v7
@@ -131,6 +133,7 @@ jobs:
   build-linux-x86_64-clang-analyzer:
     name: Linux x86_64 (Clang analyzer)
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -178,9 +181,59 @@ jobs:
           path: warnings_analyzer.log
 
 
+  build-linux-x86_64-clang-tidy:
+    name: Linux x86_64 (Clang tidy)
+    runs-on: ubuntu-latest
+    needs: basicchecks
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout OpenMM (for Lepton library)
+        uses: actions/checkout@v4
+        with:
+          repository: 'openmm/openmm'
+          ref: 'master'
+          path: 'openmm-source'
+
+      - name: Install build dependencies, clang-tidy and bash for library
+        shell: bash
+        run: |
+          sudo apt -y install bash ccache tcl8.6-dev clang-20 clang-tidy-20
+
+      - name: Configure and build the library (but do not run tests)
+        env:
+          CMAKE_BUILD_DIR: build
+          CXX: clang++-20
+          CC: clang-20
+        run: cmake -DBUILD_TARGETS=OFF -DRUN_TESTS=OFF -P devel-tools/build_test_library.cmake
+
+      - name: Run "run_clang_tidy.sh" in the "build" folder
+        env:
+          CLANG_TIDY: clang-tidy-20
+        working-directory: build
+        run: bash ${{ github.workspace }}/devel-tools/run_clang_tidy.sh &> clang-tidy.log
+
+      - name: Print clang-tidy errors to screen
+        if: failure()
+        working-directory: build
+        shell: bash
+        run: |
+          cat clang-tidy.log >&2
+          exit 1
+
+      - name: Archive warnings artifacts
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: clang_tidy_log
+          path: build/clang-tidy.log
+
+
   address-sanitizer:
     name: Linux x86_64 (Clang address sanitizer)
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -218,6 +271,7 @@ jobs:
   build-linux-x86_64-gcc-clang:
     name: Linux x86_64 (GCC, Clang)
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-x86_64
@@ -336,6 +390,7 @@ jobs:
   build-linux-x86_64-intel:
     name: Linux x86_64 (Intel oneAPI)
     runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-oneAPI-x86_64
@@ -406,6 +461,7 @@ jobs:
   build-windows-x86_64-msvc:
     name: Windows x86_64 (MSVC)
     runs-on: windows-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
 
     steps:
@@ -427,6 +483,7 @@ jobs:
   build-macos-ARM64-clang:
     name: macOS ARM64 (AppleClang)
     runs-on: macos-latest
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
 
     steps:
@@ -448,6 +505,7 @@ jobs:
   build-linux-ARM64-gcc:
     name: Linux ARM64 (GCC, Clang)
     runs-on: ubuntu-24.04-arm
+    if: ${{ !github.event.repository.private }}
     needs: basicchecks
     container:
       image: ghcr.io/colvars/devel-containers:CentOS9-devel-arm64
@@ -505,4 +563,64 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-build-gcc-clang-arm64-
+          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-${{ runner.arch }}-build-gcc-clang-arm64-
+
+
+  build-linux-x86_64-self-hosted-CUDA:
+    name: Linux x86_64 CUDA (self-hosted)
+    if: ${{ github.event.repository.private }}
+    runs-on: [self-hosted, linux, apptainer, x64, cuda]
+    env:
+      CCACHE: ccache
+      CMAKE_GENERATOR: Ninja
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+    defaults:
+      run:
+        shell: >-
+          apptainer exec --nv docker://ghcr.io/colvars/devel-containers:CentOS9-devel-CUDA12.9-x86_64 /bin/sh -e "{0}"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Load compiler ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-
+
+      - name: Get small downloadable packages
+        uses: actions/checkout@v7
+        with:
+          repository: 'Colvars/build-tools-packages'
+          ref: 'master'
+          path: 'devel-tools/packages'
+
+      - name: Build with GCC
+        env:
+          CXX_STANDARD: 17
+          CXX: g++
+          CC: gcc
+        run: |
+          cmake -D CMAKE_CXX_STANDARD=${CXX_STANDARD} -P devel-tools/build_test_library.cmake
+
+      - name: Build with GCC and nvcc
+        env:
+          CXX_STANDARD: 17
+          CXX: g++
+          CC: gcc
+          CUDACXX: /usr/local/cuda/bin/nvcc
+          CCACHE: ccache
+        run: |
+          cmake -D CMAKE_CXX_STANDARD=${CXX_STANDARD} cmake -D CMAKE_CUDA_COMPILER_LAUNCHER=${CCACHE} -D CMAKE_CXX_COMPILER_LAUNCHER=${CCACHE} -S tests/functional_gpu -B build_gpu
+          cmake --build build_gpu --parallel
+
+      - name: Run CUDA functional tests
+        run: |
+          ctest --test-dir build_gpu --output-on-failure --no-tests=error
+
+      - name: Keep only one cache besides the one from this job
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-${{ runner.arch }}-self-hosted-build-

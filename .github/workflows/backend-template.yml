@@ -13,8 +13,8 @@ on:
   workflow_call:
     # Variables needed by the template
     inputs:
-      runner_name:
-        description: "Name of the runner"
+      runner_labels:
+        description: "JSON array of runner labels; must include self-hosted for self-hosted runners"
         required: true
         type: string
       backend_name:
@@ -45,6 +45,10 @@ on:
         description: "Path of the compilation script of the backend"
         required: true
         type: string
+      compile_script_args:
+        description: "Array of arguments to pass to the compilation script (space-separated)"
+        required: false
+        type: string
       # At least one of test_lib_directory or test_interface_directory need
       # to be set to launch the regression tests.
       test_lib_directory:
@@ -62,18 +66,18 @@ on:
 
 jobs:
   test_backends:
-    runs-on: ${{ inputs.runner_name }}
+    runs-on: ${{ fromJSON(inputs.runner_labels) }}
+    if: ${{ (!github.event.repository.private && !contains(fromJSON(inputs.runner_labels), 'self-hosted')) || (github.event.repository.private && contains(fromJSON(inputs.runner_labels), 'self-hosted')) }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/ccache_${{ inputs.container_name }}
       # OpenMPI transport settings suitable for GH VMs
       OMPI_MCA_mtl: "^ofi"
       OMPI_MCA_btl: "vader,self"
-    container:
-      image: ghcr.io/colvars/devel-containers:${{ inputs.container_name }}
-      options: --user 1001:1001
+    # GitHub-hosted runners define a "container:" option, whereas self-hosted runners use the Apptainer command as their shell below
+    container: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') && fromJSON(format('{{"image":"ghcr.io/colvars/devel-containers:{0}","options":"--user 1001:1001"}}', inputs.container_name)) || null }}
     defaults:
       run:
-        shell: bash
+        shell: ${{ contains(fromJSON(inputs.runner_labels), 'self-hosted') && format('apptainer exec --nv "docker://ghcr.io/colvars/devel-containers:{0}" bash --noprofile --norc -eo pipefail {{0}}', inputs.container_name) || 'bash' }}
 
     steps:
       - name: Checkout Colvars
@@ -107,7 +111,7 @@ jobs:
         with:
           client-id: ${{ vars.UPDATE_NAMD_VMD_CLIENT_ID }}
           private-key: ${{ secrets.UPDATE_NAMD_VMD_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          owner: Colvars
           repositories: |
             namd
             vmd
@@ -139,17 +143,17 @@ jobs:
           path: 'devel-tools/packages'
 
       - name: Build and test standalone library (to catch errors early)
+        if: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') }}
         run: cmake -P devel-tools/build_test_library.cmake
 
       - name: Update and build ${{ inputs.backend_name }}
-        shell: bash
         env:
           OPENMM_SOURCE: ${GITHUB_WORKSPACE}/openmm-source
           CMAKE_GENERATOR: Ninja
         run: |
           ./update-colvars-code.sh -f ${{ inputs.backend_name }}-source
           mkdir -p ${CCACHE_DIR}
-          bash ${{ inputs.path_compile_script }} ${{ inputs.backend_name }}-source
+          bash ${{ inputs.path_compile_script }} ${{ inputs.backend_name }}-source ${{ inputs.compile_script_args || '' }}
 
       - name: Print ccache statistics
         run: ccache -sv
@@ -163,7 +167,6 @@ jobs:
           key: Backends_${{ inputs.backend_name }}_${{ inputs.container_name }}_${{ github.sha }}
 
       - name: Keep only one cache besides the one from this job
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -175,7 +178,6 @@ jobs:
 
       - name: Run regression tests for ${{ inputs.backend_name }} interface code
         if: ${{ inputs.test_interface_directory }}
-        shell: bash
         working-directory: ${{ inputs.test_interface_directory }}
         env:
           VMDNORLWRAP: 1
@@ -195,7 +197,6 @@ jobs:
 
       - name: Run regression tests for library code with ${{ inputs.backend_name }}
         if: ${{ inputs.test_lib_directory }}
-        shell: bash
         working-directory: ${{ inputs.test_lib_directory }}
         env:
           VMDNORLWRAP: 1
@@ -214,9 +215,8 @@ jobs:
             ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.out
 
       - name: Run regression tests for library code with ${{ inputs.backend_name }} (binary restarts)
-        # Skipping GROMACS, because its restarts are always binary anyway
-        if: inputs.test_lib_directory != '' && inputs.backend_name != 'GROMACS-main'
-        shell: bash
+        # Skipping GROMACS (its cpt files are always binary anyway) and NAMD (Colvars binary restarts not really used)
+        if: inputs.test_lib_directory != '' && !contains(inputs.backend_name, 'GROMACS') && !contains(inputs.backend_name, 'NAMD')
         working-directory: ${{ inputs.test_lib_directory }}
         env:
           COLVARS_BINARY_RESTART: 1

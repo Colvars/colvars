@@ -491,7 +491,7 @@ namespace UIestimator {
 
             oneD_pmf.set_value(lowerboundary, 0);
             last_position = lowerboundary;
-            for (i = lowerboundary[0] + width[0]; i < upperboundary[0] + EPSILON; i += width[0]) {
+            for (i = lowerboundary[0] + width[0]; i < upperboundary[0] + EPSILON; i += width[0]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
                 position[0] = i + EPSILON;
                 if (restart == false || input_count.get_value(last_position) == 0) {
                     dG = oneD_pmf.get_value(last_position) + grad.get_value(last_position)[0] * width[0];
@@ -505,7 +505,7 @@ namespace UIestimator {
                 last_position[0] = i + EPSILON;
             }
 
-            for (i = lowerboundary[0]; i < upperboundary[0] + EPSILON; i += width[0]) {
+            for (i = lowerboundary[0]; i < upperboundary[0] + EPSILON; i += width[0]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
                 position[0] = i + EPSILON;
                 oneD_pmf.set_value(position, oneD_pmf.get_value(position) - min);
             }
@@ -522,7 +522,7 @@ namespace UIestimator {
                                                                 "PMF file");
 
             std::vector<double> position(1, 0);
-            for (double i = lowerboundary[0]; i < upperboundary[0] + EPSILON; i += width[0]) {
+            for (double i = lowerboundary[0]; i < upperboundary[0] + EPSILON; i += width[0]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
                 ofile_pmf << i << " ";
                 position[0] = i + EPSILON;
                 ofile_pmf << oneD_pmf.get_value(position) << std::endl;
@@ -564,8 +564,8 @@ namespace UIestimator {
                 }
 
                 std::vector<double> ii(dimension,0);
-                for (double i = loop_flag[0] - 10; i < loop_flag[0] + 10 + EPSILON; i+= width[0]) {
-                    for (double j = loop_flag[1] - 10; j< loop_flag[1] + 10 + EPSILON; j+=width[1]) {
+                for (double i = loop_flag[0] - 10; i < loop_flag[0] + 10 + EPSILON; i+= width[0]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
+                    for (double j = loop_flag[1] - 10; j< loop_flag[1] + 10 + EPSILON; j+=width[1]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
                         ii[0] = i;
                         ii[1] = j;
                         ofile_internal << i <<" "<<j<<" "<< distribution_x_y.get_value(loop_flag,ii)<< " ";
