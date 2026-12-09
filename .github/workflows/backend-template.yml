@@ -63,6 +63,11 @@ on:
         description: "Relative path of the compiled executable"
         required: true
         type: string
+      gpu_resident:
+        description: "Run the NAMD tests in GPU-resident mode (sets GPUresident=yes)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   test_backends:
@@ -73,6 +78,8 @@ jobs:
       # OpenMPI transport settings suitable for GH VMs
       OMPI_MCA_mtl: "^ofi"
       OMPI_MCA_btl: "vader,self"
+      # Read by the NAMD test scripts, which expect "yes" or "no"
+      GPUresident: ${{ inputs.gpu_resident && 'yes' || 'no' }}
     # GitHub-hosted runners define a "container:" option, whereas self-hosted runners use the Apptainer command as their shell below
     container: ${{ !contains(fromJSON(inputs.runner_labels), 'self-hosted') && fromJSON(format('{{"image":"ghcr.io/colvars/devel-containers:{0}","options":"--user 1001:1001"}}', inputs.container_name)) || null }}
     defaults:
