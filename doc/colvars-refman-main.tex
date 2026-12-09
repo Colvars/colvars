@@ -7337,16 +7337,11 @@ Similar to the output file specified by the \texttt{FILE} option in the PLUMED i
 
 \cvsubsec{Force-Kernel eABF (FK-eABF)}{sec:colvarbias_fk}
 
-Force-Kernel eABF (FK-eABF) is a variant of extended-system ABF
-(\ref{sec:colvarbias_abf_extended}) that replaces the histogram-based
-mean-force accumulator of conventional eABF with a compressed population of
-Gaussian \emph{force kernels}, each storing a local running-mean generalized
-force.
-The biasing force is recovered at the current value of the extended variable by
-Nadaraya--Watson kernel regression over this population, which yields smooth
-mean-force estimates from the earliest stages of a simulation without a
-minimum-count threshold. The method is described in
-reference~\cite{Kang2026}.
+Force-Kernel eABF (FK-eABF) is extended-system ABF
+(\ref{sec:colvarbias_abf_extended}) with Gaussian \emph{force kernels} in place of a
+grid: each kernel holds the mean force of the samples it has absorbed, and the biasing
+force is a kernel-weighted average of these means, applied with no minimum number of
+samples. The method is described in reference~\cite{Kang2026}.
 
 Every \refkey{pace}{fk|pace} steps, a force sample taken at the biased coordinate
 $\boldsymbol{\lambda}$ (the extended coordinate, or the colvar itself when it has none) is
@@ -7373,9 +7368,10 @@ $n_{\mathrm{eff}} = (\sum_k N_k)^2 / \sum_k N_k^2$ effective samples, down to
 where both terms are computed from a copy of the kernels that is frozen between refreshes,
 every \refkey{refreshStride}{fk|refreshStride} steps. The second term, with $\gamma$ given
 by \refkey{biasFactor}{fk|biasFactor}, drives the coordinate away from regions already
-sampled and fades as the sampled density $Z$ flattens; $Z_0$ is the median density at the
-kernel centers. The applied force is not, in general, the gradient of a potential, so the
-bias energy reported by FK-eABF is zero. On a periodic axis the mean of
+sampled and fades as the sampled density $Z$ flattens; $Z_0$ is the median density at up to
+\refkey{z0SampleCap}{fk|z0SampleCap} of the frozen kernel centers. The applied force is not,
+in general, the gradient of a potential, so the bias energy reported by FK-eABF is zero.
+On a periodic axis the mean of
 $\hat{\mathbf{g}}$ along each closed loop that the kernels cover is subtracted
 (\refkey{zeroMeanPeriodic}{fk|zeroMeanPeriodic}), the multidimensional analogue of the
 zero-mean correction ABF applies to one-dimensional periodic grids. Coordinates and
@@ -7397,24 +7393,18 @@ A \texttt{fk \{...\}} block is defined as follows, where \texttt{phi} is a colva
 \begin{cvexampleinput}
 \-fk~\{\\
 \-~~colvars~~~~~~~~~phi\\
-\-~~updateBias~~~~~~on\\
 \-~~biasFactor~~~~~~10.0\\
 \-~~sigma0~~~~~~~~~~10.0\\
 \-~~sigmaMin~~~~~~~~5.0\\
-\-~~CZARestimator~~~on\\
 \-\}
 \end{cvexampleinput}
 
-To recover the free energy of $\xi$, FK-eABF provides the corrected z-averaged
-restraint (CZAR) estimator of eABF
-(\ref{sec:colvarbias_ti_ext_czar}), controlled with
-\refkey{CZARestimator}{fk|czar}. As in eABF, it is enabled by default when at
-least one geometric extended colvar is present and disabled otherwise. The CZAR
-density correction is used only on geometric extended colvars; on the others the mean
-generalized force is used without it. The current snapshot is overwritten in
-\outputName\texttt{.}\textit{name}\texttt{.czar}; with
-\refkey{historyFreq}{fk|historyFreq}, snapshots are also appended as frames to the
-corresponding \texttt{.czar.hist} file.
+To recover the free energy, FK-eABF provides the corrected z-averaged restraint (CZAR)
+estimator of eABF (\ref{sec:colvarbias_ti_ext_czar}), controlled with
+\refkey{CZARestimator}{fk|czar}. Its density correction is used only on geometric
+extended colvars; on the others the mean generalized force is used without it. The
+free energy is computed from the file it writes by the separate program
+\texttt{czar\_integrate}.
 
 \cvsubsubsec{Implementation notes}{sec:colvarbias_fk_notes}
 \begin{itemize}
@@ -7464,11 +7454,9 @@ The \texttt{fk} block supports the following options:
     Number of steps between refreshes of the applied (frozen) bias field}{%
     positive integer}{%
     500}{%
-    Between refreshes the kernel population driving the applied bias is frozen
-    in time; the direct Nadaraya--Watson force still varies with the current
-    coordinate. No force is applied before the first refresh that finds deposited
-    kernels. Both populations are saved in the state file, so a restart need not fall on a refresh
-    step.}
+    Between refreshes the kernels that give the applied bias are frozen; the force
+    still varies with the current coordinate. No force is applied before the first
+    refresh that finds deposited kernels. A restart need not fall on a refresh step.}
 
 \item %
   \labelkey{fk|biasFactor}
@@ -7508,15 +7496,12 @@ The \texttt{fk} block supports the following options:
     Smallest bandwidth of the force kernels, in the units of each colvar}{%
     positive decimal, or one value per colvar}{%
     none}{%
-    At each refresh the bandwidths follow Silverman's rule with the effective number of
-    samples of each kernel population (unless \texttt{noSilverman} is on), shrinking as
-    the samples spread over more kernels, down to \texttt{sigmaMin} if it is given, as with
+    The bandwidths shrink by Silverman's rule down to this value, as with
     \refkey{gaussianSigmaMin}{opes_metad|sigma_min} in OPES.  Setting it is
     recommended, and needed for efficiency with three or more colvars: without it the
     bandwidths keep shrinking and the kernel populations keep growing, so the run
-    slows down and covers the colvars more slowly, although the estimate stays
-    correct.  On a periodic colvar it may
-    not exceed the width cap described above.}
+    slows down.  On a periodic colvar it may not exceed the width cap described
+    above.}
 
 \item %
   \labelkey{fk|czar}
@@ -7525,13 +7510,14 @@ The \texttt{fk} block supports the following options:
     Whether to accumulate the CZAR free-energy estimator}{%
     boolean}{%
     \texttt{on} for geometric extended FK; otherwise \texttt{off}}{%
-    When \texttt{on}, the kernels of the CZAR estimator (the force samples recorded at
-    $z$) are written to \outputName\texttt{.}\textit{name}\texttt{.czar}.  The separate
-    program \texttt{czar\_integrate}, distributed with the FK-eABF source
-    (\url{https://github.com/chrisalkang/fk-eabf}), applies the density correction of CZAR
-    and integrates the gradient; it reads from the file header which axes take the
-    correction, since only geometric extended colvars do.
-    An explicit \texttt{on} or \texttt{off} overrides the conditional default.}
+    As in eABF, it is on when at least one colvar is geometric extended; an explicit
+    \texttt{on} or \texttt{off} overrides this.  When \texttt{on}, the kernels of the
+    force samples recorded at $z$ are written to
+    \outputName\texttt{.}\textit{name}\texttt{.czar}, overwritten at each output.  The
+    separate program \texttt{czar\_integrate}, distributed with the FK-eABF source
+    (\url{https://github.com/chrisalkang/fk-eabf}), applies the density correction and
+    integrates the gradient; it reads from the file header which axes take the
+    correction.}
 
 \item %
   \labelkey{fk|historyFreq}
@@ -7540,13 +7526,11 @@ The \texttt{fk} block supports the following options:
     Frequency (in steps) of the appended CZAR history}{%
     non-negative integer}{%
     0}{%
-    When greater than zero, a self-describing, explicitly framed CZAR snapshot
-    is appended to \texttt{.czar.hist} every \texttt{historyFreq} steps. This
-    requires \refkey{CZARestimator}{fk|czar} to resolve to \texttt{on} and a
-    positive \texttt{outputFreq}, of which it must be a multiple.  Each frame holds
-    the complete kernel population.  Like other output files, an existing
-    \texttt{.czar.hist} is backed up when a new run opens it, so a run continued
-    under the same output name starts a new history file.}
+    When greater than zero, a complete snapshot of the CZAR kernels is appended to
+    \texttt{.czar.hist} every \texttt{historyFreq} steps.  This requires
+    \refkey{CZARestimator}{fk|czar} on and a positive \texttt{outputFreq}, of which it
+    must be a multiple.  A run continued under the same output name starts a new
+    history file (the old one is backed up).}
 
 \item %
   \labelkey{fk|thresh}
@@ -7558,7 +7542,7 @@ The \texttt{fk} block supports the following options:
     A new sample is absorbed into the nearest kernel whose center lies within
     \texttt{thresh} merge bandwidths, which then absorbs any neighbor within the same
     distance; otherwise it spawns a new kernel.  The default should not normally be
-    changed: larger values merge too much, and smaller ones only cost memory and time.}
+    changed.}
 
 \item %
   \labelkey{fk|adaptiveSigmaStride}
@@ -7576,20 +7560,14 @@ The \texttt{fk} block supports the following options:
   \labelkey{fk|zeroMeanPeriodic}
   \keydef
     {zeroMeanPeriodic}{\texttt{fk}}{%
-    Subtract the mean of the applied field along each periodic axis}{%
+    Subtract the mean of the mean-force estimate around each periodic axis}{%
     boolean}{%
     \texttt{on} for at most two colvars, \texttt{off} otherwise}{%
-    On each periodic axis, the mean of the mean-force estimate along that axis is
-    computed (by quadrature over the frozen kernels, for every slice of the other
-    coordinates that the field spans) and subtracted from the estimate, so that the
-    estimate averages to zero around every periodic loop that the frozen kernels
-    cover; a loop they cover only in part is left unchanged.  Without it a constant
-    offset in the estimate drives the extended coordinate around the loop and is
-    read back as mean force.  This removes the net drive around each periodic loop;
-    it does not make a multidimensional field conservative.  The free-energy
-    estimators are not affected.  The cost per refresh grows quickly with dimension,
-    hence the default.  When the bias has a periodic colvar, a state file written with
-    the other setting is refused on restart.}
+    On each periodic axis, the mean of the mean-force estimate around each loop that
+    the frozen kernels cover in full is subtracted from the estimate, so that a
+    constant offset does not drive the coordinate around the period.  The free-energy
+    estimators are not affected.  The cost grows quickly with the number of colvars,
+    hence the default.}
 
 \item %
   \labelkey{fk|maxForce}
@@ -7637,12 +7615,11 @@ The \texttt{fk} block supports the following options:
     Keep the bandwidths at the base bandwidth}{%
     boolean}{%
     \texttt{off}}{%
-    By default the bandwidths shrink by Silverman's rule as the samples spread, down to
-    \refkey{sigmaMin}{fk|sigmaMin}.  With this keyword the merge bandwidth stays at
-    \refkey{sigma0}{fk|sigma0}: the kernels of the applied bias keep that width, and
-    those of the CZAR estimator start from it and widen with the spread of the samples
-    they absorb.  It is meant for tests; for a constant width, set \texttt{sigmaMin} equal
-    to \texttt{sigma0}.}
+    The merge bandwidth stays at \refkey{sigma0}{fk|sigma0} instead of shrinking by
+    Silverman's rule: the kernels of the applied bias keep that width, and those of the
+    CZAR estimator start from it and widen with the spread of the samples they absorb.
+    It is meant for tests; for a constant width of the kernels of the applied bias, set
+    \texttt{sigmaMin} equal to \texttt{sigma0}.}
 
 \item %
   \labelkey{fk|sigmaMaxFactor}
@@ -7672,9 +7649,8 @@ The \texttt{fk} block supports the following options:
     Number of kernel centers used for the density scale of the exploration term}{%
     0, or an integer not smaller than 8}{%
     256}{%
-    The density scale is the median density at up to this many kernel centers, chosen
-    so that the choice does not depend on the order in which the kernels are stored;
-    0 uses all centers.  The value is part of the configuration that a restart checks.}
+    The density scale $Z_0$ is the median density at up to this many frozen kernel
+    centers; 0 uses all of them.}
 
 \item %
   \labelkey{fk|smp}
@@ -7697,10 +7673,12 @@ temperature when the bias was initialized), because the kernel pools hold mean
 forces and densities of the temperature at which they were collected; for the same
 reason a change of the target temperature during the run stops it with an error.
 \texttt{maxForce}, \texttt{muxClamp}, \texttt{nlistSkin}, \texttt{smp},
-\texttt{updateBias}, \texttt{outputFreq} and \texttt{historyFreq} may change between
-runs; the other keywords of this section may not.  Write the state at the same steps as the
-back-end's restart files\cvnamdonly{ (\texttt{colvarsRestartFrequency} equal to
-\texttt{restartfreq})}, or the restart is refused.  A colvar,
+\texttt{updateBias}, \texttt{outputEnergy}, \texttt{outputFreq} and
+\texttt{historyFreq} may change between runs; the other keywords of this section may
+not.  Write the state at the same steps as the back-end's restart
+files\cvnamdonly{ (\texttt{colvarsRestartFrequency} equal to \texttt{restartfreq})}.
+Colvars refuses a state from another step only when a colvar has moved by more than
+half its \texttt{width}, so such a state can pass unnoticed.  A colvar,
 extended coordinate or force that is not finite stops the run.
 
 \cvsubsec{Harmonic restraints}{sec:colvarbias_harmonic}
