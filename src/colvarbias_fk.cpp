@@ -95,10 +95,10 @@ public:
     std::ios::fmtflags const base = flags & std::ios::basefield;
     if (field == std::ios::scientific) format_ = std::chars_format::scientific;
     else if (field == std::ios::fixed) format_ = std::chars_format::fixed;
-    else if (field != std::ios::fmtflags(0)) return;   // hexfloat
+    else if (field != std::ios::fmtflags()) return;   // hexfloat
     std::streamsize const precision = os.precision();
     fast_ = precision >= 0 && precision <= max_precision && os.width() == 0 &&
-            (base == std::ios::dec || base == std::ios::fmtflags(0)) &&
+            (base == std::ios::dec || base == std::ios::fmtflags()) &&
             !(flags & (std::ios::showpos | std::ios::showpoint | std::ios::uppercase)) &&
             os.getloc() == std::locale::classic();
     precision_ = static_cast<int>(precision);
