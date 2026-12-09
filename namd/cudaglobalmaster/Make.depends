@@ -1,66 +1,3 @@
-obj/libcudaglobalmastercolvars/colvarproxy_namd.o: \
-	obj/libcudaglobalmastercolvars/.exists \
-	src/colvarproxy_namd.C \
-	src/colvarproxy_namd.h \
-	src/colvarproxy_namd_version.h \
-	src/GlobalMasterColvars.h \
-	colvars/src/colvar_gpu_support.h \
-	colvars/src/colvar_rotation_derivative.h \
-	colvars/src/colvaratoms.h \
-	colvars/src/colvaratoms_gpu.h \
-	colvars/src/colvardeps.h \
-	colvars/src/colvarmodule.h \
-	colvars/src/colvarparams.h \
-	colvars/src/colvarparse.h \
-	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
-	colvars/src/colvars_system.h \
-	colvars/src/colvars_version.h \
-	colvars/src/colvarscript.h \
-	colvars/src/colvarscript_commands.h \
-	colvars/src/colvarscript_commands_bias.h \
-	colvars/src/colvarscript_commands_colvar.h \
-	colvars/src/colvartypes.h \
-	colvars/src/colvarvalue.h \
-	plugins/include/molfile_plugin.h \
-	plugins/include/vmdplugin.h \
-	src/CudaGlobalMasterClient.h \
-	src/CudaRecord.h \
-	src/CudaUtils.h \
-	src/GridForceGrid.h \
-	src/GromacsTopFile.h \
-	src/GroupRestraintsParam.h \
-	src/HipDefines.h \
-	src/Hydrogen.h \
-	src/InfoStream.h \
-	src/Lattice.h \
-	src/MGridforceParams.h \
-	src/MStream.h \
-	src/Molecule.h \
-	src/NamdTypes.h \
-	src/PDB.h \
-	src/PDBData.h \
-	src/ReadAmberParm.h \
-	src/ResizeArray.h \
-	src/ResizeArrayRaw.h \
-	src/ScriptTcl.h \
-	src/SimParameters.h \
-	src/SortableResizeArray.h \
-	src/Tensor.h \
-	src/UniqueSet.h \
-	src/UniqueSetRaw.h \
-	src/Vector.h \
-	src/common.h \
-	src/fstream_namd.h \
-	src/imd.h \
-	src/parm.h \
-	src/structures.h
-	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_namd.o $(COPTC) src/colvarproxy_namd.C
 obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/namd/cudaglobalmaster/colvarproxy_cudaglobalmaster.C \
@@ -75,12 +12,6 @@ obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.h \
@@ -89,25 +20,27 @@ obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	colvars/src/colvarscript_commands_colvar.h \
 	colvars/src/colvartypes.h \
 	colvars/src/colvarvalue.h \
+	inc/Node.decl.h \
 	plugins/include/molfile_plugin.h \
 	plugins/include/vmdplugin.h \
+	src/BOCgroup.h \
 	src/CudaGlobalMasterClient.h \
 	src/CudaRecord.h \
 	src/CudaUtils.h \
+	src/GpuResidentOptions.h \
 	src/GridForceGrid.h \
 	src/GromacsTopFile.h \
 	src/GroupRestraintsParam.h \
 	src/HipDefines.h \
 	src/Hydrogen.h \
-	src/InfoStream.h \
 	src/Lattice.h \
 	src/MGridforceParams.h \
 	src/MStream.h \
 	src/Molecule.h \
 	src/NamdTypes.h \
-	src/PDB.h \
-	src/PDBData.h \
-	src/ReadAmberParm.h \
+	src/Node.h \
+	src/ProcessorPrivate.h \
+	src/Random.h \
 	src/ResizeArray.h \
 	src/ResizeArrayRaw.h \
 	src/ScriptTcl.h \
@@ -117,12 +50,94 @@ obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	src/UniqueSet.h \
 	src/UniqueSetRaw.h \
 	src/Vector.h \
+	src/colvarproxy_namd.h \
+	src/colvarproxy_namd_version.h \
+	src/common.h \
+	src/imd.h \
+	src/main.h \
+	src/structures.h
+	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o $(COPTC) colvars/namd/cudaglobalmaster/colvarproxy_cudaglobalmaster.C
+obj/libcudaglobalmastercolvars/colvarproxy_namd_cudagm.o: \
+	obj/libcudaglobalmastercolvars/.exists \
+	colvars/namd/cudaglobalmaster/colvarproxy_namd_cudagm.C \
+	colvars/src/colvar.h \
+	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_rotation_derivative.h \
+	colvars/src/colvaratoms.h \
+	colvars/src/colvaratoms_gpu.h \
+	colvars/src/colvarbias.h \
+	colvars/src/colvardeps.h \
+	colvars/src/colvarmodule.h \
+	colvars/src/colvarparams.h \
+	colvars/src/colvarparse.h \
+	colvars/src/colvarproxy.h \
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h \
+	colvars/src/colvarvalue.h \
+	inc/DataExchanger.decl.h \
+	inc/Node.decl.h \
+	lepton/include/Lepton.h \
+	lepton/include/lepton/CompiledExpression.h \
+	lepton/include/lepton/CustomFunction.h \
+	lepton/include/lepton/Exception.h \
+	lepton/include/lepton/ExpressionProgram.h \
+	lepton/include/lepton/ExpressionTreeNode.h \
+	lepton/include/lepton/Operation.h \
+	lepton/include/lepton/ParsedExpression.h \
+	lepton/include/lepton/Parser.h \
+	lepton/include/lepton/windowsIncludes.h \
+	plugins/include/molfile_plugin.h \
+	plugins/include/vmdplugin.h \
+	src/BOCgroup.h \
+	src/ConfigList.h \
+	src/Controller.h \
+	src/CudaRecord.h \
+	src/DataExchanger.h \
+	src/Debug.h \
+	src/GlobalMaster.h \
+	src/GlobalMasterColvars.h \
+	src/GpuResidentOptions.h \
+	src/GridForceGrid.h \
+	src/GridForceGrid.inl \
+	src/GromacsTopFile.h \
+	src/GroupRestraintsParam.h \
+	src/HipDefines.h \
+	src/Hydrogen.h \
+	src/InfoStream.h \
+	src/Lattice.h \
+	src/MGridforceParams.h \
+	src/MStream.h \
+	src/Molecule.h \
+	src/NamdState.h \
+	src/NamdTypes.h \
+	src/Node.h \
+	src/PDB.h \
+	src/PDBData.h \
+	src/Pointer.h \
+	src/ProcessorPrivate.h \
+	src/Random.h \
+	src/ReadAmberParm.h \
+	src/ReductionMgr.h \
+	src/ResizeArray.h \
+	src/ResizeArrayRaw.h \
+	src/ScriptTcl.h \
+	src/SimParameters.h \
+	src/SortableResizeArray.h \
+	src/Tensor.h \
+	src/UniqueSet.h \
+	src/UniqueSetRaw.h \
+	src/Vector.h \
+	src/colvarproxy_namd.C \
+	src/colvarproxy_namd.h \
+	src/colvarproxy_namd_version.h \
 	src/common.h \
 	src/fstream_namd.h \
 	src/imd.h \
+	src/main.h \
 	src/parm.h \
 	src/structures.h
-	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o $(COPTC) colvars/namd/cudaglobalmaster/colvarproxy_cudaglobalmaster.C
+	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_namd_cudagm.o $(COPTC) colvars/namd/cudaglobalmaster/colvarproxy_namd_cudagm.C
 obj/libcudaglobalmastercolvars/colvar.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar.cpp \
@@ -141,12 +156,6 @@ obj/libcudaglobalmastercolvars/colvar.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -175,12 +184,6 @@ obj/libcudaglobalmastercolvars/colvaratoms.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -201,12 +204,6 @@ obj/libcudaglobalmastercolvars/colvaratoms_gpu.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -235,12 +232,6 @@ obj/libcudaglobalmastercolvars/colvarbias.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -272,12 +263,6 @@ obj/libcudaglobalmastercolvars/colvarbias_abf.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -307,12 +292,6 @@ obj/libcudaglobalmastercolvars/colvarbias_abmd.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -340,12 +319,6 @@ obj/libcudaglobalmastercolvars/colvarbias_alb.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -374,12 +347,6 @@ obj/libcudaglobalmastercolvars/colvarbias_histogram.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -410,12 +377,6 @@ obj/libcudaglobalmastercolvars/colvarbias_histogram_reweight_amd.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -445,12 +406,6 @@ obj/libcudaglobalmastercolvars/colvarbias_meta.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -479,12 +434,6 @@ obj/libcudaglobalmastercolvars/colvarbias_restraint.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -513,12 +462,6 @@ obj/libcudaglobalmastercolvars/colvarbias_opes.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -550,12 +493,6 @@ obj/libcudaglobalmastercolvars/colvarcomp.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -586,12 +523,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_angles.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -622,12 +553,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_alchlambda.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -659,12 +584,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_apath.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -696,12 +615,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_coordnums.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -734,12 +647,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_distances.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -771,12 +678,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_gpath.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -808,12 +709,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_protein.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -844,12 +739,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_rotations.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -880,12 +769,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_volmaps.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -916,12 +799,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_combination.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -953,12 +830,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_neuralnetwork.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -990,12 +861,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_torchann.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1020,12 +885,6 @@ obj/libcudaglobalmastercolvars/colvar_neuralnetworkcompute.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1050,12 +909,6 @@ obj/libcudaglobalmastercolvars/colvardeps.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1073,12 +926,6 @@ obj/libcudaglobalmastercolvars/colvargrid.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -1106,6 +953,8 @@ obj/libcudaglobalmastercolvars/colvargrid_integrate.o: \
 	colvars/src/colvarmodule.h \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
+	colvars/src/colvarproxy.h \
+	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
 	colvars/src/colvarvalue.h \
@@ -1148,12 +997,6 @@ obj/libcudaglobalmastercolvars/colvarmodule.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_memstream.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
@@ -1208,12 +1051,6 @@ obj/libcudaglobalmastercolvars/colvarproxy.o: \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.cpp \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.h \
@@ -1237,24 +1074,28 @@ obj/libcudaglobalmastercolvars/colvarproxy_io.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar_gpu_support.h \
 	colvars/src/colvarmodule.h \
+	colvars/src/colvarproxy.h \
 	colvars/src/colvarproxy_io.cpp \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvars_version.h
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_io.o $(COPTC) colvars/src/colvarproxy_io.cpp
 obj/libcudaglobalmastercolvars/colvarproxy_replicas.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar_gpu_support.h \
 	colvars/src/colvarmodule.h \
+	colvars/src/colvarproxy.h \
 	colvars/src/colvarproxy_replicas.cpp \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvars_version.h
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_replicas.o $(COPTC) colvars/src/colvarproxy_replicas.cpp
 obj/libcudaglobalmastercolvars/colvarproxy_system.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar_gpu_support.h \
 	colvars/src/colvarmodule.h \
+	colvars/src/colvarproxy.h \
 	colvars/src/colvarproxy_system.cpp \
-	colvars/src/colvarproxy_system.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h
@@ -1270,13 +1111,7 @@ obj/libcudaglobalmastercolvars/colvarproxy_tcl.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
 	colvars/src/colvarproxy_tcl.cpp \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1286,18 +1121,22 @@ obj/libcudaglobalmastercolvars/colvarproxy_gpu.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar_gpu_support.h \
 	colvars/src/colvarmodule.h \
+	colvars/src/colvarproxy.h \
 	colvars/src/colvarproxy_gpu.cpp \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvars_version.h
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_gpu.o $(COPTC) colvars/src/colvarproxy_gpu.cpp
 obj/libcudaglobalmastercolvars/colvarproxy_volmaps.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar_gpu_support.h \
 	colvars/src/colvarmodule.h \
 	colvars/src/colvarmodule_utils.h \
+	colvars/src/colvarproxy.h \
 	colvars/src/colvarproxy_volmaps.cpp \
-	colvars/src/colvarproxy_volmaps.h \
-	colvars/src/colvars_version.h
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarproxy_volmaps.o $(COPTC) colvars/src/colvarproxy_volmaps.cpp
 obj/libcudaglobalmastercolvars/colvarscript.o: \
 	obj/libcudaglobalmastercolvars/.exists \
@@ -1307,12 +1146,6 @@ obj/libcudaglobalmastercolvars/colvarscript.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.cpp \
@@ -1333,12 +1166,6 @@ obj/libcudaglobalmastercolvars/colvarscript_commands.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.h \
@@ -1369,12 +1196,6 @@ obj/libcudaglobalmastercolvars/colvarscript_commands_bias.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.h \
@@ -1404,12 +1225,6 @@ obj/libcudaglobalmastercolvars/colvarscript_commands_colvar.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvarscript.h \
@@ -1451,12 +1266,6 @@ obj/libcudaglobalmastercolvars/colvartypes.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.cpp \
@@ -1498,12 +1307,6 @@ obj/libcudaglobalmastercolvars/colvar_gpu_calc.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1526,12 +1329,6 @@ obj/libcudaglobalmastercolvars/colvar_rotation_derivative.o: \
 	colvars/src/colvar_rotation_derivative.h \
 	colvars/src/colvarmodule.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \
@@ -1601,12 +1398,6 @@ obj/libcudaglobalmastercolvars/colvarcomp_coordnums_kernel.o: \
 	colvars/src/colvarparams.h \
 	colvars/src/colvarparse.h \
 	colvars/src/colvarproxy.h \
-	colvars/src/colvarproxy_gpu.h \
-	colvars/src/colvarproxy_io.h \
-	colvars/src/colvarproxy_replicas.h \
-	colvars/src/colvarproxy_system.h \
-	colvars/src/colvarproxy_tcl.h \
-	colvars/src/colvarproxy_volmaps.h \
 	colvars/src/colvars_system.h \
 	colvars/src/colvars_version.h \
 	colvars/src/colvartypes.h \

@@ -142,7 +142,7 @@ add_library(
   colvarproxy_cudaglobalmaster.C
   colvarproxy_cudaglobalmaster_kernel.h
   colvarproxy_cudaglobalmaster_kernel.cu
-  ${NAMD_DIR}/src/colvarproxy_namd.C
+  colvarproxy_namd_cudagm.C
   ${LEPTON_SOURCES}
   ${COLVARS_SOURCES}
   ${COLVARS_CUDA_HEADER}
@@ -176,8 +176,8 @@ if(USE_HIP)
   set_property(TARGET cudaglobalmastercolvars PROPERTY LANGUAGE HIP)
   set_source_files_properties(${COLVARS_SOURCES} PROPERTIES LANGUAGE CXX)
   set_source_files_properties(${LEPTON_SOURCES} PROPERTIES LANGUAGE CXX)
-  set_source_files_properties(${NAMD_DIR}/src/colvarproxy_namd.C PROPERTIES LANGUAGE CXX)
   set_source_files_properties(colvarproxy_cudaglobalmaster.C PROPERTIES LANGUAGE CXX)
   set_source_files_properties(colvarproxy_cudaglobalmaster_kernel.cu PROPERTIES LANGUAGE HIP)
+  set_source_files_properties(colvarproxy_namd_cudagm.C PROPERTIES LANGUAGE CXX)
   set_source_files_properties(${COLVARS_CUDA_SOURCE} PROPERTIES LANGUAGE HIP)
 endif()
