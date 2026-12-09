@@ -52,7 +52,9 @@ typedef void * replicas_mpi_comm_t;
 #endif
 
 #if defined(NAMD_TCL) || defined(VMDTCL)
+#ifndef COLVARS_TCL
 #define COLVARS_TCL
+#endif
 #endif
 
 #ifdef COLVARS_TCL
