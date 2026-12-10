@@ -65,7 +65,8 @@ COLVARSPLUGINCUDAOBJSRAW = \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_coordnums_kernel.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvartypes_kernel.o
 COLVARSCUDAGMPLUGINOBJSRAW = \
-	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarproxy_cudaglobalmaster.o
+	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarproxy_cudaglobalmaster.o \
+	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarproxy_namd_cudagm.o
 COLVARSCUDAGMPLUGINCUDAOBJSRAW = \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarproxy_cudaglobalmaster_kernel.o
 
