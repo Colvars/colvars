@@ -1209,7 +1209,7 @@ public:
 
 /// \brief Colvar component: temperature scaling factor alpha, where the engine
 /// uses the potential energy U/alpha (equivalent to sampling configurations at
-/// temperature alpha*T), e.g. for tempering ABF (tABF)
+/// temperature alpha*T), e.g. driven by extended-Lagrangian ABF
 class colvar::temperature_scaling
   : public colvar::external_parameter
 {
