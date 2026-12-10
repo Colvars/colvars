@@ -393,7 +393,7 @@ int colvar::cvc::setup()
 {
   int error_code = COLVARS_OK;
   if (is_enabled(f_cvc_reusing_cvcs)) {
-    if (cvmodule->proxy->get_smp_mode() != colvarproxy_smp::smp_mode_t::none) {
+    if (cvmodule->proxy->get_smp_mode() != colvarproxy::smp_mode_t::none) {
       error_code |= cvmodule->error(
           "reusable components are currently not compatible with SMP object-based parallelism"
           "(\"smp on\" or \"smp cvcs\"); please disable it by using \"smp off\" as a global "
