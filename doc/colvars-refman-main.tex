@@ -3295,18 +3295,18 @@ These components require a version of NAMD that supports them.
 
 The \texttt{temperatureScaling} block defines a component returning the factor $\alpha$ by which
 the potential energy $U$ is divided in NAMD: configurations are then sampled as at the temperature $\alpha T$.
-When driven by extended-Lagrangian dynamics and biased by ABF
-(\ref{sec:colvarbias_abf}), this implements tempering ABF (tABF), where the force on $\alpha$ is
-$-\partial (U / \alpha) / \partial \alpha = U / \alpha^2$.
-The allowed range of $\alpha$ is set in NAMD (\texttt{tabfAlphaMin}, \texttt{tabfAlphaMax}); the colvar
+When $\alpha$ is driven by extended-Lagrangian dynamics and biased by ABF
+(\ref{sec:colvarbias_abf}), the force on $\alpha$ is
+$-\partial (U / \alpha) / \partial \alpha = U / \alpha^2$:
+the combination of temperature scaling and ABF applied to the scaling factor is the tempering ABF (tABF) method.
+The allowed range of $\alpha$ is set in NAMD (\texttt{temperatureScalingMinFactor}, \texttt{temperatureScalingMaxFactor}); the colvar
 uses exactly this range, and \refkey{reflectingLowerBoundary}{colvar|reflectingLowerBoundary} and
 \refkey{reflectingUpperBoundary}{colvar|reflectingUpperBoundary} are enabled by default and may not be disabled.
-Driving $\alpha$ requires \texttt{tabf on}, as well as
+Driving $\alpha$ requires \texttt{temperatureScaling on} in the NAMD configuration, as well as
 \texttt{nonbondedFrequency}, \texttt{fullElectFrequency} and \texttt{globalMasterFrequency} equal to 1.
 The CZAR and UI estimators of ABF are not available while $\alpha$ is driven, because they assume
 a constant temperature.
-The keyword \texttt{tabfAlpha} is a deprecated synonym of \texttt{temperatureScaling}.
-This component requires a version of NAMD that supports tABF.
+This component requires a version of NAMD that supports temperature scaling.
 } % end of \cvnamdonly
 
 \cvsubsubsec{\texttt{alchFlambda}: Force on the alchemical lambda parameter.}{sec:cvc_alchFlambda}
