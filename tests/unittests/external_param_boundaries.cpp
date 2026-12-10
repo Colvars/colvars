@@ -1,6 +1,6 @@
 // Tests of the parameters controlled by the engine (externalParameter and derived
 // components), using a stub proxy that exposes a temperatureScaling parameter
-// (as in tABF) with boundaries [0.97, 2.03]
+// (a temperature scaling factor) with boundaries [0.97, 2.03]
 
 #include <iostream>
 #include <string>
@@ -61,7 +61,7 @@ public:
   int request_driven_external_param(int index, int freq) override
   {
     if (reject_frequency) {
-      return cvmodule->error("Error: tABF requires a different energy schedule.",
+      return cvmodule->error("Error: temperature scaling requires a different energy schedule.",
                              COLVARS_INPUT_ERROR);
     }
     return colvarproxy_stub::request_driven_external_param(index, freq);
@@ -178,7 +178,6 @@ int main()
              "upperBoundary 2.02 for temperatureScaling differs from the maximum value "
              "allowed by the engine, 2.03");
   check_case("explicit soft boundaries", "hardLowerBoundary off\nhardUpperBoundary off\n", "", false);
-  check_case("deprecated keyword", "", "", true, "tabfAlpha {}");
   check_case("generic keyword", "", "", true, "externalParameter {\n parameter temperatureScaling\n}");
   check_case("scaled component has no intrinsic boundaries", "", "", false,
              "temperatureScaling {\n componentCoeff 2\n}", false);

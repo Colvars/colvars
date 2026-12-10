@@ -1871,7 +1871,7 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name, int
     return COLVARS_OK;
 #else
     return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
-                           "supporting tABF.\n", COLVARS_NOT_IMPLEMENTED);
+                           "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
 #endif
   }
   return colvarproxy::request_engine_external_param(name, engine_id);
@@ -1967,7 +1967,8 @@ int colvarproxy_namd::request_driven_external_param(int index, int freq)
                              COLVARS_INPUT_ERROR);
     }
     if (!simparams->tabfOn) {
-      return cvmodule->error("Error: tabf must be enabled to drive temperatureScaling.\n",
+      return cvmodule->error("Error: driving temperatureScaling requires \"temperatureScaling on\" "
+                             "in the NAMD configuration.\n",
                              COLVARS_INPUT_ERROR);
     }
     if (simparams->nonbondedFrequency != 1) {
