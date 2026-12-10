@@ -1,0 +1,32 @@
+# -*- tcl -*-
+
+# Reload the bias at history steps (historyFreq 10): every history frame of
+# test.reload.fk1.czar.hist must appear once, with its own write index.
+set NVT 1
+set output_name test.reload
+source ../Common/test.namd
+
+# Reload in place at step 20; the next run evaluates step 20 again.
+cv bias fk1 loadfromstring [cv bias fk1 savetostring]
+run 20
+
+# Load the state of step 40 into a new instance of the bias.
+set fk_state [cv bias fk1 savetostring]
+cv reset
+file link "index.ndx" "../Common/da.ndx"
+cv configfile test.in
+cv bias fk1 loadfromstring ${fk_state}
+run 20
+
+# List the step and write index of each history frame.
+set history [open test.reload.fk1.czar.hist r]
+set frames [open test.reload.fk-frames w]
+while {[gets $history line] >= 0} {
+    if {[regexp {^# snapshot_begin ([0-9]+) ([0-9]+)$} $line -> step index]} {
+        puts $frames "$step $index"
+    }
+}
+close $frames
+close $history
+
+source ../Common/delete_tmp_files.tcl

@@ -1,0 +1,65 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-03
+  units real
+}
+
+colvar {
+  name phi1
+  x       111.18994296471
+  extended_x       111.18994296471
+  extended_v                     0
+}
+
+colvar {
+  name r
+  x       8.4061648408318
+}
+
+restraint {
+  configuration {
+    step 5
+    name harmonicwalls1
+  }
+}
+
+fk {
+  configuration {
+    step 5
+    name fk1
+  }
+fk_state_version 4
+fk_state_dimension 2
+fk_state_fingerprint 12218315562961952362
+fk_lambda_pool {
+0 0.00000000000000000e+00 0.00000000000000000e+00 -1 0
+0 0 0 0 0
+}
+fk_estimator_pool {
+0 0.00000000000000000e+00 0.00000000000000000e+00 -1 0
+0 0 0 0 0
+}
+fk_frozen_pool {
+0 0.00000000000000000e+00 0.00000000000000000e+00 -1 0
+0 0 0 0 0
+}
+fk_extras {
+next_ids 1 1
+last_accum -1
+diagnostics 0 0 5 0 0 0 0
+adaptive 1 0.00000000000000000e+00
+sigma0 5.00000000000000000e+00 2.00000000000000011e-01
+anchor_present 1 5.00000000000000000e+00 2.00000000000000011e-01
+adaptive_mean 0.00000000000000000e+00 0.00000000000000000e+00
+adaptive_M2 0.00000000000000000e+00 0.00000000000000000e+00
+z0 1.00000000000000000e+00 0
+previous_applied 0.00000000000000000e+00 0.00000000000000000e+00
+pending 0 0 -1
+pending_lambda 0.00000000000000000e+00 0.00000000000000000e+00
+pending_estimator 0.00000000000000000e+00 0.00000000000000000e+00
+pending_force 0.00000000000000000e+00 0.00000000000000000e+00
+pending_applied 0.00000000000000000e+00 0.00000000000000000e+00
+}
+}
+

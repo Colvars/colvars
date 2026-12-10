@@ -9,6 +9,7 @@ foreach(CMD
     read_xyz_traj
     parse_error
     fatal_error
+    fk_input_errors
     empty_group_ref_positions
   )
   add_executable(${CMD} ${CMD}.cpp)
