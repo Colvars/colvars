@@ -133,7 +133,7 @@ int colvarbias::init(std::string const &conf)
     std::string biasing_force_scaling_factors_in_filename;
     get_keyval(conf, "scaledBiasingForceFactorsGrid",
                biasing_force_scaling_factors_in_filename, std::string());
-    biasing_force_scaling_factors = new colvar_grid_scalar(colvars);
+    biasing_force_scaling_factors = new colvar_grid_scalar(cvmodule, colvars);
     error_code |= biasing_force_scaling_factors->read_multicol(biasing_force_scaling_factors_in_filename,
                                                                "grid file");
     biasing_force_scaling_factors_bin.assign(num_variables(), 0);
@@ -180,9 +180,9 @@ int colvarbias::init_mts(std::string const &conf) {
 
 int colvarbias::init_dependencies() {
   int i;
-  if (features().size() == 0) {
+  if (colvarbias::features().size() == 0) {
     for (i = 0; i < f_cvb_ntot; i++) {
-      modify_features().push_back(new feature);
+      colvarbias::modify_features().push_back(new feature);
     }
 
     init_feature(f_cvb_active, "active", f_type_dynamic);
@@ -249,7 +249,7 @@ int colvarbias::init_dependencies() {
   // Initialize feature_states for each instance
   feature_states.reserve(f_cvb_ntot);
   for (i = feature_states.size(); i < f_cvb_ntot; i++) {
-    feature_states.push_back(feature_state(true, false));
+    feature_states.emplace_back(true, false);
     // Most features are available, so we set them so
     // and list exceptions below
   }
@@ -278,8 +278,8 @@ int colvarbias::reset()
 }
 
 
-colvarbias::colvarbias()
-  : colvardeps(colvardeps::object_t::colvarbias), has_data(false)
+colvarbias::colvarbias(colvarmodule* cvmodule_in)
+  : colvardeps(colvardeps::object_t::colvarbias, cvmodule_in), has_data(false)
 {}
 
 
@@ -352,7 +352,7 @@ int colvarbias::add_colvar(std::string const &cv_name)
     // although possibly not at all timesteps
     add_child(cv);
 
-    colvar_forces.push_back(colvarvalue());
+    colvar_forces.emplace_back();
     colvar_forces.back().type(cv->value()); // make sure each force is initialized to zero
     colvar_forces.back().is_derivative(); // colvar constraints are not applied to the force
     colvar_forces.back().reset();
@@ -808,7 +808,7 @@ std::ostream &colvarbias::write_traj(std::ostream &os)
 }
 
 
-colvarbias_ti::colvarbias_ti(char const *key): colvardeps(colvardeps::object_t::colvarbias)
+colvarbias_ti::colvarbias_ti(colvarmodule* cvmodule_in, char const *key): colvardeps(colvardeps::object_t::colvarbias, cvmodule_in), colvarbias(cvmodule_in)
 {
   colvarproxy *proxy = cvmodule->proxy;
   provide(f_cvb_calc_ti_samples);
@@ -889,8 +889,8 @@ int colvarbias_ti::init_grids()
         ti_system_forces[icv].is_derivative();
         ti_system_forces[icv].reset();
       }
-      ti_count.reset(new colvar_grid_count(colvars, grid_conf));
-      ti_avg_forces.reset(new colvar_grid_gradient(colvars, ti_count));
+      ti_count.reset(new colvar_grid_count(cvmodule, colvars, grid_conf));
+      ti_avg_forces.reset(new colvar_grid_gradient(cvmodule, colvars, ti_count));
     }
   }
 

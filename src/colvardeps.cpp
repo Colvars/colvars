@@ -13,16 +13,6 @@
 #include "colvardeps.h"
 
 
-// This constructor depends on a static cvm pointer and is deprecated
-colvardeps::colvardeps(object_t type_in)
-  : colvarparse(cvm::main()), my_type(type_in)
-{
-#if defined (COLVARS_CUDA) || defined (COLVARS_HIP)
-  init_gpu();
-#endif
-}
-
-
 colvardeps::colvardeps(object_t type_in, colvarmodule *cvmodulein)
   : colvarparse(cvmodulein), my_type(type_in)
 {
@@ -33,7 +23,7 @@ colvardeps::colvardeps(object_t type_in, colvarmodule *cvmodulein)
 
 #if defined (COLVARS_CUDA) || defined (COLVARS_HIP)
 void colvardeps::init_gpu() {
-  if (cvmodule->proxy->get_smp_mode() == colvarproxy_smp::smp_mode_t::gpu) {
+  if (cvmodule->proxy->get_smp_mode() == colvarproxy::smp_mode_t::gpu) {
     if (m_stream != 0) {
       checkGPUError(cudaStreamDestroy(m_stream));
     }
@@ -462,14 +452,14 @@ void colvardeps::require_feature_children(int f, int g) {
 
 
 void colvardeps::require_feature_alt(int f, int g, int h) {
-  features()[f]->requires_alt.push_back(std::vector<int>(2));
+  features()[f]->requires_alt.emplace_back(2);
   features()[f]->requires_alt.back()[0] = g;
   features()[f]->requires_alt.back()[1] = h;
 }
 
 
 void colvardeps::require_feature_alt(int f, int g, int h, int i) {
-  features()[f]->requires_alt.push_back(std::vector<int>(3));
+  features()[f]->requires_alt.emplace_back(3);
   features()[f]->requires_alt.back()[0] = g;
   features()[f]->requires_alt.back()[1] = h;
   features()[f]->requires_alt.back()[2] = i;
@@ -477,7 +467,7 @@ void colvardeps::require_feature_alt(int f, int g, int h, int i) {
 
 
 void colvardeps::require_feature_alt(int f, int g, int h, int i, int j) {
-  features()[f]->requires_alt.push_back(std::vector<int>(4));
+  features()[f]->requires_alt.emplace_back(4);
   features()[f]->requires_alt.back()[0] = g;
   features()[f]->requires_alt.back()[1] = h;
   features()[f]->requires_alt.back()[2] = i;

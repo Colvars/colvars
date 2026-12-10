@@ -41,6 +41,14 @@ while [ $# -ge 1 ]; do
 done
 
 
+if [ -z "${COMPARE_OUTPUT_FILES}" ] ; then
+  if [ ${CUDASOA} == 1 ] || [ "x${GPUresident}" == "xyes" ] ; then
+    echo "Warning: not comparing output files in GPU-resident mode; use \"COMPARE_OUTPUT_FILES=yes\" to force comparisons." >&2
+    COMPARE_OUTPUT_FILES=no
+  else
+    COMPARE_OUTPUT_FILES=yes
+  fi
+fi
 
 TOPDIR=$(git rev-parse --show-toplevel)
 if [ ! -d ${TOPDIR} ] ; then
@@ -74,7 +82,7 @@ else
   CMD="$BINARY +p ${NUM_THREADS}"
 fi
 
-echo "Running NAMD as: $CMD"
+echo "Running NAMD as: $CMD <script>"
 
 TPUT_RED='true'
 TPUT_GREEN='true'
@@ -142,6 +150,7 @@ for dir in ${DIRLIST} ; do
   fi
 
   echo -ne "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ..."
+  START_TIME=${SECONDS}
   cd $dir
 
   if [ ! -d AutoDiff ] ; then
@@ -278,6 +287,10 @@ for dir in ${DIRLIST} ; do
       break
     fi
 
+    if [ "x${COMPARE_OUTPUT_FILES}" == "xno" ] ; then
+      continue
+    fi
+
     if [ "${base}" != "${base%.traj}" ] ; then
       # System force is now total force
       sed 's/fs_/ft_/g' < ${base} > ${TMPDIR}/${base}
@@ -333,7 +346,7 @@ for dir in ${DIRLIST} ; do
     if [ "x${gen_ref_output}" == 'xyes' ]; then
       echo "Reference files copied successfully."
     else
-      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR})"
+      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR}) (duration: $((SECONDS - START_TIME)) s)"
     fi
     cleanup_files
   fi

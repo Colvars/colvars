@@ -12,7 +12,7 @@
 #include "colvarcomp.h"
 
 
-colvar::angle::angle()
+colvar::angle::angle(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
 {
   set_function_type("angle");
   init_as_angle();
@@ -30,6 +30,9 @@ int colvar::angle::init(std::string const &conf)
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
+  if (!group1 || !group2 || !group3) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
 
@@ -38,11 +41,12 @@ int colvar::angle::init(std::string const &conf)
 
 colvar::angle::angle(cvm::atom_group::simple_atom const &a1,
                      cvm::atom_group::simple_atom const &a2,
-                     cvm::atom_group::simple_atom const &a3) : angle()
+                     cvm::atom_group::simple_atom const &a3,
+                     colvarmodule* cvmodule_in) : angle(cvmodule_in)
 {
-  group1 = new cvm::atom_group();
-  group2 = new cvm::atom_group();
-  group3 = new cvm::atom_group();
+  group1 = new cvm::atom_group(cvmodule);
+  group2 = new cvm::atom_group(cvmodule);
+  group3 = new cvm::atom_group(cvmodule);
   {
     auto modify_group1 = group1->get_atom_modifier();
     auto modify_group2 = group2->get_atom_modifier();
@@ -124,7 +128,7 @@ void colvar::angle::calc_Jacobian_derivative()
 
 
 
-colvar::dipole_angle::dipole_angle()
+colvar::dipole_angle::dipole_angle(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
 {
   set_function_type("dipoleAngle");
   init_as_angle();
@@ -138,6 +142,9 @@ int colvar::dipole_angle::init(std::string const &conf)
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
+  if (!group1 || !group2 || !group3) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
   return error_code;
@@ -216,7 +223,7 @@ void colvar::dipole_angle::calc_gradients()
 
 
 
-colvar::dihedral::dihedral()
+colvar::dihedral::dihedral(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
 {
   set_function_type("dihedral");
   init_as_periodic_angle();
@@ -234,6 +241,9 @@ int colvar::dihedral::init(std::string const &conf)
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
   group4 = parse_group(conf, "group4");
+  if (!group1 || !group2 || !group3 || !group4) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
   return error_code;
@@ -242,15 +252,16 @@ int colvar::dihedral::init(std::string const &conf)
 colvar::dihedral::dihedral(cvm::atom_group::simple_atom const &a1,
                            cvm::atom_group::simple_atom const &a2,
                            cvm::atom_group::simple_atom const &a3,
-                           cvm::atom_group::simple_atom const &a4)
-  : dihedral()
+                           cvm::atom_group::simple_atom const &a4,
+                           colvarmodule* cvmodule_in)
+  : dihedral(cvmodule_in)
 {
   b_1site_force = false;
 
-  group1 = new cvm::atom_group();
-  group2 = new cvm::atom_group();
-  group3 = new cvm::atom_group();
-  group4 = new cvm::atom_group();
+  group1 = new cvm::atom_group(cvmodule);
+  group2 = new cvm::atom_group(cvmodule);
+  group3 = new cvm::atom_group(cvmodule);
+  group4 = new cvm::atom_group(cvmodule);
   {
     auto modify_group1 = group1->get_atom_modifier();
     auto modify_group2 = group2->get_atom_modifier();
@@ -351,7 +362,7 @@ void colvar::dihedral::calc_Jacobian_derivative()
 
 
 
-colvar::polar_theta::polar_theta()
+colvar::polar_theta::polar_theta(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
 {
   r = theta = phi = 0.0;
   set_function_type("polarTheta");
@@ -364,6 +375,9 @@ int colvar::polar_theta::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
   error_code |= init_total_force_params(conf);
   return error_code;
 }
@@ -393,7 +407,7 @@ void colvar::polar_theta::calc_gradients()
 
 
 
-colvar::polar_phi::polar_phi()
+colvar::polar_phi::polar_phi(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
 {
   r = theta = phi = 0.0;
   set_function_type("polarPhi");
@@ -406,6 +420,9 @@ int colvar::polar_phi::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
   error_code |= init_total_force_params(conf);
   return error_code;
 }

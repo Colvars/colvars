@@ -16,7 +16,9 @@
 #include "colvarparse.h"
 #include "colvardeps.h"
 
-class colvar_grid_scalar;
+template <typename T> class colvar_grid_scalar_function;
+typedef colvar_grid_scalar_function<cvm::real> colvar_grid_scalar;
+typedef colvar_grid_scalar_function<size_t> colvar_grid_count;
 
 /// \brief Collective variable bias, base class
 class colvarbias
@@ -124,7 +126,7 @@ public:
 protected:
 
   /// Default constructor
-  colvarbias();
+  colvarbias(colvarmodule* cvmodule_in);
 
   /// Copy constructor
   colvarbias(colvarbias &);
@@ -330,13 +332,12 @@ protected:
 
 
 class colvar_grid_gradient;
-class colvar_grid_count;
 
 /// \brief Base class for unconstrained thermodynamic-integration FE estimator
 class colvarbias_ti : public virtual colvarbias {
 public:
 
-  colvarbias_ti(char const *key);
+  colvarbias_ti(colvarmodule* cvmodule_in, char const *key);
   virtual ~colvarbias_ti();
 
   virtual int init(std::string const &conf);

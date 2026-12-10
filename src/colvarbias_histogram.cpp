@@ -17,7 +17,7 @@
 
 
 colvarbias_histogram::colvarbias_histogram(colvarmodule *cvmodule_in, char const *key)
-  : colvardeps(colvardeps::object_t::colvarbias), colvarbias(cvmodule_in, key),
+  : colvardeps(colvardeps::object_t::colvarbias, cvmodule_in), colvarbias(cvmodule_in, key),
     grid(NULL), out_name("")
 {
   provide(f_cvb_bypass_ext_lagrangian); // Allow histograms of actual cv for extended-Lagrangian
@@ -90,7 +90,7 @@ int colvarbias_histogram::init(std::string const &conf)
     colvars[i]->enable(f_cv_grid); // Could be a child dependency of a f_cvb_use_grids feature
   }
 
-  grid = new colvar_grid_scalar();
+  grid = new colvar_grid_scalar(cvmodule);
   grid->init_from_colvars(colvars);
 
   if (is_enabled(f_cvb_bypass_ext_lagrangian)) {
@@ -216,7 +216,7 @@ cvm::memory_stream & colvarbias_histogram::read_state_data(cvm::memory_stream& i
 std::ostream & colvarbias_histogram::write_state_data(std::ostream& os)
 {
   std::ios::fmtflags flags(os.flags());
-  os.setf(std::ios::fmtflags(0), std::ios::floatfield);
+  os.unsetf(std::ios::floatfield);
   write_state_data_key(os, "grid");
   grid->write_raw(os, 8);
   os.flags(flags);

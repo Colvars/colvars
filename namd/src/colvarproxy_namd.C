@@ -55,6 +55,10 @@ colvarproxy_namd::colvarproxy_namd()
   if (cvm::debug())
     iout << "colvars: initializing colvarproxy_namd object.\n" << endi;
 
+#if CMK_SMP && USE_CKLOOP
+  charm_lock_state = CmiCreateLock();
+#endif
+
   engine_name_ = "NAMD";
 
   version_int = get_version_from_string(COLVARPROXY_VERSION);
@@ -65,21 +69,21 @@ colvarproxy_namd::colvarproxy_namd()
 
   // In NAMD, masses and charges are already available when initializing Colvars
   updated_masses_ = updated_charges_ = true;
+
+  errno = 0;
 }
 
 
 void colvarproxy_namd::set_gm_object(GlobalMasterColvars *gm)
 {
   globalmaster = gm;
+  simparams = Node::Object()->simParameters;
+  molecule = Node::Object()->molecule;
 }
 
 
 int colvarproxy_namd::init()
 {
-#if CMK_SMP && USE_CKLOOP
-  charm_lock_state = CmiCreateLock();
-#endif
-
 #if CMK_TRACE_ENABLED
   if ( 0 == CkMyPe() ) {
     traceRegisterUserEvent("GM COLVAR item", GLOBAL_MASTER_CKLOOP_CALC_ITEM);
@@ -88,7 +92,14 @@ int colvarproxy_namd::init()
   }
 #endif
 
-  simparams = Node::Object()->simParameters;
+  if (globalmaster) {
+    // Get list of Colvars configuration files defined as NAMD keywords
+    StringList *config = Node::Object()->configList->find("colvarsConfig");
+    colvarsConfigFiles.clear();
+    for ( ; config; config = config->next ) {
+      colvarsConfigFiles.push_back(config->data);
+    }
+  }
 
   update_target_temperature();
   set_integration_timestep(simparams->dt);
@@ -112,16 +123,18 @@ int colvarproxy_namd::init()
   nodeReduction = patchData->reduction;
 #endif
 
-  // If an input state file was provided for Colvars via NAMD script, record its name
-  auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
-  if (input_state_from_namd) {
-    colvarproxy_io::set_input_prefix(input_state_from_namd->data);
+  if (globalmaster) {
+    // If an input state file was provided for Colvars via NAMD script, record its name
+    auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
+    if (input_state_from_namd) {
+      colvarproxy::set_input_prefix(input_state_from_namd->data);
+    }
   }
 
   // Take the default output prefixes from the NAMD script
-  colvarproxy_io::set_output_prefix(std::string(simparams->outputFilename));
-  colvarproxy_io::set_restart_output_prefix(std::string(simparams->restartFilename));
-  colvarproxy_io::set_default_restart_frequency(simparams->restartFrequency);
+  colvarproxy::set_output_prefix(std::string(simparams->outputFilename));
+  colvarproxy::set_restart_output_prefix(std::string(simparams->restartFilename));
+  colvarproxy::set_default_restart_frequency(simparams->restartFrequency);
 
   // check if it is possible to save output configuration
   if ((!output_prefix_str.size()) && (!restart_output_prefix_str.size())) {
@@ -143,16 +156,23 @@ int colvarproxy_namd::init_module()
 {
   int error_code = COLVARS_OK;
 
-  if (! cvmodule) {
+  if (!cvmodule) {
     // initialize module: this object will be the communication proxy
     cvmodule = new colvarmodule(this);
 
-    cvmodule->log("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION) + ".\n");
+    std::string msg("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION));
+    if (globalmaster) {
+      msg += " (GlobalMaster API)";
+      // save to Node for Tcl script access
+      Node::Object()->colvars = cvmodule;
+    } else {
+      msg += " (CudaGlobalMaster API)";
+    }
+    msg += ".\n";
+
+    cvmodule->log(msg);
     cvmodule->cite_feature("NAMD engine");
     cvmodule->cite_feature("Colvars-NAMD interface");
-
-    // save to Node for Tcl script access
-    Node::Object()->colvars = cvmodule;
 
     if (simparams->firstTimestep != 0) {
       cvmodule->set_initial_step(static_cast<cvm::step_number>(simparams->firstTimestep));
@@ -163,12 +183,11 @@ int colvarproxy_namd::init_module()
     return COLVARS_BUG_ERROR;
   }
 
-  // find the configuration file, if provided
-  StringList *config = Node::Object()->configList->find("colvarsConfig");
-  errno = 0;
-  for ( ; config; config = config->next ) {
-    add_config("configfile", config->data);
+  // Pass along the list of configuration files provided by NAMD
+  for (auto config_file : colvarsConfigFiles) {
+    colvarproxy::add_config("configfile", config_file);
   }
+  colvarsConfigFiles.clear();
 
   // Trigger immediate initialization of the module
   error_code |= colvarproxy::parse_module_config();
@@ -217,7 +236,7 @@ int colvarproxy_namd::update_target_temperature()
 
 void colvarproxy_namd::init_gm_atoms_map()
 {
-  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
+  size_t const n_all_atoms = molecule->numAtoms;
   gm_atoms_map.assign(n_all_atoms, -1);
 }
 
@@ -237,7 +256,7 @@ void colvarproxy_namd::request_gm_atom_by_id(int aid, int index)
 int colvarproxy_namd::update_gm_atoms_map(AtomIDList::const_iterator begin,
                                           AtomIDList::const_iterator end)
 {
-  if (gm_atoms_map.size() != Node::Object()->molecule->numAtoms) {
+  if (gm_atoms_map.size() != molecule->numAtoms) {
     init_gm_atoms_map();
   }
 
@@ -405,7 +424,9 @@ void colvarproxy_namd::calculate()
 {
   errno = 0;
 
-  if (globalmaster) NAMD_step = globalmaster->step;
+  if (globalmaster) {
+    NAMD_step = globalmaster->step;
+  }
 
   if (first_timestep) {
 
@@ -415,8 +436,10 @@ void colvarproxy_namd::calculate()
     cvmodule->update_engine_parameters();
     cvmodule->setup_input();
     cvmodule->setup_output();
-    // Controller is only available after full startup phase, so now
-    controller = &Node::Object()->state->getController();
+    if (globalmaster) {
+      // Controller is only available after full startup phase, so now
+      controller = &Node::Object()->state->getController();
+    }
 
     first_timestep = false;
 
@@ -438,9 +461,9 @@ void colvarproxy_namd::calculate()
       b_simulation_continuing = true;
 
       // Update NAMD output and restart prefixes
-      colvarproxy_io::set_output_prefix(std::string(simparams->outputFilename));
-      colvarproxy_io::set_restart_output_prefix(std::string(simparams->restartFilename));
-      colvarproxy_io::set_default_restart_frequency(simparams->restartFrequency);
+      colvarproxy::set_output_prefix(std::string(simparams->outputFilename));
+      colvarproxy::set_restart_output_prefix(std::string(simparams->restartFilename));
+      colvarproxy::set_default_restart_frequency(simparams->restartFrequency);
       cvmodule->setup_output();
     }
   }
@@ -516,7 +539,7 @@ void colvarproxy_namd::read_gm_atom_buffers()
 
   // If new atomic positions or forces have been requested by other
   // GlobalMaster objects, add these to the atom map as well
-  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
+  size_t const n_all_atoms = molecule->numAtoms;
   if (modified_atom_list() ||               /* Colvars just requested new atoms */
       (gm_atoms_map.size() != n_all_atoms) ||  /* The system topology has changed */
       (int(atoms_ids.size()) <              /* Another GlobalMaster requested new atoms */
@@ -810,7 +833,7 @@ int colvarproxy_namd::check_atom_id(int atom_number)
     cvmodule->log("Adding atom "+cvm::to_str(atom_number)+
         " for collective variables calculation.\n");
 
-  if ( (aid < 0) || (aid >= Node::Object()->molecule->numAtoms) ) {
+  if ( (aid < 0) || (aid >= molecule->numAtoms) ) {
     cvmodule->error("Error: invalid atom number specified, "+
                cvm::to_str(atom_number)+"\n", COLVARS_INPUT_ERROR);
     return COLVARS_INPUT_ERROR;
@@ -849,17 +872,13 @@ int colvarproxy_namd::init_atom(int atom_number)
 
 
 int colvarproxy_namd::check_atom_id(cvm::residue_id const &residue,
-                                    std::string const     &atom_name,
-                                    std::string const     &segment_id)
+                                    std::string const &atom_name,
+                                    std::string const &segment_id)
 {
   int const aid =
-    (segment_id.size() ?
-     Node::Object()->molecule->get_atom_from_name(segment_id.c_str(),
-                                                  residue,
-                                                  atom_name.c_str()) :
-     Node::Object()->molecule->get_atom_from_name("MAIN",
-                                                  residue,
-                                                  atom_name.c_str()));
+      (segment_id.empty()
+           ? molecule->get_atom_from_name("MAIN", residue, atom_name.c_str())
+           : molecule->get_atom_from_name(segment_id.c_str(), residue, atom_name.c_str()));
 
   if (aid < 0) {
     // get_atom_from_name() has returned an error value
@@ -875,7 +894,6 @@ int colvarproxy_namd::check_atom_id(cvm::residue_id const &residue,
 
   return aid;
 }
-
 
 
 /// For AMBER topologies, the segment id is automatically set to
@@ -920,9 +938,8 @@ void colvarproxy_namd::clear_atom(int index)
 
 void colvarproxy_namd::update_atom_properties(int index)
 {
-  Molecule *mol = Node::Object()->molecule;
   // update mass
-  double const mass = mol->atommass(atoms_ids[index]);
+  double const mass = molecule->atommass(atoms_ids[index]);
   if (mass <= 0.001) {
     this->log("Warning: near-zero mass for atom "+
               cvm::to_str(atoms_ids[index]+1)+
@@ -930,7 +947,7 @@ void colvarproxy_namd::update_atom_properties(int index)
   }
   atoms_masses[index] = mass;
   // update charge
-  atoms_charges[index] = mol->atomcharge(atoms_ids[index]);
+  atoms_charges[index] = molecule->atomcharge(atoms_ids[index]);
 }
 
 
@@ -1291,7 +1308,7 @@ int colvarproxy_namd::init_atom_group(std::vector<int> const &atoms_ids)
   // globalmaster->modifyGroupForces().resize(atom_groups_ids.size());
   AtomIDList &namd_group = globalmaster->modifyRequestedGroupsPublic()[index];
   namd_group.resize(atoms_ids.size());
-  int const n_all_atoms = Node::Object()->molecule->numAtoms;
+  int const n_all_atoms = molecule->numAtoms;
   for (size_t ia = 0; ia < atoms_ids.size(); ia++) {
     int const aid = atoms_ids[ia];
     if (cvm::debug())
@@ -1335,8 +1352,8 @@ int colvarproxy_namd::update_group_properties(int index)
   cvm::real total_mass = 0.0;
   cvm::real total_charge = 0.0;
   for (int i = 0; i < namd_group.size(); i++) {
-    total_mass += Node::Object()->molecule->atommass(namd_group[i]);
-    total_charge += Node::Object()->molecule->atomcharge(namd_group[i]);
+    total_mass += molecule->atommass(namd_group[i]);
+    total_charge += molecule->atomcharge(namd_group[i]);
   }
   atom_groups_masses[index] = total_mass;
   atom_groups_charges[index] = total_charge;
@@ -1430,8 +1447,7 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
   }
 
   // Check that the scale factor is correctly set to zero (ComputeGlobal relies on that)x
-  Molecule *mol = Node::Object()->molecule;
-  Vector const gfScale = mol->get_gridfrc_grid(volmap_id)->get_scale();
+  Vector const gfScale = molecule->get_gridfrc_grid(volmap_id)->get_scale();
   if ((gfScale.x != 0.0) || (gfScale.y != 0.0) || (gfScale.z != 0.0)) {
     cvmodule->error("Error: GridForce map with numeric ID "+cvm::to_str(volmap_id)+
                     " has non-zero scale factors.\n", COLVARS_INPUT_ERROR);
@@ -1443,9 +1459,8 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
 
 int colvarproxy_namd::init_internal_volmap_by_id(int volmap_id)
 {
-  Molecule *mol = Node::Object()->molecule;
   int index = -1;
-  if ((volmap_id < 0) || (volmap_id >= mol->numGridforceGrids)) {
+  if ((volmap_id < 0) || (volmap_id >= molecule->numGridforceGrids)) {
     cvmodule->error("Error: invalid numeric ID ("+cvm::to_str(volmap_id)+") for MGridForces map.\n",
                     COLVARS_INPUT_ERROR);
     return -1;
@@ -1595,10 +1610,9 @@ int colvarproxy_namd::compute_volmap(int flags,
                                      cvm::real *value,
                                      cvm::real *atom_field)
 {
-  Molecule *mol = Node::Object()->molecule;
   // Pointer to NAMD_managed object if volmap_id >= 0, internal object otherwise
   GridforceGrid *grid = volmaps_ids[index] >= 0 ?
-    mol->get_gridfrc_grid(volmaps_ids[index]) :
+    molecule->get_gridfrc_grid(volmaps_ids[index]) :
     internal_gridforce_grids_[index].get();
   // Inheritance is not possible with GridForceGrid's design
   if (grid->get_grid_type() == GridforceGrid::GridforceGridTypeFull) {
@@ -1797,6 +1811,11 @@ int colvarproxy_namd::send_alch_lambda(void) {
 int colvarproxy_namd::get_dE_dlambda(cvm::real* dE_dlambda) {
   // Force data at step zero is garbage in NAMD3, zero in NAMD2
   if (cvmodule->step_relative() > 0) {
+    if (!controller) {
+      return cvmodule->error("Error: the derivative of the energy with respect to lambda "
+                             "is not available from this NAMD interface.\n",
+                             COLVARS_NOT_IMPLEMENTED);
+    }
     *dE_dlambda = controller->getTIderivative();
   } else {
     *dE_dlambda = 0.0;

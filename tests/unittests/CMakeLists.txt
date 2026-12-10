@@ -8,6 +8,8 @@ foreach(CMD
     memory_stream
     read_xyz_traj
     parse_error
+    fatal_error
+    empty_group_ref_positions
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)

@@ -174,8 +174,22 @@ if(DEFINED ENV{CMAKE_COVERAGE})
 endif()
 option(ENABLE_COVERAGE "Enable code coverage reporting" ${CMAKE_COVERAGE})
 if(ENABLE_COVERAGE AND (NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC"))
-  target_compile_options(colvars PUBLIC --coverage)
+  # Disable optimizations, so that line counts map onto the source code
+  target_compile_options(colvars PUBLIC --coverage -O0 -g)
   target_link_options(colvars PUBLIC --coverage)
+  find_program(GCOVR_EXECUTABLE gcovr)
+  if(GCOVR_EXECUTABLE)
+    add_custom_target(coverage
+      COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}
+        -DSOURCE_DIR=${COLVARS_SOURCE_DIR}
+        -DGCOVR=${GCOVR_EXECUTABLE}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/runCoverage.cmake
+      COMMENT "Running tests and generating coverage report"
+      VERBATIM)
+  else()
+    message(STATUS "gcovr not found: coverage data will be collected, but the \"coverage\" target is not available")
+  endif()
 endif()
 
 include_directories(${COLVARS_SOURCE_DIR}/src)

@@ -37,6 +37,10 @@ if(BUILD_TESTS)
           COMMAND bash compare_test.sh ${TEST_NAME}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+        # Compare outputs only after they are written (also under ctest --parallel);
+        # if the run fails, the comparison is skipped instead of using stale outputs
+        set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
+        set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
       endforeach()
 
       # Copy input files (coordinates, index files, etc)

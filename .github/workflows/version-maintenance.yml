@@ -4,11 +4,14 @@ on:
   push:
     branches:
       - master
+      - gromacs-2027
+      - namd-3.1
 
 jobs:
 
   update-versions:
     name: Update version strings
+    if: ${{ github.repository == 'Colvars/colvars' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     concurrency:
       group: update-version-strings-master
@@ -29,7 +32,7 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Update version strings
+      - name: Update version strings only in the master branch
         env:
           LAST_COMMIT_BEFORE_PUSH: ${{ github.event.before }}
         run: |
@@ -43,6 +46,8 @@ jobs:
   update-wiki:
     name: Update Wiki repo
     runs-on: ubuntu-latest
+    if: ${{ github.repository == 'Colvars/colvars' && github.ref == 'refs/heads/master' }}
+    needs: update-versions
     steps:
 
       - name: Generate app token
@@ -95,10 +100,11 @@ jobs:
 
   update-doc:
     name: Update documentation
-    if: contains(github.event.head_commit.message, '[update-doc]')
+    if: ${{ github.repository == 'Colvars/colvars' && contains(github.event.head_commit.message, '[update-doc]') }}
     runs-on: ubuntu-latest
+    needs: update-versions
     container:
-      image: ghcr.io/colvars/devel-containers:Fedora45-devel-x86_64
+      image: ghcr.io/colvars/devel-containers:CentOS9-doc-x86_64
       options: --user 1001:1001
 
     steps:
@@ -123,11 +129,12 @@ jobs:
           repository: 'Colvars/colvars.github.io'
           path: 'website'
 
+      # Same LaTeXML link style as "make install", so that it doesn't rebuild
       - name: Build documentation
         working-directory: doc
         run: |
           make clean-all
-          make
+          make -j $(nproc) LATEXML_URLSTYLE=server
 
       - name: Push updated doc to website repository
         working-directory: doc
@@ -139,4 +146,4 @@ jobs:
           export GIT_SSH="ssh -i ~/.ssh/website"
           git config --global user.email "noreply@github.com"
           git config --global user.name "CI runner"
-          bash update_website.sh ${{ github.workspace }}/website
+          bash update_website.sh ${COLVARS_WEBSITE_TREE}

@@ -291,10 +291,16 @@ void colvarproxy_vmd::request_total_force(bool yesno)
 
 void colvarproxy_vmd::log(std::string const &message)
 {
+  // VMD's message buffer has a fixed size (8 kB): longer lines (e.g. a configuration
+  // echoed after an error, with a long list of atom numbers) overflow it and crash VMD.
+  // Long lines are sent in several pieces.
+  size_t const max_length = 4000;
   std::istringstream is(message);
   std::string line;
   while (std::getline(is, line)) {
-    msgColvars << line.c_str() << sendmsg;
+    for (size_t pos = 0; pos == 0 || pos < line.size(); pos += max_length) {
+      msgColvars << line.substr(pos, max_length).c_str() << sendmsg;
+    }
   }
 }
 

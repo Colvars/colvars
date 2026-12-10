@@ -24,6 +24,17 @@ Most of the tests contained in this folder are added to the CMake build system, 
 2. Algorithms that require the availability of total forces from the MD engine (e.g. ABF, TI, etc) are currently not supported.
 
 
+### Measuring code coverage of the library tests
+
+Configure a separate build directory with coverage instrumentation (GCC; this also disables optimizations), then build and run the `coverage` target:
+```
+cmake -S cmake -B build_cov -DENABLE_COVERAGE=ON -DCOLVARS_TCL=ON
+cmake --build build_cov --parallel
+cmake --build build_cov --target coverage
+```
+The `coverage` target clears counters from previous runs, runs the CTest suite, and calls [gcovr](https://gcovr.com) (which must be installed) to write a report on the files in `src/`: `build_cov/coverage/index.html` (line-by-line) and `build_cov/coverage/summary.txt`.  Features only exercised by MD engine regression tests are not counted.
+
+
 ### Adding a new test for the library
 
 1. First, a Colvars configuration file should be created; the default extension used is `.in` for simplicity (but any extension would otherwise work for a Colvars file).  The file may either be complete on its own:
