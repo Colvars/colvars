@@ -62,14 +62,23 @@ if ! { echo ${DIRLIST} | grep -q 0 ; } then
 fi
 
 
-NUM_THREADS=4
-NUM_TASKS=1
+NUM_THREADS=${NUM_THREADS:-4}
+# MPI builds use several ranks only for the interface tests, which is enough to test
+# the parallel code paths; library tests run on a single rank to save time
+if [ "$(basename "${PWD}")" == "interface" ] ; then
+  NUM_TASKS=${NUM_TASKS:-4}
+else
+  NUM_TASKS=${NUM_TASKS:-1}
+fi
 
 CHARM_ARCH=$(${BINARY} 2>&1 | grep 'Info: Based on Charm++/Converse' | cut -d' ' -f 7 || true)
-if [ "x${CHARM_ARCH}" == "xmpi-linux-x86_64" ] && source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
-  NUM_TASKS=${NUM_THREADS}
+if [ "${CHARM_ARCH#mpi-}" != "${CHARM_ARCH}" ] && source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
   NUM_THREADS=1
-  CMD="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+  if [ ${NUM_TASKS} -gt 1 ] ; then
+    CMD="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+  else
+    CMD="$BINARY"
+  fi
 else
   CMD="$BINARY +p ${NUM_THREADS}"
 fi
