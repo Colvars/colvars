@@ -100,11 +100,19 @@ int colvarproxy::request_external_param(std::string const &name)
       return static_cast<int>(i);
     }
   }
+  std::string canonical_name(name);
   int engine_id = -1;
-  if (request_engine_external_param(name, &engine_id) != COLVARS_OK) {
+  if (request_engine_external_param(name, &canonical_name, &engine_id) != COLVARS_OK) {
     return -1;
   }
-  external_params_names.push_back(name);
+  for (size_t i = 0; i < external_params_names.size(); i++) {
+    if (external_params_names[i] == canonical_name) {
+      // Same parameter, spelled differently
+      external_params_refcount[i] += 1;
+      return static_cast<int>(i);
+    }
+  }
+  external_params_names.push_back(canonical_name);
   external_params_ids.push_back(engine_id);
   external_params_refcount.push_back(1);
   external_params_new_values.push_back(0.0);
@@ -113,9 +121,11 @@ int colvarproxy::request_external_param(std::string const &name)
 }
 
 
-int colvarproxy::request_engine_external_param(std::string const &name, int *engine_id)
+int colvarproxy::request_engine_external_param(std::string const &name,
+                                               std::string *canonical_name, int *engine_id)
 {
   if (name == "alchLambda") {
+    *canonical_name = name;
     *engine_id = external_param_alch_lambda;
     return COLVARS_OK;
   }
