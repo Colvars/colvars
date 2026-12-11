@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for the library tests (used when ADDRESS_SANITIZER is ON)
+
+# Per-thread data of the Tcl library, only freed by Tcl_Finalize(), which the
+# test executables don't call because Tcl may be shared with the engine
+leak:Tcl_GetThreadData

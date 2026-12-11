@@ -573,9 +573,7 @@ CVSCRIPT(cv_resetindexgroups,
          "Clear the index groups loaded so far, allowing to replace them",
          0, 0,
          "",
-         script->module()->index_group_names.clear();
-         script->module()->index_groups.clear();
-         return COLVARS_OK;
+         return script->module()->reset_index_groups();
          )
 
 CVSCRIPT(cv_save,

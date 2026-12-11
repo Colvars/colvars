@@ -1,0 +1,13 @@
+opes_metad {
+    colvars phi1 phi2 phi3
+    newHillFrequency 1
+    barrier 10.0
+    adaptiveSigma on
+    adaptiveSigmaStride 2
+    neighborList on
+    calcWork on
+    printTrajectoryFrequency 1
+    pmf on
+    pmfColvars phi2 phi3
+    outputEnergy on
+}

@@ -1,0 +1,11 @@
+metadynamics {
+    colvars        one
+    hillWeight     0.1
+    hillWidth      2.0
+    newHillFrequency 1
+    wellTempered   on
+    biasTemperature 1500.0
+    ebMeta         on
+    targetDistFile ebmeta_target_distance-grid.dat
+    ebMetaEquilSteps 2
+}

@@ -730,8 +730,8 @@ int colvarbias::read_state_string(char const *buffer)
     }
 
     if (buffer_size > 0) {
-      std::istringstream is;
-      is.rdbuf()->pubsetbuf(const_cast<char *>(buffer), buffer_size);
+      // Copy the buffer: pubsetbuf() is ignored by some standard libraries (e.g. libc++)
+      std::istringstream is(std::string(buffer, buffer_size));
       return read_state(is).good() ? COLVARS_OK :
         cvmodule->error("Error: in reading state for \""+name+"\" from buffer.\n",
                    COLVARS_FILE_ERROR);

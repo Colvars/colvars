@@ -1,0 +1,35 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+# Scripted functions and forces (requires Tcl), adapted from NAMD test 007
+sourceTclFile tcl_scripts/scripted.tcl
+scriptedColvarForces on
+
+colvar {
+    name ds
+    outputAppliedForce on
+    scriptedFunction Id
+    distance {
+        group1 { indexGroup group1 }
+        group2 { indexGroup group2 }
+    }
+}
+
+colvar {
+    name pair
+    outputAppliedForce on
+    scriptedFunction pair
+    scriptedFunctionType vector
+    scriptedFunctionVectorSize 2
+    distance {
+        name a_dist
+        group1 { indexGroup group1 }
+        group2 { indexGroup group2 }
+    }
+    distance {
+        name b_dist
+        group1 { indexGroup group3 }
+        group2 { indexGroup group4 }
+    }
+}
