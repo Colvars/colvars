@@ -36,7 +36,10 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
   if (filename.length() >= suffix.length() &&
       filename.compare(filename.length() - suffix.length(), suffix.length(), suffix) == 0) {
     this->mult = mult_i;
-    this->read_opendx(is); //FIXME need to add openDX header to determine whether periodic or not
+    // FIXME read_opendx() does not set the periodic flags. Would need a special comment
+    // Note: read_opendx calls value_input(), which in this constructor path is the *base class* version
+    // which reads raw values. Any rescaling has to be done by the derived class.
+    this->read_opendx(is);
   } else {
     // Data in the header: nColvars, then for each
     // xiMin, dXi, nPoints, periodic flag
