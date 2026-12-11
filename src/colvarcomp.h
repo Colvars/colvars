@@ -1114,15 +1114,21 @@ public:
 
 /// \brief Colvar component: a parameter of the simulated ensemble that is
 /// controlled by the engine (e.g. alchemical lambda), which a colvar may follow
-/// or drive through extended-Lagrangian dynamics
+/// or drive through extended-Lagrangian dynamics.
+/// Generic ("externalParameter") or preset to one parameter (e.g. "alchLambda");
+/// its properties depend on the parameter, not on the keyword used.
 class colvar::external_parameter
   : public colvar::cvc
 {
 protected:
   // No atom groups needed
 
-  /// Name of the parameter in the engine
+  /// Name of the parameter in the engine (canonical spelling after init())
   std::string param_name;
+
+  /// Whether this is the main alchemical lambda, whose force includes biasing
+  /// forces applied through alchFLambda
+  bool is_main_lambda = false;
 
   /// Index of the parameter in the proxy
   int param_index = -1;
@@ -1131,7 +1137,7 @@ protected:
   bool has_engine_boundaries = false;
 
   /// \brief Whether boundaries defined by the user must lie within the engine's range
-  /// (disabled only for alchLambda, for backward compatibility)
+  /// (disabled only for the main alchLambda, for backward compatibility)
   bool check_boundaries_in_range = true;
 
   /// \brief Whether a driven parameter must use exactly the engine's range with
@@ -1139,7 +1145,10 @@ protected:
   bool require_reflecting_engine_boundaries = false;
 
 public:
+  /// Generic component: the parameter is chosen with the "parameter" keyword
   external_parameter(colvarmodule *cvmodule_in);
+  /// Component for the given parameter, also used as the keyword
+  external_parameter(colvarmodule *cvmodule_in, std::string const &param_name_in);
   ~external_parameter() override {}
   int init(std::string const &conf) override;
 
@@ -1163,58 +1172,6 @@ public:
   void calc_Jacobian_derivative() override;
   void apply_force(colvarvalue const &force) override;
   int set_value(colvarvalue const &new_value, bool now = false) override;
-};
-
-
-/// \brief Colvar component: main alchemical lambda parameter (lambda-dynamics)
-class colvar::alch_lambda
-  : public colvar::external_parameter
-{
-public:
-  alch_lambda(colvarmodule* cvmodule_in);
-  ~alch_lambda() override {}
-  void calc_value() override;
-};
-
-
-/// \brief Colvar component: alchemical lambda for electrostatic interactions,
-/// driven independently of other lambdas
-class colvar::alch_lambda_elec
-  : public colvar::external_parameter
-{
-public:
-  alch_lambda_elec(colvarmodule *cvmodule_in);
-};
-
-
-/// \brief Colvar component: alchemical lambda for van der Waals interactions,
-/// driven independently of other lambdas
-class colvar::alch_lambda_vdw
-  : public colvar::external_parameter
-{
-public:
-  alch_lambda_vdw(colvarmodule *cvmodule_in);
-};
-
-
-/// \brief Colvar component: alchemical lambda for bonded interactions,
-/// driven independently of other lambdas
-class colvar::alch_lambda_bond
-  : public colvar::external_parameter
-{
-public:
-  alch_lambda_bond(colvarmodule *cvmodule_in);
-};
-
-
-/// \brief Colvar component: temperature scaling factor alpha, where the engine
-/// uses the potential energy U/alpha (equivalent to sampling configurations at
-/// temperature alpha*T), e.g. driven by extended-Lagrangian ABF
-class colvar::temperature_scaling
-  : public colvar::external_parameter
-{
-public:
-  temperature_scaling(colvarmodule *cvmodule_in);
 };
 
 

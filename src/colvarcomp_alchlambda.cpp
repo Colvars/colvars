@@ -33,6 +33,15 @@ colvar::external_parameter::external_parameter(colvarmodule *cvmodule_in)
 }
 
 
+colvar::external_parameter::external_parameter(colvarmodule *cvmodule_in,
+                                               std::string const &param_name_in)
+  : colvar::external_parameter(cvmodule_in)
+{
+  set_function_type(param_name_in);
+  param_name = param_name_in;
+}
+
+
 int colvar::external_parameter::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
@@ -51,6 +60,11 @@ int colvar::external_parameter::init(std::string const &conf)
   if (param_index < 0) {
     return COLVARS_INPUT_ERROR | cvmodule->get_error();
   }
+  param_name = proxy->get_external_param_name(param_index);
+
+  is_main_lambda = (param_name == "alchLambda");
+  // Backward compatibility: boundaries of alchLambda were never checked against [0:1]
+  check_boundaries_in_range = !is_main_lambda;
 
   // Query initial value from back-end; will be overwritten if restarting from a state file
   error_code |= proxy->get_external_param_value(param_index, &x.real_value);
@@ -147,6 +161,12 @@ void colvar::external_parameter::calc_value()
   if (proxy->get_external_param_value(param_index, &x.real_value) != COLVARS_OK) return;
   if (proxy->get_external_param_dE(param_index, &ft.real_value) != COLVARS_OK) return;
   ft.real_value *= -1.0; // Convert energy derivative to force
+
+  if (is_main_lambda) {
+    // Include any force due to bias on Flambda
+    ft.real_value += proxy->indirect_lambda_biasing_force;
+    proxy->indirect_lambda_biasing_force = 0.0;
+  }
 }
 
 
@@ -179,58 +199,6 @@ int colvar::external_parameter::set_value(colvarvalue const &new_value, bool now
     return proxy->send_external_param_value(param_index, x.real_value);
   }
   return COLVARS_OK;
-}
-
-
-colvar::alch_lambda::alch_lambda(colvarmodule *cvmodule_in)
-  : colvar::external_parameter(cvmodule_in)
-{
-  set_function_type("alchLambda");
-  param_name = "alchLambda";
-  // Backward compatibility: boundaries were never checked against [0:1]
-  check_boundaries_in_range = false;
-}
-
-
-void colvar::alch_lambda::calc_value()
-{
-  external_parameter::calc_value();
-
-  // Include any force due to bias on Flambda
-  ft.real_value += cvmodule->proxy->indirect_lambda_biasing_force;
-  cvmodule->proxy->indirect_lambda_biasing_force = 0.0;
-}
-
-
-colvar::alch_lambda_elec::alch_lambda_elec(colvarmodule *cvmodule_in)
-  : colvar::external_parameter(cvmodule_in)
-{
-  set_function_type("alchLambdaElec");
-  param_name = "alchLambdaElec";
-}
-
-
-colvar::alch_lambda_vdw::alch_lambda_vdw(colvarmodule *cvmodule_in)
-  : colvar::external_parameter(cvmodule_in)
-{
-  set_function_type("alchLambdaVdw");
-  param_name = "alchLambdaVdw";
-}
-
-
-colvar::alch_lambda_bond::alch_lambda_bond(colvarmodule *cvmodule_in)
-  : colvar::external_parameter(cvmodule_in)
-{
-  set_function_type("alchLambdaBond");
-  param_name = "alchLambdaBond";
-}
-
-
-colvar::temperature_scaling::temperature_scaling(colvarmodule *cvmodule_in)
-  : colvar::external_parameter(cvmodule_in)
-{
-  set_function_type("temperatureScaling");
-  param_name = "temperatureScaling";
 }
 
 

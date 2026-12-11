@@ -628,11 +628,6 @@ public:
   class alpha_angles;
   class dihedPC;
   class external_parameter;
-  class alch_lambda;
-  class alch_lambda_elec;
-  class alch_lambda_vdw;
-  class alch_lambda_bond;
-  class temperature_scaling;
   class alch_Flambda;
   class CartesianBasedPath;
   class aspath;
@@ -716,6 +711,10 @@ protected:
 
   /// A global mapping of cvc names to the cvc constructors
   static std::map<std::string, std::function<colvar::cvc *(colvarmodule *cvmodule_in)>> global_cvc_map;
+
+  /// Declare an available CVC type, created by the given function
+  void add_component_type(char const *description, char const *config_key,
+                          std::function<colvar::cvc *(colvarmodule *)> const &create);
 
   /// A global mapping of cvc names to the corresponding descriptions
   static std::map<std::string, std::string> global_cvc_desc_map;
