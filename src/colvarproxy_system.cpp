@@ -103,8 +103,11 @@ int colvarproxy::request_external_param(std::string const &name)
   }
   std::string canonical_name(name);
   int engine_id = -1;
-  if (request_engine_external_param(name, &canonical_name, &engine_id) != COLVARS_OK) {
-    // If the name itself is unknown, help the user with the list of known names
+
+  // If the name is unknown, report it with the list of supported names (in a single
+  // message, because some engines stop at the first error); otherwise, let the
+  // engine explain why the parameter is not usable
+  if (request_engine_external_param(name, &canonical_name, &engine_id, true) != COLVARS_OK) {
     auto const lowercase = [](std::string str) {
       std::transform(str.begin(), str.end(), str.begin(),
                      [](unsigned char c) { return std::tolower(c); });
@@ -112,18 +115,20 @@ int colvarproxy::request_external_param(std::string const &name)
     };
     auto const available = get_available_external_params();
     bool known = false;
+    std::string list;
     for (auto const &a : available) {
       if (lowercase(a) == lowercase(name)) known = true;
+      list += (list.empty() ? "" : ", ") + a;
     }
     if (!known) {
-      std::string list;
-      for (auto const &a : available) {
-        list += (list.empty() ? "" : ", ") + a;
-      }
-      cvmodule->error("Parameters supported by this build: " +
-                      (list.empty() ? std::string("none") : list) + ".\n",
-                      COLVARS_INPUT_ERROR);
+      cvmodule->error("Error: the parameter \"" + name + "\" is not available in this build; "
+                      "supported parameters: " + (list.empty() ? std::string("none") : list) +
+                      ".\n", COLVARS_INPUT_ERROR);
+      return -1;
     }
+  }
+
+  if (request_engine_external_param(name, &canonical_name, &engine_id) != COLVARS_OK) {
     return -1;
   }
   for (size_t i = 0; i < external_params_names.size(); i++) {
