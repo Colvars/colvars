@@ -77,6 +77,10 @@ public:
     }
     return colvarproxy_stub::get_external_param_boundaries(index, lower, upper);
   }
+  bool external_param_clamped(int index) const override
+  {
+    return get_external_param_id(index) == temperature_scaling_id;
+  }
   int request_driven_external_param(int index, int freq) override
   {
     if (reject_frequency) {
@@ -260,6 +264,17 @@ int main()
            cv->is_enabled(colvardeps::f_cv_reflecting_lower_boundary) &&
            cv->is_enabled(colvardeps::f_cv_reflecting_upper_boundary),
            "reflecting boundaries by default");
+  }
+  {
+    param_proxy proxy;
+    int rc = proxy.cvmodule->read_config_string(
+      "colvar {\n name a\n width 0.01\n externalParameter {\n parameter temperatureScaling\n }\n"
+      " extendedLagrangian on\n extendedMass 1\n}\n");
+    colvar *cv = proxy.cvmodule->colvar_by_name("a");
+    report(rc == COLVARS_OK && cv &&
+           cv->is_enabled(colvardeps::f_cv_reflecting_lower_boundary) &&
+           cv->is_enabled(colvardeps::f_cv_reflecting_upper_boundary),
+           "reflecting boundaries by default, generic keyword");
   }
   {
     param_proxy proxy;

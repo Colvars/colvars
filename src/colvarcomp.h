@@ -1135,7 +1135,7 @@ protected:
   bool check_boundaries_in_range = true;
 
   /// \brief Whether a driven parameter must use exactly the engine's range with
-  /// reflecting boundaries (needed when the engine clamps the parameter)
+  /// reflecting boundaries (set when the engine clamps the parameter)
   bool require_reflecting_engine_boundaries = false;
 
 public:

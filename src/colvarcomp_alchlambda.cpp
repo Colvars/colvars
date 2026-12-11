@@ -60,6 +60,7 @@ int colvar::external_parameter::init(std::string const &conf)
   int const bounds_code = proxy->get_external_param_boundaries(param_index, &lower, &upper);
   if (bounds_code == COLVARS_OK) {
     has_engine_boundaries = true;
+    require_reflecting_engine_boundaries = proxy->external_param_clamped(param_index);
     // Intrinsic boundaries, inherited by the parent colvar unless overridden
     init_scalar_boundaries(lower, upper);
   } else if (bounds_code != COLVARS_NOT_IMPLEMENTED) {
@@ -230,8 +231,6 @@ colvar::temperature_scaling::temperature_scaling(colvarmodule *cvmodule_in)
 {
   set_function_type("temperatureScaling");
   param_name = "temperatureScaling";
-  // The engine clamps the scaling factor to its allowed range
-  require_reflecting_engine_boundaries = true;
 }
 
 
