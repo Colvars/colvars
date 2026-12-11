@@ -155,6 +155,16 @@ colvarmodule::colvarmodule(colvarproxy *proxy_in)
     }
   }
 
+  {
+    std::string params;
+    for (auto const &name : proxy->get_available_external_params()) {
+      params += (params.empty() ? "" : ", ") + name +
+        (proxy->is_external_param_usable(name) ? "" : " (not usable in this run)");
+    }
+    this->log("  - Ensemble parameters controlled by the engine: " +
+              (params.empty() ? std::string("none") : params) + "\n");
+  }
+
 #if defined(LEPTON)
   this->log("  - Lepton custom functions: available\n");
 #else

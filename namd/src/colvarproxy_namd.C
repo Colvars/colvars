@@ -1830,9 +1830,44 @@ int colvarproxy_namd::alch_lambda_type_index(int engine_id) const
 }
 
 
-int colvarproxy_namd::request_engine_external_param(std::string const &name,
-                                                    std::string *canonical_name, int *engine_id)
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+namespace {
+/// Name of the Colvars parameter for the lambda type t, e.g. alchLambdaElec
+std::string alch_lambda_type_param_name(int t)
 {
+  std::string type_name(SimParameters::alchLambdaTypeName(t));
+  type_name[0] = ::toupper(type_name[0]);
+  return "alchLambda" + type_name;
+}
+}
+#endif
+
+
+std::vector<std::string> colvarproxy_namd::get_available_external_params() const
+{
+  std::vector<std::string> names = colvarproxy::get_available_external_params();
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  for (int t = 0; t < SimParameters::ALCH_LAMBDA_NUM_TYPES &&
+         t + namd_param_alch_lambda_type_first <= namd_param_alch_lambda_type_last; t++) {
+    names.push_back(alch_lambda_type_param_name(t));
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  names.push_back("temperatureScaling");
+#endif
+  return names;
+}
+
+
+int colvarproxy_namd::request_engine_external_param(std::string const &name,
+                                                    std::string *canonical_name, int *engine_id,
+                                                    bool query_only)
+{
+  // Raise an error only if not just querying
+  auto const fail = [&](std::string const &message, int code) {
+    return query_only ? code : cvmodule->error(message, code);
+  };
+
   std::string const prefix("alchLambda");
   if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0) {
     // Lambda of a specific type, e.g. alchLambdaElec -> "elec"
@@ -1841,32 +1876,22 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name,
 #if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
     int const t = SimParameters::alchLambdaTypeFromName(type.c_str());
     if (t < 0 || t + namd_param_alch_lambda_type_first > namd_param_alch_lambda_type_last) {
-      std::string types;
-      for (int i = 0; i < SimParameters::ALCH_LAMBDA_NUM_TYPES; i++) {
-        std::string tn(SimParameters::alchLambdaTypeName(i));
-        tn[0] = ::toupper(tn[0]);
-        types += std::string(i ? ", " : "") + prefix + tn;
-      }
-      return cvmodule->error("Error: unknown parameter \"" + name + "\"; NAMD supports: " +
-                             types + ".\n", COLVARS_INPUT_ERROR);
+      return fail("Error: unknown parameter \"" + name + "\".\n", COLVARS_INPUT_ERROR);
     }
     if (simparams->alchLambdaFreq > 0) {
-      return cvmodule->error("Error: " + name + " cannot be used with alchLambdaFreq.\n",
-                             COLVARS_INPUT_ERROR);
+      return fail("Error: " + name + " cannot be used with alchLambdaFreq.\n",
+                  COLVARS_INPUT_ERROR);
     }
     if (t == SimParameters::ALCH_LAMBDA_VDW && simparams->alchWCAOn) {
-      return cvmodule->error("Error: " + name + " is not supported with alchWCA.\n",
-                             COLVARS_INPUT_ERROR);
+      return fail("Error: " + name + " is not supported with alchWCA.\n", COLVARS_INPUT_ERROR);
     }
-    std::string type_name(SimParameters::alchLambdaTypeName(t));
-    type_name[0] = ::toupper(type_name[0]);
-    *canonical_name = prefix + type_name;
+    *canonical_name = alch_lambda_type_param_name(t);
     *engine_id = t + namd_param_alch_lambda_type_first;
     return COLVARS_OK;
 #else
-    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
-                           "supporting independently driven alchemical lambdas.\n",
-                           COLVARS_NOT_IMPLEMENTED);
+    return fail("Error: the parameter \"" + name + "\" requires a NAMD build "
+                "supporting independently driven alchemical lambdas.\n",
+                COLVARS_NOT_IMPLEMENTED);
 #endif
   }
   if (name == "temperatureScaling") {
@@ -1875,11 +1900,11 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name,
     *engine_id = namd_param_temperature_scaling;
     return COLVARS_OK;
 #else
-    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
-                           "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
+    return fail("Error: the parameter \"" + name + "\" requires a NAMD build "
+                "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
 #endif
   }
-  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id);
+  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id, query_only);
 }
 
 

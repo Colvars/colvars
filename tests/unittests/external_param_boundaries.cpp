@@ -22,6 +22,7 @@ public:
   bool reject_send = false;
   bool reject_frequency = false;
   bool provide_dE = false;
+  bool disable_in_this_run = false;
   int boundary_queries = 0;
   int sends = 0;
   /// Current value of the parameter in the "engine"
@@ -30,18 +31,30 @@ public:
   cvm::real const dE_dalpha = -0.005;
   void start_simulation() { b_simulation_running = true; }
 
+  std::vector<std::string> get_available_external_params() const override
+  {
+    auto names = colvarproxy_stub::get_available_external_params();
+    names.push_back("temperatureScaling");
+    return names;
+  }
   int request_engine_external_param(std::string const &name, std::string *canonical_name,
-                                    int *engine_id) override
+                                    int *engine_id, bool query_only) override
   {
     // Accept any capitalization, as an engine might
     std::string lower(name);
     std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
     if (lower == "temperaturescaling") {
+      if (disable_in_this_run) {
+        return query_only ? COLVARS_INPUT_ERROR :
+          cvmodule->error("Error: temperature scaling is disabled in this run.",
+                          COLVARS_INPUT_ERROR);
+      }
       *canonical_name = "temperatureScaling";
       *engine_id = temperature_scaling_id;
       return COLVARS_OK;
     }
-    return colvarproxy_stub::request_engine_external_param(name, canonical_name, engine_id);
+    return colvarproxy_stub::request_engine_external_param(name, canonical_name, engine_id,
+                                                           query_only);
   }
   int get_external_param_value(int index, cvm::real *value) override
   {
@@ -198,6 +211,9 @@ int main()
              "the name of the parameter must be given", true, "externalParameter {}");
   check_case("unknown parameter", "", "\"foo\" is not available in this build", true,
              "externalParameter {\n parameter foo\n}");
+  check_case("unknown parameter lists available ones", "",
+             "Parameters supported by this build: alchLambda, temperatureScaling.", true,
+             "externalParameter {\n parameter foo\n}");
 
   // Different spellings of the same parameter share one index
   {
@@ -207,6 +223,32 @@ int main()
     report(i1 >= 0 && i1 == i2 && proxy.num_external_params() == 1 &&
            proxy.get_external_param_name(i2) == "temperatureScaling",
            "canonical parameter names");
+  }
+
+  // List of supported parameters, and queries that raise no error
+  {
+    param_proxy proxy;
+    auto const names = proxy.get_available_external_params();
+    bool ok = names.size() == 2 && names[0] == "alchLambda" && names[1] == "temperatureScaling";
+    ok = ok && proxy.is_external_param_usable("temperatureScaling") &&
+      !proxy.is_external_param_usable("foo");
+    proxy.disable_in_this_run = true;
+    ok = ok && !proxy.is_external_param_usable("temperatureScaling");
+    ok = ok && proxy.cvmodule->get_error() == COLVARS_OK && proxy.get_error_msgs().empty() &&
+      proxy.num_external_params() == 0;
+    unsigned char cmd[] = "cv", sub[] = "listexternalparams";
+    unsigned char *args[] = {cmd, sub};
+    ok = ok && proxy.script->run(2, args) == COLVARS_OK &&
+      proxy.script->str_result() == "alchLambda temperatureScaling";
+    report(ok, "list and query parameters");
+  }
+  {
+    param_proxy proxy;
+    proxy.disable_in_this_run = true;
+    int const rc = proxy.cvmodule->read_config_string(static_alpha);
+    report((rc & COLVARS_INPUT_ERROR) && reported_once(proxy, "disabled in this run") &&
+           proxy.get_error_msgs().find("Parameters supported by this build") == std::string::npos,
+           "known parameter unusable in this run");
   }
 
   // Reflecting boundaries are required when driving temperatureScaling

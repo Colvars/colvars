@@ -8,6 +8,7 @@
 // Colvars repository at GitHub.
 
 #include <algorithm>
+#include <cctype>
 
 #include "colvarmodule.h"
 #include "colvartypes.h"
@@ -103,6 +104,26 @@ int colvarproxy::request_external_param(std::string const &name)
   std::string canonical_name(name);
   int engine_id = -1;
   if (request_engine_external_param(name, &canonical_name, &engine_id) != COLVARS_OK) {
+    // If the name itself is unknown, help the user with the list of known names
+    auto const lowercase = [](std::string str) {
+      std::transform(str.begin(), str.end(), str.begin(),
+                     [](unsigned char c) { return std::tolower(c); });
+      return str;
+    };
+    auto const available = get_available_external_params();
+    bool known = false;
+    for (auto const &a : available) {
+      if (lowercase(a) == lowercase(name)) known = true;
+    }
+    if (!known) {
+      std::string list;
+      for (auto const &a : available) {
+        list += (list.empty() ? "" : ", ") + a;
+      }
+      cvmodule->error("Parameters supported by this build: " +
+                      (list.empty() ? std::string("none") : list) + ".\n",
+                      COLVARS_INPUT_ERROR);
+    }
     return -1;
   }
   for (size_t i = 0; i < external_params_names.size(); i++) {
@@ -121,14 +142,30 @@ int colvarproxy::request_external_param(std::string const &name)
 }
 
 
+std::vector<std::string> colvarproxy::get_available_external_params() const
+{
+  return { "alchLambda" };
+}
+
+
+bool colvarproxy::is_external_param_usable(std::string const &name)
+{
+  std::string canonical_name(name);
+  int engine_id = -1;
+  return request_engine_external_param(name, &canonical_name, &engine_id, true) == COLVARS_OK;
+}
+
+
 int colvarproxy::request_engine_external_param(std::string const &name,
-                                               std::string *canonical_name, int *engine_id)
+                                               std::string *canonical_name, int *engine_id,
+                                               bool query_only)
 {
   if (name == "alchLambda") {
     *canonical_name = name;
     *engine_id = external_param_alch_lambda;
     return COLVARS_OK;
   }
+  if (query_only) return COLVARS_NOT_IMPLEMENTED;
   return cvmodule->error("Error: the parameter \"" + name +
                          "\" is not available in this build.\n", COLVARS_NOT_IMPLEMENTED);
 }
