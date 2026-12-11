@@ -798,7 +798,7 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
     get_keyval(conf, "reflectingLowerBoundary", reflect_lower, reflect_lower);
     get_keyval(conf, "reflectingUpperBoundary", reflect_upper, reflect_upper);
     if (reflect_required && !(reflect_lower && reflect_upper)) {
-      return cvmodule->error("Error: " + param->function_type() +
+      return cvmodule->error("Error: " + param->get_param_name() +
                              " requires reflectingLowerBoundary and reflectingUpperBoundary "
                              "to be enabled.\n", COLVARS_INPUT_ERROR);
     }
