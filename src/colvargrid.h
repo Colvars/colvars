@@ -280,7 +280,7 @@ public:
     this->init_from_colvars(colvars, mult_i, add_extra_bin, params, config);
   }
 
-  /// \brief Constructor from a multicol file
+  /// \brief Constructor from a multicol or OpenDX (.dx suffix) file
   /// Values are stored as read, without calling the virtual function value_input(): derived
   /// classes needing a different internal representation must convert them in their constructors
   /// \param filename multicol file containing data to be read
@@ -1007,7 +1007,22 @@ public:
   /// Read a grid written by write_multicol(), incrementing if add is true
   std::istream & read_multicol(std::istream &is, bool add = false);
 
-  std::istream & read_opendx(std::istream &is, bool add = false );
+  /// Read an OpenDX grid into this (already defined) grid, incrementing if add is true;
+  /// data are remapped if the grid definitions differ
+  std::istream & read_opendx(std::istream &is, bool add = false);
+
+protected:
+
+  /// \brief Parse the header of an OpenDX file, leaving the stream at the start of the data
+  /// \param[out] nx_read Number of points along each dimension
+  /// \param[out] origin Center of the first bin along each dimension
+  /// \param[out] deltas Bin width along each dimension
+  /// \param[out] mult_read Number of values per grid point
+  int read_opendx_header(std::istream &is, std::vector<int> &nx_read,
+                         std::vector<cvm::real> &origin, std::vector<cvm::real> &deltas,
+                         size_t &mult_read);
+
+public:
 
   /// Read a grid written by write_multicol(), incrementing if add is true
   int read_multicol(std::string const &filename,

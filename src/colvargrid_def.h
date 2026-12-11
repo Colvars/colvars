@@ -35,11 +35,39 @@ colvar_grid<T>::colvar_grid(colvarmodule* cvmodule_in, std::string const &filena
   std::string const suffix = ".dx";
   if (filename.length() >= suffix.length() &&
       filename.compare(filename.length() - suffix.length(), suffix.length(), suffix) == 0) {
-    this->mult = mult_i;
-    // FIXME read_opendx() does not set the periodic flags. Would need a special comment
-    // Note: read_opendx calls value_input(), which in this constructor path is the *base class* version
-    // which reads raw values. Any rescaling has to be done by the derived class.
-    this->read_opendx(is);
+    std::vector<int> nx_in;
+    std::vector<cvm::real> origin_in, widths_in;
+    size_t mult_read = 0;
+    if (read_opendx_header(is, nx_in, origin_in, widths_in, mult_read) != COLVARS_OK) {
+      return;
+    }
+    nd = nx_in.size();
+    mult = (mult_i == 0) ? mult_read : mult_i;
+
+    if (this->setup(nx_in, 0., mult) != COLVARS_OK) {
+      return;
+    }
+
+    widths = widths_in;
+    for (size_t i = 0; i < nd; i++) {
+      // The OpenDX origin is the center of the first bin, lower_boundaries its lower edge
+      lower_boundaries.push_back(colvarvalue(origin_in[i] - 0.5 * widths_in[i]));
+      // FIXME OpenDX has no periodicity flags; would need a special comment
+      periodic.push_back(true);
+    }
+
+    // Read the data directly rather than with read_opendx(), for the same reasons as
+    // read_multicol() below
+    for (std::vector<int> ix = new_index(); index_ok(ix); incr(ix)) {
+      for (size_t imult = 0; imult < mult_read; imult++) {
+        T x;
+        is >> x;
+        if (imult < mult) {
+          data[address(ix) + imult] = x;
+        }
+      }
+    }
+    has_data = true;
   } else {
     // Data in the header: nColvars, then for each
     // xiMin, dXi, nPoints, periodic flag
@@ -516,17 +544,19 @@ std::ostream & colvar_grid<T>::write_multicol(std::ostream &os) const
 }
 
 template <class T>
-std::istream & colvar_grid<T>::read_opendx(std::istream &is, bool add)
+int colvar_grid<T>::read_opendx_header(std::istream &is, std::vector<int> &nx_read,
+                                       std::vector<cvm::real> &origin,
+                                       std::vector<cvm::real> &deltas, size_t &mult_read)
 {
-  std::string   line, token;
-  std::vector<int> nx_read;
-  std::vector<cvm::real> lower_in, widths_in;
-  size_t        total_points = 1;
-  size_t        num_items = 0;
-  size_t        shape = 1;
-  size_t        nd_read = 0;
+  std::string line, token;
+  size_t total_points = 1;
+  size_t num_items = 0;
+  size_t shape = 1;
 
-  // 1. Parse OpenDX Header
+  nx_read.clear();
+  origin.clear();
+  deltas.clear();
+
   while (std::getline(is, line)) {
     if (line.empty() || line[0] == '#') continue;
 
@@ -545,7 +575,6 @@ std::istream & colvar_grid<T>::read_opendx(std::istream &is, bool add)
           nx_read.push_back(n);
           total_points *= n;
         }
-        nd_read = nx_read.size();
       }
       else if (token == "array") {
         while (iss >> token) {
@@ -554,81 +583,85 @@ std::istream & colvar_grid<T>::read_opendx(std::istream &is, bool add)
           if (token == "data")  break;
         }
         num_items *= shape;
-        break;
+        break; // The data follow
       }
     }
     else if (token == "origin") {
       cvm::real val;
-      while (iss >> val) lower_in.push_back(val);
+      while (iss >> val) origin.push_back(val);
     }
     else if (token == "delta") {
+      // One "delta" line per dimension, the i-th one holding the width along dimension i
       cvm::real val;
-      std::vector<cvm::real> deltas;
-      while (iss >> val) deltas.push_back(val);
-
-      if (widths_in.size() < deltas.size()) {
-        widths_in.push_back(deltas[widths_in.size()]);
+      std::vector<cvm::real> delta_line;
+      while (iss >> val) delta_line.push_back(val);
+      if (deltas.size() < delta_line.size()) {
+        deltas.push_back(delta_line[deltas.size()]);
       }
     }
   }
 
-  if (nx_read.empty() || total_points == 0) {
-    cvmodule->error("Error: invalid or empty OpenDX header.\n", COLVARS_INPUT_ERROR);
+  if (nx_read.empty() || total_points == 0 || origin.size() != nx_read.size() ||
+      deltas.size() != nx_read.size()) {
+    return cvmodule->error("Error: invalid or empty OpenDX header.\n", COLVARS_INPUT_ERROR);
+  }
+
+  mult_read = num_items / total_points;
+  if (mult_read == 0) mult_read = 1;
+
+  return COLVARS_OK;
+}
+
+
+template <class T>
+std::istream & colvar_grid<T>::read_opendx(std::istream &is, bool add)
+{
+  if (nx.empty()) {
+    cvmodule->error("Error: cannot read an OpenDX grid into an undefined grid.\n",
+                    COLVARS_BUG_ERROR);
     return is;
   }
 
-  size_t mult_read = num_items / total_points;
-  if (mult_read == 0) mult_read = 1;
+  std::vector<int> nx_read;
+  std::vector<cvm::real> lower_in, widths_in;
+  size_t mult_read = 0;
+  if (read_opendx_header(is, nx_read, lower_in, widths_in, mult_read) != COLVARS_OK) {
+    return is;
+  }
 
+  if (nd != nx_read.size()) {
+    cvmodule->error("Error reading OpenDX grid: wrong number of dimensions.\n",
+                    COLVARS_INPUT_ERROR);
+    return is;
+  }
+
+  size_t total_points = 1;
   bool remap = false;
-
-  // 2. Setup the Grid OR Check Compatibility
-  if (this->nx.empty()) {
-    this->nd = nd_read;
-    if (this->mult == 0) {
-      this->mult = mult_read;
-    }
-    this->setup(nx_read, 0., this->mult);
-
-    this->widths = widths_in;
-    for (size_t i = 0; i < this->nd; i++) {
-      // FIX: OpenDX origin is the center of the first bin.
-      // colvar_grid lower_boundaries represents the lower edge of the first bin.
-      // We subtract half the width to convert from node-centered to edge-centered.
-      this->lower_boundaries.push_back(colvarvalue(lower_in[i] - 0.5 * widths_in[i]));
-      this->periodic.push_back(true); // TODO: change that so it's not hard coded
-    }
-  } else {
-    if (this->nd != nd_read) {
-      cvmodule->error("Error reading OpenDX grid: wrong number of dimensions.\n");
-      return is;
-    }
-    for (size_t i = 0; i < this->nd; i++) {
-      // Reconstruct the expected OpenDX origin to accurately test compatibility
-      cvm::real expected_dx_origin = this->lower_boundaries[i].real_value + 0.5 * this->widths[i];
-      if ( (cvm::fabs(lower_in[i] - expected_dx_origin) > 1.0e-10) ||
-           (cvm::fabs(widths_in[i] - this->widths[i]) > 1.0e-10) ||
-           (nx_read[i] != this->nx[i]) ) {
-        cvmodule->log("Warning: reading from different OpenDX grid definition; remapping data on new grid.\n");
-        remap = true;
-      }
+  for (size_t i = 0; i < nd; i++) {
+    total_points *= nx_read[i];
+    // Reconstruct the expected OpenDX origin (center of the first bin) to test compatibility
+    cvm::real expected_dx_origin = lower_boundaries[i].real_value + 0.5 * widths[i];
+    if ( (cvm::fabs(lower_in[i] - expected_dx_origin) > 1.0e-10) ||
+         (cvm::fabs(widths_in[i] - widths[i]) > 1.0e-10) ||
+         (nx_read[i] != nx[i]) ) {
+      cvmodule->log("Warning: reading from different OpenDX grid definition; remapping data on new grid.\n");
+      remap = true;
     }
   }
 
-  if (this->has_parent_data && add) {
-    this->new_data.resize(this->data.size());
+  if (has_parent_data && add) {
+    new_data.resize(data.size());
   }
 
-  // 3. Read The Data Array
   std::vector<T> new_value(mult_read);
-  std::vector<int> bin(this->nd);
+  std::vector<int> bin(nd);
 
   if (remap) {
     for (size_t pt = 0; pt < total_points; pt++) {
-      std::vector<int> ix(this->nd, 0);
+      std::vector<int> ix(nd, 0);
       size_t remainder = pt;
 
-      for (int i = this->nd - 1; i >= 0; i--) {
+      for (int i = nd - 1; i >= 0; i--) {
         ix[i] = remainder % nx_read[i];
         remainder /= nx_read[i];
       }
@@ -637,34 +670,31 @@ std::istream & colvar_grid<T>::read_opendx(std::istream &is, bool add)
         is >> new_value[imult];
       }
 
-      for (size_t i = 0; i < this->nd; i++) {
-        // lower_in holds the origin (bin center), mapping physically coordinates precisely
+      for (size_t i = 0; i < nd; i++) {
+        // lower_in holds the origin (bin center)
         cvm::real x = lower_in[i] + ix[i] * widths_in[i];
-        bin[i] = this->value_to_bin_scalar(x, i);
+        bin[i] = value_to_bin_scalar(x, i);
       }
-      this->wrap_detect_edge(bin);
+      wrap_detect_edge(bin);
 
-      if (this->index_ok(bin)) {
-        for (size_t imult = 0; imult < this->mult; imult++) {
-          if (imult < mult_read) {
-            this->value_input(bin, new_value[imult], imult, add);
-          }
+      if (index_ok(bin)) {
+        for (size_t imult = 0; imult < mult && imult < mult_read; imult++) {
+          value_input(bin, new_value[imult], imult, add);
         }
       }
     }
   } else {
-    for (std::vector<int> ix = this->new_index(); this->index_ok(ix); this->incr(ix)) {
+    for (std::vector<int> ix = new_index(); index_ok(ix); incr(ix)) {
       for (size_t imult = 0; imult < mult_read; imult++) {
         is >> new_value[imult];
-
-        if (imult < this->mult) {
-          this->value_input(ix, new_value[imult], imult, add);
+        if (imult < mult) {
+          value_input(ix, new_value[imult], imult, add);
         }
       }
     }
   }
 
-  this->has_data = true;
+  has_data = true;
   return is;
 }
 

@@ -13,6 +13,7 @@ foreach(CMD
     reflection
     ui_estimator
     external_param_boundaries
+    opendx_grid
   )
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
