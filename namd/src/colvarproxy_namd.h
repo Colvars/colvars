@@ -331,6 +331,8 @@ public:
   /// Get energy derivative with respect to lambda
   int get_dE_dlambda(cvm::real* dE_dlambda);
 
+  std::vector<std::string> get_available_external_params() const override;
+
   int get_external_param_value(int index, cvm::real *value) override;
 
   int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper) override;
@@ -353,7 +355,7 @@ public:
 protected:
 
   int request_engine_external_param(std::string const &name, std::string *canonical_name,
-                                    int *engine_id) override;
+                                    int *engine_id, bool query_only) override;
 
   /// Engine IDs of the parameters that are driven by Colvars
   std::set<int> driven_external_params_;

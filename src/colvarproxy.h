@@ -176,6 +176,14 @@ public:
   /// different spellings of the same parameter share the same index
   int request_external_param(std::string const &name);
 
+  /// Canonical names of all the parameters supported by this build of the engine
+  /// (some may not be usable in the current simulation)
+  virtual std::vector<std::string> get_available_external_params() const;
+
+  /// \brief Whether the parameter is supported and usable in the current
+  /// simulation; raises no error and requests nothing
+  bool is_external_param_usable(std::string const &name);
+
   /// Release one reference to the parameter with this index
   int clear_external_param(int index);
 
@@ -1338,9 +1346,14 @@ protected:
   };
 
   /// \brief Validate a parameter's name with the engine, and set its canonical
-  /// name and an engine-private numeric ID (error if not supported)
+  /// name and an engine-private numeric ID
+  /// \param query_only If true, only check that the parameter is supported and
+  /// usable in the current simulation: return a non-zero code without raising
+  /// an error if it is not, and have no other side effects
+  /// \returns COLVARS_OK if the parameter is supported, an error code otherwise
   virtual int request_engine_external_param(std::string const &name,
-                                            std::string *canonical_name, int *engine_id);
+                                            std::string *canonical_name, int *engine_id,
+                                            bool query_only = false);
 
   /// Numeric ID used by the engine for the parameter with this index
   inline int get_external_param_id(int index) const
