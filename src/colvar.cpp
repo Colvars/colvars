@@ -848,10 +848,17 @@ int colvar::init_output_flags(std::string const &conf)
 template <typename def_class_name>
 void colvar::add_component_type(char const *def_description, char const *def_config_key)
 {
+  add_component_type(def_description, def_config_key, [](colvarmodule *cvmodule_in) {
+    return new def_class_name(cvmodule_in);
+  });
+}
+
+
+void colvar::add_component_type(char const *def_description, char const *def_config_key,
+                                std::function<cvc *(colvarmodule *)> const &create)
+{
   if (global_cvc_map.count(def_config_key) == 0) {
-    global_cvc_map[def_config_key] = [](colvarmodule *cvmodule_in) {
-      return new def_class_name(cvmodule_in);
-    };
+    global_cvc_map[def_config_key] = create;
     global_cvc_desc_map[def_config_key] = std::string(def_description);
   }
 }
@@ -952,11 +959,18 @@ void colvar::define_component_types()
   add_component_type<inertia_z>("moment of inertia around an axis", "inertiaZ");
   add_component_type<eigenvector>("eigenvector", "eigenvector");
   add_component_type<external_parameter>("parameter controlled by the engine", "externalParameter");
-  add_component_type<alch_lambda>("alchemical coupling parameter", "alchLambda");
-  add_component_type<alch_lambda_elec>("alchemical coupling parameter for electrostatics", "alchLambdaElec");
-  add_component_type<alch_lambda_vdw>("alchemical coupling parameter for van der Waals interactions", "alchLambdaVdw");
-  add_component_type<alch_lambda_bond>("alchemical coupling parameter for bonded interactions", "alchLambdaBond");
-  add_component_type<temperature_scaling>("temperature scaling factor", "temperatureScaling");
+  // Shortcuts for externalParameter with a given parameter, e.g. "alchLambda {}"
+  for (auto const &p : std::vector<std::pair<char const *, char const *>>{
+         {"alchLambda", "alchemical coupling parameter"},
+         {"alchLambdaElec", "alchemical coupling parameter for electrostatics"},
+         {"alchLambdaVdw", "alchemical coupling parameter for van der Waals interactions"},
+         {"alchLambdaBond", "alchemical coupling parameter for bonded interactions"},
+         {"temperatureScaling", "temperature scaling factor"}}) {
+    char const *name = p.first;
+    add_component_type(p.second, name, [name](colvarmodule *cvmodule_in) {
+      return new external_parameter(cvmodule_in, name);
+    });
+  }
   add_component_type<alch_Flambda>("force on alchemical coupling parameter", "alchFLambda");
   add_component_type<aspath>("arithmetic path collective variables (s)", "aspath");
   add_component_type<azpath>("arithmetic path collective variables (z)", "azpath");

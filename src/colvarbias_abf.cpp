@@ -120,9 +120,12 @@ int colvarbias_abf::init(std::string const &conf)
     }
 
     if (colvars[i]->is_enabled(f_cv_external) &&
-        colvars[i]->is_enabled(f_cv_extended_Lagrangian) &&
-        dynamic_cast<colvar::temperature_scaling const *>(colvars[i]->get_cvcs()[0].get())) {
-      temperature_scaling_cv = colvars[i]->name;
+        colvars[i]->is_enabled(f_cv_extended_Lagrangian)) {
+      auto const *param =
+        dynamic_cast<colvar::external_parameter const *>(colvars[i]->get_cvcs()[0].get());
+      if (param && param->get_param_name() == "temperatureScaling") {
+        temperature_scaling_cv = colvars[i]->name;
+      }
     }
 
     // If any colvar is extended-system (restrained, not driven external param), we are running eABF
