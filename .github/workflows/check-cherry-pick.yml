@@ -14,7 +14,7 @@ jobs:
 
   check-cherry-pick-maint:
     name: "Cherry-pick onto ${{ matrix.branch }} (bugfixes-only branch)"
-    if: contains(github.event.pull_request.labels.*.name, 'bugfix')
+    if: contains(github.event.pull_request.labels.*.name, 'bugfix') && !contains(github.event.pull_request.labels.*.name, 'non-urgent')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -79,7 +79,7 @@ jobs:
     name: "Cherry-pick onto ${{ matrix.branch }}"
     # TODO either remove this condition below, or merge with the job above if we decide to only
     # update these “engine” branches only after PRs have been merged in the engines' repos
-    if: contains(github.event.pull_request.labels.*.name, 'bugfix')
+    if: contains(github.event.pull_request.labels.*.name, 'bugfix') && !contains(github.event.pull_request.labels.*.name, 'non-urgent')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

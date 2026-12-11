@@ -167,6 +167,17 @@ colvarmodule::colvarmodule(colvarproxy *proxy_in)
   this->log("  - Tcl interpreter: not available\n");
 #endif
 
+  if (proxy->check_volmaps_available() == COLVARS_OK) {
+    if (proxy->check_engine_volmaps_available() == COLVARS_OK) {
+      this->log("  - Volumetric map CVs: available both from " + proxy->engine_name() +
+                " and Colvars");
+    } else {
+      this->log("  - Volumetric map CVs: available only from Colvars");
+    }
+  } else {
+    this->log("  - Volumetric map CVs: not available");
+  }
+
   // set initial default values
 
   binary_restart = false;
