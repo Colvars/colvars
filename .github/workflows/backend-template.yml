@@ -63,6 +63,11 @@ on:
         description: "Relative path of the compiled executable"
         required: true
         type: string
+      binary_restart_tests:
+        description: "Library test directories to run again with binary state files (space-separated; none if empty)"
+        required: false
+        type: string
+        default: ''
 
 jobs:
   test_backends:
@@ -215,10 +220,10 @@ jobs:
             ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.out
 
       - name: Run regression tests for library code with ${{ inputs.backend_name }} (binary restarts)
-        # Skipping GROMACS (its cpt files are always binary anyway) and NAMD (Colvars binary restarts not really used)
-        if: inputs.test_lib_directory != '' && !contains(inputs.backend_name, 'GROMACS') && !contains(inputs.backend_name, 'NAMD')
+        # Only a few tests: the state files are written by the same library code for all backends
+        if: inputs.test_lib_directory != '' && inputs.binary_restart_tests != ''
         working-directory: ${{ inputs.test_lib_directory }}
         env:
           COLVARS_BINARY_RESTART: 1
         run: |
-          ./run_tests.sh ${GITHUB_WORKSPACE}/${{ inputs.backend_name }}-source/${{ inputs.rpath_exe }} 0??_*
+          ./run_tests.sh ${GITHUB_WORKSPACE}/${{ inputs.backend_name }}-source/${{ inputs.rpath_exe }} ${{ inputs.binary_restart_tests }}
