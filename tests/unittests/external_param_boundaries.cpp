@@ -387,7 +387,7 @@ int main()
   {
     param_proxy proxy;
     proxy.fail_boundaries = true;
-    colvar::temperature_scaling component(proxy.cvmodule);
+    colvar::external_parameter component(proxy.cvmodule, "temperatureScaling");
     int const result = component.init("");
     report(result != COLVARS_OK && proxy.boundary_queries == 1 &&
            reported_once(proxy, "cannot query the boundaries") &&
