@@ -1469,7 +1469,7 @@ The following components implement functions with a scalar value (i.e.{} a real 
 \item \refkey{externalParameter}{colvar|externalParameter}: any parameter of the simulated ensemble exposed by the back-end.
 }
 \cvnamdonly{
-\item \refkey{alchLambdaElec}{colvar|alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: alchemical lambda parameters driven independently.
+% \item \refkey{alchLambdaElec}{colvar|alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: alchemical lambda parameters driven independently.
 \item \refkey{temperatureScaling}{colvar|temperatureScaling}: temperature scaling factor (for tempering ABF).
 }
 \end{itemize}
@@ -3192,24 +3192,24 @@ When \MDENGINE{} defines an allowed range for the parameter, it provides the def
 \refkey{lowerBoundary}{colvar|lowerBoundary} and \refkey{upperBoundary}{colvar|upperBoundary};
 boundaries set explicitly must lie within that range.
 
-\cvsubsubsec{\texttt{externalParameter}: parameter exposed by the engine.}{sec:cvc_externalParameter}
-\labelkey{colvar|externalParameter}
-
-The \texttt{externalParameter} block defines a component returning a parameter of \MDENGINE{}
-selected by name.
-The components described below are equivalent to an \texttt{externalParameter} block with a specific name,
-and are the recommended way to access the corresponding parameters.
-\begin{cvcoptions}
-\item %
-  \key
-    {parameter}{%
-    \texttt{externalParameter}}{%
-    Name of the parameter}{%
-    string}{%
-    Name of the parameter, as defined by \MDENGINE{}
-    (e.g.\ \texttt{alchLambda}\cvnamdonly{, \texttt{alchLambdaElec}, \texttt{temperatureScaling}}).
-    An error is raised if \MDENGINE{} does not support this parameter.}
-\end{cvcoptions}
+% \cvsubsubsec{\texttt{externalParameter}: parameter exposed by the engine.}{sec:cvc_externalParameter}
+% \labelkey{colvar|externalParameter}
+%
+% The \texttt{externalParameter} block defines a component returning a parameter of \MDENGINE{}
+% selected by name.
+% The components described below are equivalent to an \texttt{externalParameter} block with a specific name,
+% and are the recommended way to access the corresponding parameters.
+% \begin{cvcoptions}
+% \item %
+%   \key
+%     {parameter}{%
+%     \texttt{externalParameter}}{%
+%     Name of the parameter}{%
+%     string}{%
+%     Name of the parameter, as defined by \MDENGINE{}
+%     (e.g.\ \texttt{alchLambda}\cvnamdonly{, \texttt{alchLambdaElec}, \texttt{temperatureScaling}}).
+%     An error is raised if \MDENGINE{} does not support this parameter.}
+% \end{cvcoptions}
 
 \cvsubsubsec{\texttt{alchLambda}: alchemical lambda parameter.}{sec:cvc_alchlambda}
 \labelkey{colvar|alchLambda}
@@ -3275,20 +3275,20 @@ This can be circumvented by running NAMD in GPU-resident mode.
 
 
 
-\cvnamdonly{
-\cvsubsubsec{\texttt{alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: independent alchemical lambdas.}{sec:cvc_alchlambdatypes}
-\labelkey{colvar|alchLambdaElec}
+% \cvnamdonly{
+% \cvsubsubsec{\texttt{alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: independent alchemical lambdas.}{sec:cvc_alchlambdatypes}
+% \labelkey{colvar|alchLambdaElec}
 
-These components return the alchemical lambda parameter that scales one type of interactions in NAMD
-(electrostatic, van der Waals and bonded, respectively) for the appearing atoms, and allow
-driving each of them independently, e.g.\ for multidimensional lambda-dynamics.
-Their value is in the $[0, 1]$ interval, which also defines the default boundaries of the colvar.
-Once a colvar is defined from one of these components, the corresponding lambda no longer follows
-\texttt{alchLambda} and its schedule (e.g.\ \texttt{alchElecLambdaStart}); the other types still do.
-These components cannot be combined with \texttt{alchLambda} (in another colvar) or with
-\texttt{alchLambdaFreq}, and each may only be used in one colvar.
-\texttt{alchLambdaVdw} is not available with \texttt{alchWCA}.
-These components require a version of NAMD that supports them.
+% These components return the alchemical lambda parameter that scales one type of interactions in NAMD
+% (electrostatic, van der Waals and bonded, respectively) for the appearing atoms, and allow
+% driving each of them independently, e.g.\ for multidimensional lambda-dynamics.
+% Their value is in the $[0, 1]$ interval, which also defines the default boundaries of the colvar.
+% Once a colvar is defined from one of these components, the corresponding lambda no longer follows
+% \texttt{alchLambda} and its schedule (e.g.\ \texttt{alchElecLambdaStart}); the other types still do.
+% These components cannot be combined with \texttt{alchLambda} (in another colvar) or with
+% \texttt{alchLambdaFreq}, and each may only be used in one colvar.
+% \texttt{alchLambdaVdw} is not available with \texttt{alchWCA}.
+% These components require a version of NAMD that supports them.
 
 \cvsubsubsec{\texttt{temperatureScaling}: temperature scaling factor.}{sec:cvc_temperatureScaling}
 \labelkey{colvar|temperatureScaling}
