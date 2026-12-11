@@ -216,7 +216,7 @@ int main()
   check_case("unknown parameter", "", "\"foo\" is not available in this build", true,
              "externalParameter {\n parameter foo\n}");
   check_case("unknown parameter lists available ones", "",
-             "Parameters supported by this build: alchLambda, temperatureScaling.", true,
+             "\"foo\" is not available in this build; supported parameters: alchLambda, temperatureScaling.", true,
              "externalParameter {\n parameter foo\n}");
 
   // Different spellings of the same parameter share one index
@@ -251,7 +251,7 @@ int main()
     proxy.disable_in_this_run = true;
     int const rc = proxy.cvmodule->read_config_string(static_alpha);
     report((rc & COLVARS_INPUT_ERROR) && reported_once(proxy, "disabled in this run") &&
-           proxy.get_error_msgs().find("Parameters supported by this build") == std::string::npos,
+           proxy.get_error_msgs().find("supported parameters") == std::string::npos,
            "known parameter unusable in this run");
   }
 
