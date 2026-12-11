@@ -1830,7 +1830,8 @@ int colvarproxy_namd::alch_lambda_type_index(int engine_id) const
 }
 
 
-int colvarproxy_namd::request_engine_external_param(std::string const &name, int *engine_id)
+int colvarproxy_namd::request_engine_external_param(std::string const &name,
+                                                    std::string *canonical_name, int *engine_id)
 {
   std::string const prefix("alchLambda");
   if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0) {
@@ -1857,6 +1858,9 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name, int
       return cvmodule->error("Error: " + name + " is not supported with alchWCA.\n",
                              COLVARS_INPUT_ERROR);
     }
+    std::string type_name(SimParameters::alchLambdaTypeName(t));
+    type_name[0] = ::toupper(type_name[0]);
+    *canonical_name = prefix + type_name;
     *engine_id = t + namd_param_alch_lambda_type_first;
     return COLVARS_OK;
 #else
@@ -1867,6 +1871,7 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name, int
   }
   if (name == "temperatureScaling") {
 #if defined(NAMD_SUPPORT_TABF)
+    *canonical_name = name;
     *engine_id = namd_param_temperature_scaling;
     return COLVARS_OK;
 #else
@@ -1874,7 +1879,7 @@ int colvarproxy_namd::request_engine_external_param(std::string const &name, int
                            "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
 #endif
   }
-  return colvarproxy::request_engine_external_param(name, engine_id);
+  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id);
 }
 
 

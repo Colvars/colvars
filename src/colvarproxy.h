@@ -171,18 +171,10 @@ public:
   /// already implement.
   ///@{
 
-  /// Identifiers for parameters supported by the base class
-  enum external_param_ids {
-    external_param_alch_lambda = 0
-  };
-
   /// \brief Request access to a parameter by name, returning its index (or a
-  /// negative number after raising an error if the engine does not support it)
+  /// negative number after raising an error if the engine does not support it);
+  /// different spellings of the same parameter share the same index
   int request_external_param(std::string const &name);
-
-  /// Validate a parameter's name with the engine, and set its numeric ID
-  /// (error if not supported)
-  virtual int request_engine_external_param(std::string const &name, int *engine_id);
 
   /// Release one reference to the parameter with this index
   int clear_external_param(int index);
@@ -200,12 +192,6 @@ public:
   inline std::string const &get_external_param_name(int index) const
   {
     return external_params_names[index];
-  }
-
-  /// Numeric ID used by the engine for the parameter with this index
-  inline int get_external_param_id(int index) const
-  {
-    return external_params_ids[index];
   }
 
   /// Get the current value of a parameter from the engine
@@ -1342,7 +1328,29 @@ protected:
   /// Value of lambda to be sent to back-end by send_alch_lambda()
   cvm::real cached_alch_lambda;
 
-  /// Names of the ensemble parameters requested so far
+  /// \name Implementation of ensemble parameters, for use by derived proxies
+  ///@{
+
+  /// Identifiers for parameters supported by the base class (derived proxies
+  /// may use other values for their own parameters)
+  enum external_param_ids {
+    external_param_alch_lambda = 0
+  };
+
+  /// \brief Validate a parameter's name with the engine, and set its canonical
+  /// name and an engine-private numeric ID (error if not supported)
+  virtual int request_engine_external_param(std::string const &name,
+                                            std::string *canonical_name, int *engine_id);
+
+  /// Numeric ID used by the engine for the parameter with this index
+  inline int get_external_param_id(int index) const
+  {
+    return external_params_ids[index];
+  }
+
+  ///@}
+
+  /// Canonical names of the ensemble parameters requested so far
   std::vector<std::string> external_params_names;
 
   /// Numeric IDs of the parameters used by the engine

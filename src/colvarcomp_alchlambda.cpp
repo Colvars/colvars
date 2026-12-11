@@ -281,7 +281,7 @@ void colvar::alch_Flambda::apply_force(colvarvalue const &force)
 {
   colvarproxy *proxy = cvmodule->proxy;
 
-  if (proxy->get_external_param_id(param_index) != colvarproxy::external_param_alch_lambda) {
+  if (proxy->get_external_param_name(param_index) != "alchLambda") {
     cvmodule->error("Error: biasing forces on alchFLambda are only implemented for the main "
                     "lambda (alchLambda), not for \"" + param_name + "\".\n",
                     COLVARS_NOT_IMPLEMENTED);
