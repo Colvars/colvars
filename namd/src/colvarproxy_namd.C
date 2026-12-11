@@ -1953,6 +1953,16 @@ int colvarproxy_namd::get_external_param_boundaries(int index, cvm::real *lower,
 }
 
 
+bool colvarproxy_namd::external_param_clamped(int index) const
+{
+#if defined(NAMD_SUPPORT_TABF)
+  // NAMD clamps the temperature scaling factor to [tabfAlphaMin, tabfAlphaMax]
+  if (external_params_ids[index] == namd_param_temperature_scaling) return true;
+#endif
+  return colvarproxy::external_param_clamped(index);
+}
+
+
 int colvarproxy_namd::request_driven_external_param(int index, int freq)
 {
   int const id = external_params_ids[index];

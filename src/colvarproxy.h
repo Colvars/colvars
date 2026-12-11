@@ -209,6 +209,14 @@ public:
   /// without raising an error if the parameter is unbounded
   virtual int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper);
 
+  /// \brief Whether the engine clamps the parameter to the range given by
+  /// get_external_param_boundaries(): a colvar driving it must then be reflected
+  /// at exactly those boundaries
+  virtual bool external_param_clamped(int /* index */) const
+  {
+    return false;
+  }
+
   /// \brief Declare that a colvar will drive this parameter, and request the
   /// derivative of the energy every freq steps (also checks the engine's settings)
   virtual int request_driven_external_param(int index, int freq);
