@@ -291,8 +291,6 @@ set(OPENMM_COLVARS_SOURCES
     src/ColvarsForce.cpp
     src/ColvarsForceImpl.cpp
     src/ColvarsTABFIntegrator.cpp
-    src/colvarproxy_tcl_stub.cpp
-    src/colvarscript_stub.cpp
     src/colvarproxy_openmm.cpp
     ${OPENMM_COLVARS_REFERENCE_PME_SOURCES}
     ${OPENMM_COLVARS_LEPTON_OBJECTS}
@@ -324,7 +322,7 @@ endif()
 
 target_compile_definitions(OpenMMColvars
     PUBLIC ${OPENMM_COLVARS_OPENMM_DEFINITIONS}
-    PRIVATE COLVARS_DISABLE_TCL LEPTON ${OPENMM_COLVARS_CUDA_DEFINITIONS})
+    PRIVATE LEPTON ${OPENMM_COLVARS_CUDA_DEFINITIONS})
 if (OPENMM_COLVARS_HAS_TABF_ALPHA)
     target_compile_definitions(OpenMMColvars PRIVATE OPENMM_COLVARS_HAS_TABF_ALPHA=1)
 endif()

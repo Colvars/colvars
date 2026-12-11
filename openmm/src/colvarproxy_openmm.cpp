@@ -430,12 +430,12 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& 
                   cvm::to_str(COLVARPROXY_VERSION) + ".\n");
     totalForcesSameStep_ = inferTotalForcesSameStep();
 
-    colvarproxy_io::set_output_prefix(owner_.getOutputPrefix());
-    colvarproxy_io::set_restart_output_prefix(owner_.getRestartOutputPrefix());
+    set_output_prefix(owner_.getOutputPrefix());
+    set_restart_output_prefix(owner_.getRestartOutputPrefix());
     if (!owner_.getRestartInputPrefix().empty()) {
-        colvarproxy_io::set_input_prefix(owner_.getRestartInputPrefix());
+        set_input_prefix(owner_.getRestartInputPrefix());
     }
-    colvarproxy_io::set_default_restart_frequency(owner_.getRestartFrequency());
+    set_default_restart_frequency(owner_.getRestartFrequency());
 
     if (owner_.getConfigSource() == ColvarsForce::ConfigSource::File) {
         add_config("configfile", owner_.getConfig());
