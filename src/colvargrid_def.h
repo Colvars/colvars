@@ -746,8 +746,15 @@ std::ostream & colvar_grid<T>::write_opendx(std::ostream &os) const
   }
   os << "\n";
 
-  os << "object 3 class array type double rank 0 items "
-     << number_of_points() << " data follows\n";
+  // OpenDX counts grid points in "items" and values per point in "shape"; note: nt counts all
+  // values. read_opendx() also accepts the older form, "items nt" without "shape"
+  if (mult > 1) {
+    os << "object 3 class array type double rank 1 shape " << mult;
+  } else {
+    os << "object 3 class array type double rank 0";
+  }
+  os << " items " << (mult > 1 ? number_of_points() / mult : number_of_points())
+     << " data follows\n";
 
   write_raw(os);
 

@@ -134,24 +134,31 @@ int main(int argc, char *argv[])
   }
   check_values(dgrid, 2.0, "derived read_opendx");
 
-  // Two values per grid point (e.g. a gradient grid): read with multiplicity taken from the
-  // file, written and read back
+  // Two values per grid point (e.g. a gradient grid), in the standard OpenDX form ("items"
+  // counts grid points, "shape" values per point) and in the form written by earlier versions
+  // ("items" counts all values, no "shape"); both must be read the same way
   std::string const vector_input_file = "opendx_grid_vector_in.dx";
+  std::string const legacy_input_file = "opendx_grid_vector_legacy_in.dx";
   std::string const vector_output_file = "opendx_grid_vector_out.dx";
-  {
-    std::ofstream os(vector_input_file);
+
+  auto write_vector_file = [](std::string const &filename, std::string const &array_line) {
+    std::ofstream os(filename);
     os << "object 1 class gridpositions counts 3 2\n"
        << "origin 0.5 0.0\n"
        << "delta 1.0 0.0\n"
        << "delta 0.0 2.0\n"
        << "object 2 class gridconnections counts 3 2\n"
-       << "object 3 class array type double rank 1 shape 2 items 6 data follows\n";
+       << array_line << "\n";
     for (int i = 0; i < 3; i++) {
       for (int j = 0; j < 2; j++) {
         os << file_value(i, j) << " " << -file_value(i, j) << "\n";
       }
     }
-  }
+  };
+  write_vector_file(vector_input_file,
+                    "object 3 class array type double rank 1 shape 2 items 6 data follows");
+  write_vector_file(legacy_input_file,
+                    "object 3 class array type double rank 0 items 12 data follows");
 
   auto check_vector_values = [](colvar_grid<cvm::real> const &vgrid, cvm::real factor,
                                 std::string const &label) {
@@ -171,7 +178,26 @@ int main(int argc, char *argv[])
   check_definition(vgrid, "vector constructor");
   check_vector_values(vgrid, 1.0, "vector constructor");
 
+  colvar_grid<cvm::real> lgrid(cvmodule, legacy_input_file, 0);
+  check_definition(lgrid, "legacy vector constructor");
+  check_vector_values(lgrid, 1.0, "legacy vector constructor");
+  {
+    std::ifstream is(legacy_input_file);
+    lgrid.read_opendx(is, true);
+  }
+  check_vector_values(lgrid, 2.0, "legacy vector read_opendx(add)");
+
   vgrid.write_opendx(vector_output_file, "test vector grid");
+  {
+    // The writer uses the standard form
+    std::ifstream is(vector_output_file);
+    std::string line, array_line;
+    while (std::getline(is, line)) {
+      if (line.find("class array") != std::string::npos) array_line = line;
+    }
+    check(array_line.find("rank 1 shape 2 items 6 data follows") != std::string::npos,
+          "vector write_opendx: array header is \"" + array_line + "\"");
+  }
   colvar_grid<cvm::real> vgrid_rt(cvmodule, vector_output_file, 0);
   check_definition(vgrid_rt, "vector round trip");
   check_vector_values(vgrid_rt, 1.0, "vector round trip");
@@ -187,6 +213,7 @@ int main(int argc, char *argv[])
   proxy->remove_file(input_file);
   proxy->remove_file(output_file);
   proxy->remove_file(vector_input_file);
+  proxy->remove_file(legacy_input_file);
   proxy->remove_file(vector_output_file);
 
   if (failures > 0) {
