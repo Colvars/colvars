@@ -337,6 +337,8 @@ public:
 
   int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper) override;
 
+  bool external_param_clamped(int index) const override;
+
   int request_driven_external_param(int index, int freq) override;
 
   int send_external_param_value(int index, cvm::real value) override;
