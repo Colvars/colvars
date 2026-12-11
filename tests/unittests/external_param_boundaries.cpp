@@ -2,6 +2,7 @@
 // components), using a stub proxy that exposes a temperatureScaling parameter
 // (a temperature scaling factor) with boundaries [0.97, 2.03]
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -29,13 +30,18 @@ public:
   cvm::real const dE_dalpha = -0.005;
   void start_simulation() { b_simulation_running = true; }
 
-  int request_engine_external_param(std::string const &name, int *engine_id) override
+  int request_engine_external_param(std::string const &name, std::string *canonical_name,
+                                    int *engine_id) override
   {
-    if (name == "temperatureScaling") {
+    // Accept any capitalization, as an engine might
+    std::string lower(name);
+    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    if (lower == "temperaturescaling") {
+      *canonical_name = "temperatureScaling";
       *engine_id = temperature_scaling_id;
       return COLVARS_OK;
     }
-    return colvarproxy_stub::request_engine_external_param(name, engine_id);
+    return colvarproxy_stub::request_engine_external_param(name, canonical_name, engine_id);
   }
   int get_external_param_value(int index, cvm::real *value) override
   {
@@ -192,6 +198,16 @@ int main()
              "the name of the parameter must be given", true, "externalParameter {}");
   check_case("unknown parameter", "", "\"foo\" is not available in this build", true,
              "externalParameter {\n parameter foo\n}");
+
+  // Different spellings of the same parameter share one index
+  {
+    param_proxy proxy;
+    int const i1 = proxy.request_external_param("temperatureScaling");
+    int const i2 = proxy.request_external_param("TemperatureScaling");
+    report(i1 >= 0 && i1 == i2 && proxy.num_external_params() == 1 &&
+           proxy.get_external_param_name(i2) == "temperatureScaling",
+           "canonical parameter names");
+  }
 
   // Reflecting boundaries are required when driving temperatureScaling
   {
