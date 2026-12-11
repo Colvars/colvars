@@ -166,3 +166,8 @@ jobs:
           print([Platform.getPlatform(i).getName() for i in range(Platform.getNumPlatforms())])
           PY
 
+      - name: Run OpenMM regression tests
+        shell: bash
+        working-directory: openmm/tests
+        run: |
+          pixi run --manifest-path ../pixi.toml bash ./run_tests.sh
