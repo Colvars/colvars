@@ -411,7 +411,6 @@ colvarproxy::colvarproxy()
   boltzmann_ = 0.001987191; // Default: kcal/mol/K
   total_force_requested = false;
   indirect_lambda_biasing_force = 0.0;
-  cached_alch_lambda_changed = false;
   cached_alch_lambda = -1.0;
   // colvarproxy_atoms
   atoms_rms_applied_force_ = atoms_max_applied_force_ = 0.0;
@@ -524,6 +523,7 @@ int colvarproxy::reset()
   error_code |= reset_atoms();
   error_code |= reset_atom_groups();
   error_code |= reset_volmaps();
+  error_code |= reset_external_params();
   total_force_requested = false;
   return error_code;
 }
@@ -631,11 +631,7 @@ int colvarproxy::end_of_step()
   compute_rms_volmaps_applied_force();
   compute_max_volmaps_applied_force();
 
-  if (cached_alch_lambda_changed) {
-    send_alch_lambda();
-    cached_alch_lambda_changed = false;
-  }
-  return COLVARS_OK;
+  return send_cached_external_params();
 }
 
 

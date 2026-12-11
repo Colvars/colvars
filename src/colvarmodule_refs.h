@@ -268,6 +268,22 @@
     "      url = {https://arxiv.org/abs/2307.08006}\n"
     "}\n";
 
+  paper_count_[std::string("Zhou2026")] = 0;
+  paper_url_[std::string("Zhou2026")] = "https://doi.org/10.1021/acs.accounts.5c00666";
+  paper_bibtex_[std::string("Zhou2026")] =
+    "\n"
+    "@article{Zhou2026,\n"
+    "  author = {Zhou, Mengchen and Liu, Xuyang and Shao, Xueguang and Chipot, Christophe and Cai, Wensheng and Fu, Haohao},\n"
+    "  title = {One for All, All for One: A Unified Framework for Free-Energy Calculations},\n"
+    "  journal = {Acc. Chem. Res.},\n"
+    "  year = {2026},\n"
+    "  volume = {59},\n"
+    "  number = {1},\n"
+    "  pages = {90--102},\n"
+    "  doi = {10.1021/acs.accounts.5c00666},\n"
+    "  url = {https://doi.org/10.1021/acs.accounts.5c00666}\n"
+    "}\n";
+
   paper_count_[std::string("Lesage2017")] = 0;
   paper_url_[std::string("Lesage2017")] = "https://doi.org/10.1021/acs.jpcb.6b10055";
   paper_bibtex_[std::string("Lesage2017")] =
@@ -650,8 +666,26 @@
   feature_count_[std::string("alchFLambda colvar component")] = 0;
   feature_paper_map_[std::string("alchFLambda colvar component")] = "Lagardere2023";
 
+  feature_count_[std::string("externalParameter colvar component")] = 0;
+  feature_paper_map_[std::string("externalParameter colvar component")] = "Lagardere2023";
+
+  feature_count_[std::string("alchLambda colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("alchLambda colvar component (derived from externalParameter)")] = "Lagardere2023";
+
+  feature_count_[std::string("alchLambdaElec colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("alchLambdaElec colvar component (derived from externalParameter)")] = "Lagardere2023";
+
+  feature_count_[std::string("alchLambdaVdw colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("alchLambdaVdw colvar component (derived from externalParameter)")] = "Lagardere2023";
+
+  feature_count_[std::string("alchLambdaBond colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("alchLambdaBond colvar component (derived from externalParameter)")] = "Lagardere2023";
+
   feature_count_[std::string("Tinker-HP interface")] = 0;
   feature_paper_map_[std::string("Tinker-HP interface")] = "Lagardere2023";
+
+  feature_count_[std::string("temperatureScaling colvar component (derived from externalParameter)")] = 0;
+  feature_paper_map_[std::string("temperatureScaling colvar component (derived from externalParameter)")] = "Zhou2026";
 
   feature_count_[std::string("eABF implementation")] = 0;
   feature_paper_map_[std::string("eABF implementation")] = "Lesage2017";

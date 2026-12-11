@@ -449,6 +449,21 @@ CVSCRIPT(cv_listcommands,
          return COLVARS_OK;
          )
 
+CVSCRIPT(cv_listexternalparams,
+         "Get a list of the ensemble parameters (e.g. alchemical lambda) that this build "
+         "of the engine supports\n"
+         "list : sequence of strings - Names of the parameters",
+         0, 0,
+         "",
+         std::string result;
+         for (auto const &name : script->proxy()->get_available_external_params()) {
+           if (!result.empty()) result.append(1, ' ');
+           result.append(name);
+         }
+         script->set_result_str(result);
+         return COLVARS_OK;
+         )
+
 CVSCRIPT(cv_listindexfiles,
          "Get a list of the index files loaded in this session\n"
          "list : sequence of strings - List of index file names",

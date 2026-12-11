@@ -1466,6 +1466,11 @@ The following components implement functions with a scalar value (i.e.{} a real 
 \cvalchlambdaonly{
 \item \refkey{alchLambda}{colvar|alchLambda}: alchemical lambda parameter (for controlling the back-end).
 \item \refkey{alchFlambda}{colvar|alchFlambda}: force along alchLambda.
+\item \refkey{externalParameter}{colvar|externalParameter}: any parameter of the simulated ensemble exposed by the back-end.
+}
+\cvnamdonly{
+% \item \refkey{alchLambdaElec}{colvar|alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: alchemical lambda parameters driven independently.
+\item \refkey{temperatureScaling}{colvar|temperatureScaling}: temperature scaling factor (for tempering ABF).
 }
 \end{itemize}
 
@@ -3172,7 +3177,39 @@ component.
 
 \cvalchlambdaonly{
 
-\cvsubsec{Alchemical variables for lambda-dynamics}{sec:cvc_alch}
+\cvsubsec{Ensemble parameters controlled by the engine}{sec:cvc_alch}
+
+Some parameters of the simulated ensemble, such as the alchemical coupling parameter $\lambda$, are
+owned by \MDENGINE{}, which computes the derivative of the potential energy with respect to them.
+A colvar made of a single such component follows the value of the parameter; if it is also an
+extended-Lagrangian variable (\ref{sec:colvar_extended}), it \emph{drives} the parameter instead: the
+extended coordinate evolves under the force $-\partial U / \partial p$ computed by \MDENGINE{} (plus
+any biasing force), and its value is sent back to \MDENGINE{} at each step.
+No coupling potential is used, and \texttt{extendedMass} must be given directly.
+When restarting, the value of the extended coordinate in the state file is sent to \MDENGINE{}.
+
+When \MDENGINE{} defines an allowed range for the parameter, it provides the default values of
+\refkey{lowerBoundary}{colvar|lowerBoundary} and \refkey{upperBoundary}{colvar|upperBoundary};
+boundaries set explicitly must lie within that range.
+
+% \cvsubsubsec{\texttt{externalParameter}: parameter exposed by the engine.}{sec:cvc_externalParameter}
+% \labelkey{colvar|externalParameter}
+%
+% The \texttt{externalParameter} block defines a component returning a parameter of \MDENGINE{}
+% selected by name.
+% The components described below are equivalent to an \texttt{externalParameter} block with a specific name,
+% and are the recommended way to access the corresponding parameters.
+% \begin{cvcoptions}
+% \item %
+%   \key
+%     {parameter}{%
+%     \texttt{externalParameter}}{%
+%     Name of the parameter}{%
+%     string}{%
+%     Name of the parameter, as defined by \MDENGINE{}
+%     (e.g.\ \texttt{alchLambda}\cvnamdonly{, \texttt{alchLambdaElec}, \texttt{temperatureScaling}}).
+%     An error is raised if \MDENGINE{} does not support this parameter.}
+% \end{cvcoptions}
 
 \cvsubsubsec{\texttt{alchLambda}: alchemical lambda parameter.}{sec:cvc_alchlambda}
 \labelkey{colvar|alchLambda}
@@ -3238,13 +3275,58 @@ This can be circumvented by running NAMD in GPU-resident mode.
 
 
 
+% \cvnamdonly{
+% \cvsubsubsec{\texttt{alchLambdaElec}, \texttt{alchLambdaVdw}, \texttt{alchLambdaBond}: independent alchemical lambdas.}{sec:cvc_alchlambdatypes}
+% \labelkey{colvar|alchLambdaElec}
+
+% These components return the alchemical lambda parameter that scales one type of interactions in NAMD
+% (electrostatic, van der Waals and bonded, respectively) for the appearing atoms, and allow
+% driving each of them independently, e.g.\ for multidimensional lambda-dynamics.
+% Their value is in the $[0, 1]$ interval, which also defines the default boundaries of the colvar.
+% Once a colvar is defined from one of these components, the corresponding lambda no longer follows
+% \texttt{alchLambda} and its schedule (e.g.\ \texttt{alchElecLambdaStart}); the other types still do.
+% These components cannot be combined with \texttt{alchLambda} (in another colvar) or with
+% \texttt{alchLambdaFreq}, and each may only be used in one colvar.
+% \texttt{alchLambdaVdw} is not available with \texttt{alchWCA}.
+% These components require a version of NAMD that supports them.
+
+\cvsubsubsec{\texttt{temperatureScaling}: temperature scaling factor.}{sec:cvc_temperatureScaling}
+\labelkey{colvar|temperatureScaling}
+
+The \texttt{temperatureScaling} block defines a component returning the factor $\alpha$ by which
+the potential energy $U$ is divided in NAMD: configurations are then sampled as at the temperature $\alpha T$.
+When $\alpha$ is driven by extended-Lagrangian dynamics and biased by ABF
+(\ref{sec:colvarbias_abf}), the force on $\alpha$ is
+$-\partial (U / \alpha) / \partial \alpha = U / \alpha^2$:
+the combination of temperature scaling and ABF applied to the scaling factor is the tempering ABF (tABF) method.
+The allowed range of $\alpha$ is set in NAMD (\texttt{temperatureScalingMinFactor}, \texttt{temperatureScalingMaxFactor}); the colvar
+uses exactly this range, and \refkey{reflectingLowerBoundary}{colvar|reflectingLowerBoundary} and
+\refkey{reflectingUpperBoundary}{colvar|reflectingUpperBoundary} are enabled by default and may not be disabled.
+Driving $\alpha$ requires \texttt{temperatureScaling on} in the NAMD configuration, as well as
+\texttt{nonbondedFrequency}, \texttt{fullElectFrequency} and \texttt{globalMasterFrequency} equal to 1.
+The CZAR and UI estimators of ABF are not available while $\alpha$ is driven, because they assume
+a constant temperature.
+This component requires a version of NAMD that supports temperature scaling.
+% } % end of \cvnamdonly
+
 \cvsubsubsec{\texttt{alchFlambda}: Force on the alchemical lambda parameter.}{sec:cvc_alchFlambda}
 \labelkey{colvar|alchFlambda}
 
 The \texttt{alchFlambda~\{\}} block defines a component returning the force exterted on the alchemical
 lambda parameter of the back-end simulation in \MDENGINE{}, provided that it is enabled using the appropriate options
 of \MDENGINE{}. This coordinate is obtained from the back-end at each time step of a simulation.
-The \texttt{alchFlambda} block itself takes no parameters, it should be left empty.
+\begin{cvcoptions}
+\item %
+  \keydef
+    {parameter}{%
+    \texttt{alchFlambda}}{%
+    Name of the lambda parameter}{%
+    string}{%
+    \texttt{alchLambda}}{%
+    Name of the parameter (see \refkey{externalParameter}{colvar|externalParameter}) whose energy
+    derivative is returned.
+    Biasing forces can only be applied when this is \texttt{alchLambda}.}
+\end{cvcoptions}
 
 
 } % end of \cvalchlambdaonly
@@ -6258,7 +6340,8 @@ Calculate CZAR estimator of the free energy?}
   {boolean}
   {\texttt{yes}}
 {This option is only available when ABF is performed on extended-Lagrangian colvars.
-When enabled, it triggers calculation of the free energy following the CZAR estimator.}
+When enabled, it triggers calculation of the free energy following the CZAR estimator.
+\cvnamdonly{It cannot be used while a \refkey{temperatureScaling}{colvar|temperatureScaling} colvar is driven.}}
 
  \item \keydef{writeCZARwindowFile}{\texttt{abf}}{%
 Write internal data from CZAR to a separate file?}
@@ -6335,7 +6418,8 @@ Calculate UI estimator of the free energy?}
   {boolean}
   {\texttt{no}}
 {This option is only available when ABF is performed on extended-Lagrangian colvars.
-When enabled, it triggers calculation of the free energy following the UI estimator.}
+When enabled, it triggers calculation of the free energy following the UI estimator.
+\cvnamdonly{It cannot be used while a \refkey{temperatureScaling}{colvar|temperatureScaling} colvar is driven.}}
 \end{itemize}
 
 \paragraph*{Usage for multiple--replica eABF.}

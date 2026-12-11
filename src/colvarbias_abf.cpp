@@ -11,6 +11,7 @@
 
 #include "colvarmodule.h"
 #include "colvar.h"
+#include "colvarcomp.h"
 #include "colvarbias_abf.h"
 #include "colvars_memstream.h"
 
@@ -106,6 +107,8 @@ int colvarbias_abf::init(std::string const &conf)
   }
 
   size_t i;
+  // Name of a variable driving temperatureScaling, if any
+  std::string temperature_scaling_cv;
   for (i = 0; i < num_variables(); i++) {
 
     if (colvars[i]->value().type() != colvarvalue::type_scalar) {
@@ -114,6 +117,15 @@ int colvarbias_abf::init(std::string const &conf)
     colvars[i]->enable(f_cv_grid); // Could be a child dependency of a f_cvb_use_grids feature
     if (hide_Jacobian) {
       colvars[i]->enable(f_cv_hide_Jacobian);
+    }
+
+    if (colvars[i]->is_enabled(f_cv_external) &&
+        colvars[i]->is_enabled(f_cv_extended_Lagrangian)) {
+      auto const *param =
+        dynamic_cast<colvar::external_parameter const *>(colvars[i]->get_cvcs()[0].get());
+      if (param && param->get_param_name() == "temperatureScaling") {
+        temperature_scaling_cv = colvars[i]->name;
+      }
     }
 
     // If any colvar is extended-system (restrained, not driven external param), we are running eABF
@@ -143,6 +155,20 @@ int colvarbias_abf::init(std::string const &conf)
 
     // Here we could check for orthogonality of the Cartesian coordinates
     // and make it just a warning if some parameter is set?
+  }
+
+  if (is_enabled(f_cvb_extended) || !temperature_scaling_cv.empty()) {
+    get_keyval(conf, "UIestimator", b_UI_estimator, false);
+    get_keyval(conf, "CZARestimator", b_CZAR_estimator, is_enabled(f_cvb_extended));
+    if (!temperature_scaling_cv.empty() && (b_UI_estimator || b_CZAR_estimator)) {
+      // Rejected even if no variable is extended-system, to catch explicit requests
+      return cvmodule->error("Error: the " +
+                             std::string(b_UI_estimator ? "UIestimator" : "CZARestimator") +
+                             " assumes a constant temperature, and cannot be used while "
+                             "the variable \"" + temperature_scaling_cv +
+                             "\" drives temperatureScaling dynamically.\n",
+                             COLVARS_INPUT_ERROR);
+    }
   }
 
   get_keyval(conf, "updateBias",  update_bias, true);
@@ -202,7 +228,6 @@ int colvarbias_abf::init(std::string const &conf)
 
   // Data for eABF z-based estimator
   if (is_enabled(f_cvb_extended)) {
-    get_keyval(conf, "CZARestimator", b_CZAR_estimator, true);
     if ( b_CZAR_estimator ) {
       cvmodule->cite_feature("CZAR eABF estimator");
     }
@@ -279,7 +304,6 @@ int colvarbias_abf::init(std::string const &conf)
 
   // if extendedLangrangian is on, then call UI estimator
   if (is_enabled(f_cvb_extended)) {
-    get_keyval(conf, "UIestimator", b_UI_estimator, false);
 
     if (b_UI_estimator) {
       if (shared_on) {
@@ -331,6 +355,8 @@ int colvarbias_abf::update()
   if (cvm::debug()) cvmodule->log("Updating ABF bias " + this->name);
 
   size_t i;
+  // Name of a variable driving temperatureScaling, if any
+  std::string temperature_scaling_cv;
   for (i = 0; i < num_variables(); i++) {
     bin[i] = samples->current_bin_scalar(i);
     if (colvars[i]->is_enabled(f_cv_total_force_current_step)) {
