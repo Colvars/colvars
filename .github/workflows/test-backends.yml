@@ -100,6 +100,7 @@ jobs:
       test_interface_directory: namd/tests/interface
       rpath_exe: Linux-x86_64-g++.multicore-cuda/namd3
       container_name: CentOS9-devel-CUDA12.9-x86_64
+      gpu_resident: true
     secrets: inherit
 
   vmd-develop-x86_64:
