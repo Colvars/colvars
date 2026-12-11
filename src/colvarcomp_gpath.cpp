@@ -115,14 +115,10 @@ int colvar::CartesianBasedPath::init(std::string const &conf)
 }
 
 colvar::CartesianBasedPath::~CartesianBasedPath() {
-    for (auto it_comp_atoms = comp_atoms.begin(); it_comp_atoms != comp_atoms.end(); ++it_comp_atoms) {
-        if (*it_comp_atoms != nullptr) {
-            delete (*it_comp_atoms);
-            (*it_comp_atoms) = nullptr;
-        }
-    }
-    // Avoid double-freeing due to CVC-in-CVC construct
-    atom_groups.clear();
+    // All groups, including atoms and comp_atoms, were registered by parse_group() and are
+    // deleted by the cvc destructor
+    comp_atoms.clear();
+    atoms = nullptr;
 }
 
 void colvar::CartesianBasedPath::computeDistanceToReferenceFrames(std::vector<cvm::real>& result) {
