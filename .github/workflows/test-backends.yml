@@ -48,6 +48,10 @@ jobs:
       test_lib_directory: lammps/tests/library
       test_interface_directory: lammps/tests/interface
       rpath_exe: install/bin/lmp
+      binary_restart_tests: >-
+        000_distance-grid_abf 000_distance-grid_metadynamics 000_distance-grid_histogram
+        000_distance_harmonic-centers-moving-stages 000_distance-extended 000_distance_abmd
+        000_orientation_harmonic-ori-moving 000_distance-runave
     secrets: inherit
 
   namd-main-arm64:
@@ -76,8 +80,9 @@ jobs:
       backend_repo_ref: main
       path_compile_script: devel-tools/compile-namd.sh
       test_lib_directory: namd/tests/library
+      compile_script_args: multicore
       test_interface_directory: namd/tests/interface
-      rpath_exe: Linux-x86_64-g++.mpi/namd3
+      rpath_exe: Linux-x86_64-g++.multicore/namd3
       container_name: CentOS9-devel-x86_64
     secrets: inherit
 
