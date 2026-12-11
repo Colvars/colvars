@@ -1,4 +1,4 @@
-// Read grids from OpenDX files: the file constructor must store values as read (no virtual
+// Read and write grids as OpenDX files: the file constructor must store values as read (no virtual
 // dispatch during construction), and read_opendx() must go through the virtual value_input(),
 // as read_multicol() does
 
@@ -134,10 +134,60 @@ int main(int argc, char *argv[])
   }
   check_values(dgrid, 2.0, "derived read_opendx");
 
+  // Two values per grid point (e.g. a gradient grid): read with multiplicity taken from the
+  // file, written and read back
+  std::string const vector_input_file = "opendx_grid_vector_in.dx";
+  std::string const vector_output_file = "opendx_grid_vector_out.dx";
+  {
+    std::ofstream os(vector_input_file);
+    os << "object 1 class gridpositions counts 3 2\n"
+       << "origin 0.5 0.0\n"
+       << "delta 1.0 0.0\n"
+       << "delta 0.0 2.0\n"
+       << "object 2 class gridconnections counts 3 2\n"
+       << "object 3 class array type double rank 1 shape 2 items 6 data follows\n";
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 2; j++) {
+        os << file_value(i, j) << " " << -file_value(i, j) << "\n";
+      }
+    }
+  }
+
+  auto check_vector_values = [](colvar_grid<cvm::real> const &vgrid, cvm::real factor,
+                                std::string const &label) {
+    check(vgrid.multiplicity() == 2, label + ": multiplicity");
+    if (vgrid.multiplicity() != 2) return;
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 2; j++) {
+        std::vector<int> const ix = {i, j};
+        check(close(vgrid.value(ix, 0), factor * file_value(i, j)) &&
+                  close(vgrid.value(ix, 1), -factor * file_value(i, j)),
+              label + ": values at (" + cvm::to_str(i) + ", " + cvm::to_str(j) + ")");
+      }
+    }
+  };
+
+  colvar_grid<cvm::real> vgrid(cvmodule, vector_input_file, 0);
+  check_definition(vgrid, "vector constructor");
+  check_vector_values(vgrid, 1.0, "vector constructor");
+
+  vgrid.write_opendx(vector_output_file, "test vector grid");
+  colvar_grid<cvm::real> vgrid_rt(cvmodule, vector_output_file, 0);
+  check_definition(vgrid_rt, "vector round trip");
+  check_vector_values(vgrid_rt, 1.0, "vector round trip");
+
+  {
+    std::ifstream is(vector_output_file);
+    vgrid_rt.read_opendx(is, true);
+  }
+  check_vector_values(vgrid_rt, 2.0, "vector read_opendx(add)");
+
   check(cvmodule->get_error() == COLVARS_OK, "no error raised");
 
   proxy->remove_file(input_file);
   proxy->remove_file(output_file);
+  proxy->remove_file(vector_input_file);
+  proxy->remove_file(vector_output_file);
 
   if (failures > 0) {
     std::cerr << failures << " check(s) failed.\n";
