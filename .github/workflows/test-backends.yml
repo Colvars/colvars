@@ -119,6 +119,10 @@ jobs:
   openmm-main:
     name: OpenMM (pixi)
     runs-on: ubuntu-latest
+    env:
+      # The conda-forge OpenMM packages require CUDA, which the runners lack;
+      # recent pixi versions enforce this even though only CPU platforms are tested
+      CONDA_OVERRIDE_CUDA: "13"
     steps:
       - name: Checkout Colvars
         uses: actions/checkout@v7
@@ -133,11 +137,29 @@ jobs:
             libraries/lepton
           sparse-checkout-cone-mode: false
 
-      - name: Set up pixi
-        uses: prefix-dev/setup-pixi@v0.8.10
+      - name: Cache pixi packages
+        uses: actions/cache@v6
         with:
-          manifest-path: openmm/pixi.toml
-          cache: true
+          path: ~/.cache/rattler/cache
+          key: ${{ runner.os }}-pixi-openmm-${{ hashFiles('openmm/pixi.lock') }}
+          restore-keys: ${{ runner.os }}-pixi-openmm-
+
+      # The setup-pixi action is not allowed by the Actions policy of this repository
+      - name: Install pixi and the OpenMM environment
+        shell: bash
+        env:
+          PIXI_VERSION: 0.86.0
+          # Update together with PIXI_VERSION
+          PIXI_SHA256: 2cc953162d7e5d2023d2063743c7c7a1a1f3230d603e25203943246309803479
+        run: |
+          archive="${RUNNER_TEMP}/pixi.tar.gz"
+          curl -fsSL --retry 3 -o "${archive}" \
+            "https://github.com/prefix-dev/pixi/releases/download/v${PIXI_VERSION}/pixi-x86_64-unknown-linux-musl.tar.gz"
+          echo "${PIXI_SHA256}  ${archive}" | sha256sum --check
+          mkdir -p "${HOME}/.pixi/bin"
+          tar -xzf "${archive}" -C "${HOME}/.pixi/bin" pixi
+          echo "${HOME}/.pixi/bin" >> "${GITHUB_PATH}"
+          "${HOME}/.pixi/bin/pixi" install --locked --manifest-path openmm/pixi.toml
 
       - name: Build OpenMM Colvars interface
         shell: bash
