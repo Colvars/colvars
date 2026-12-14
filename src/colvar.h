@@ -616,6 +616,7 @@ public:
   class tilt;
   class spin_angle;
   class gyration;
+  class steinhardtQ;
   class inertia;
   class inertia_z;
   class eigenvector;

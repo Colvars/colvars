@@ -351,6 +351,22 @@
     "  url = {https://doi.org/10.1371/journal.pcbi.1004368}\n"
     "}\n";
 
+  paper_count_[std::string("Steinhardt1983")] = 0;
+  paper_url_[std::string("Steinhardt1983")] = "https://doi.org/10.1103/PhysRevB.28.784";
+  paper_bibtex_[std::string("Steinhardt1983")] =
+    "\n"
+    "@article{Steinhardt1983,\n"
+    "  title = {Bond-orientational order in liquids and glasses},\n"
+    "  author = {Steinhardt, Paul J. and Nelson, David R. and Ronchetti, Marco},\n"
+    "  journal = {Phys. Rev. B},\n"
+    "  volume = {28},\n"
+    "  number = {2},\n"
+    "  year = {1983},\n"
+    "  pages = {784--805},\n"
+    "  doi = {10.1103/PhysRevB.28.784},\n"
+    "  url = {https://doi.org/10.1103/PhysRevB.28.784}\n"
+    "}\n";
+
   paper_count_[std::string("Wells2007")] = 0;
   paper_url_[std::string("Wells2007")] = "https://doi.org/10.1063/1.2770738";
   paper_bibtex_[std::string("Wells2007")] =
@@ -676,6 +692,9 @@
 
   feature_count_[std::string("histogramRestraint colvar bias implementation")] = 0;
   feature_paper_map_[std::string("histogramRestraint colvar bias implementation")] = "Shen2015";
+
+  feature_count_[std::string("steinhardtQ colvar component")] = 0;
+  feature_paper_map_[std::string("steinhardtQ colvar component")] = "Steinhardt1983";
 
   feature_count_[std::string("GridForces volumetric map implementation for NAMD")] = 0;
   feature_paper_map_[std::string("GridForces volumetric map implementation for NAMD")] = "Wells2007";
