@@ -249,6 +249,7 @@ for colvar in \
     "tilt" \
     "spinangle" \
     "selfcoordnum" "selfcoordnum-pairlist" "selfcoordnum-pairlist-large" \
+    "steinhardtq" \
     "torchann-dihedral" \
     "orientationangle" "orientationproj" \
     "polar" \
