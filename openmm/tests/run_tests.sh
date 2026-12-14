@@ -41,6 +41,13 @@ while [ $# -ge 1 ]; do
   shift
 done
 
+# Use spiff from the PATH if available, otherwise download and build it
+TOPDIR=$(cd "$(dirname "$0")/../.." && pwd)
+if ! SPIFF=$("${TOPDIR}/devel-tools/get_spiff") ; then
+    echo "Error: spiff is not available and could not be downloaded or built." >& 2
+    exit 1
+fi
+
 # If no test is specified, run all tests in this directory
 #
 if [ -z "$DIRLIST" ]; then
