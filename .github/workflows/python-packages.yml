@@ -1,0 +1,109 @@
+name: "Python packages"
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "colvartools-v*"
+    paths:
+      - "python/colvartools/**"
+      - "tests/input_files/**"
+      - ".github/workflows/python-packages.yml"
+  pull_request:
+    paths:
+      - "python/colvartools/**"
+      - ".github/workflows/python-packages.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload colvartools to TestPyPI (dry run of a release)"
+        type: boolean
+        default: false
+
+jobs:
+
+  colvartools-test:
+    name: colvartools (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install colvartools
+        run: python -m pip install ./python/colvartools[test]
+
+      - name: Run tests
+        run: python -m pytest python/colvartools/tests
+
+      - name: Check command-line entry points
+        run: plot-colvars-traj --help
+
+  colvartools-build:
+    name: Build colvartools distributions
+    needs: colvartools-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/colvartools-v')
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' python/colvartools/src/colvartools/__init__.py)
+          if [ "colvartools-v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match __version__ = ${version}" >&2
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install build twine
+          python -m build python/colvartools --outdir dist
+          python -m twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: colvartools-dist
+          path: dist/
+
+  colvartools-publish:
+    name: Publish colvartools
+    needs: colvartools-build
+    if: >-
+      startsWith(github.ref, 'refs/tags/colvartools-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    # Trusted publishing: the "pypi" and "testpypi" environments must be
+    # registered as trusted publishers for this workflow on (Test)PyPI
+    environment: ${{ startsWith(github.ref, 'refs/tags/') && 'pypi' || 'testpypi' }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: colvartools-dist
+          path: dist/
+
+      - name: Publish to PyPI
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Publish to TestPyPI
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
