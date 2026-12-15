@@ -3,6 +3,8 @@
 #include "GlobalMaster.h"
 #include "GlobalMasterColvars.h"
 #include "colvarproxy_namd.h"
+#include "Molecule.h"
+#include "Node.h"
 
 
 GlobalMasterColvars::GlobalMasterColvars()
@@ -34,4 +36,8 @@ void GlobalMasterColvars::reset()
   modifyGridObjForces().clear();
 
   requestTotalForce(false);
+}
+
+Molecule* GlobalMasterColvars::get_molecule() const {
+  return Node::Object()->molecule;
 }

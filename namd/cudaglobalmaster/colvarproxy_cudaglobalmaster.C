@@ -3,13 +3,13 @@
 #include "colvarproxy_cudaglobalmaster.h"
 #include "colvarproxy_cudaglobalmaster_kernel.h"
 #include "colvarproxy_namd.h"
-#include "Molecule.h"
 #include "CudaUtils.h"
 #include "Random.h"
 #include "colvarparse.h"
 #include "colvaratoms.h"
 #include "ScriptTcl.h"
 #include "colvarscript.h"
+#include "SimParameters.h"
 
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
 #include <nvtx3/nvToolsExt.h>
@@ -60,7 +60,6 @@ public:
   void initialize_from_cudagm(
     CudaGlobalMasterColvars *client,
     SimParameters *s,
-    Molecule *m,
     const std::vector<std::string> &arguments,
     const int deviceID, cudaStream_t stream);
   const bool atomsChanged() const { return modified_atom_list(); }
@@ -218,12 +217,10 @@ int colvarproxy_impl::setup() {
 void colvarproxy_impl::initialize_from_cudagm(
   CudaGlobalMasterColvars* client,
   SimParameters* s,
-  Molecule* m,
   const std::vector<std::string>& arguments,
   const int deviceID, cudaStream_t stream) {
   mClient = client;
   simparams = s;
-  molecule = m;
   random.reset(new Random(simparams->randomSeed));
   mStream = stream;
   m_device_id = deviceID;
@@ -534,7 +531,6 @@ void CudaGlobalMasterColvars::initialize(
   CudaGlobalMasterClient::initialize(arguments, deviceID, stream);
   mImpl->initialize_from_cudagm(this,
                                 CudaGlobalMasterClient::getSimParameters(),
-                                CudaGlobalMasterClient::getMolecule(),
                                 arguments, deviceID, stream);
 }
 
