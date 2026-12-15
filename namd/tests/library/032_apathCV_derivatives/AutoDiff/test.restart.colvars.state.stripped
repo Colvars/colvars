@@ -5,25 +5,25 @@ configuration {
 
 colvar {
   name apath_s_dihed
-  x      0.78296000061173
+  x      0.78296000101296
 }
 
 colvar {
   name apath_z_dihed
-  x      -356.26804035544
+  x      -356.26796749311
 }
 
 restraint {
   configuration {
-step 40
-name harmonic1
+    step 40
+    name harmonic1
   }
 }
 
 restraint {
   configuration {
-step 40
-name harmonicwalls1
+    step 40
+    name harmonicwalls1
   }
 }
 

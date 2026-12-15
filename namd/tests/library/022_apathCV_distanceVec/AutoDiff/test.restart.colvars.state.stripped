@@ -5,11 +5,11 @@ configuration {
 
 colvar {
   name apath_s_distanceVec
-  x  3.81323012651889e-02
+  x     0.038132300578303
 }
 
 colvar {
   name apath_z_distanceVec
-  x  6.78535020169896e+02
+  x       678.53503263866
 }
 
