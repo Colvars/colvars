@@ -1,0 +1,24 @@
+# Python package of the JAX interface, separate from the "colvars" package because it is built
+# against the headers of jaxlib
+
+[build-system]
+requires = ["scikit-build-core>=1.1", "jaxlib>=0.5"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "colvars-jax"
+version = "0.1.0"
+description = "Colvars interface for molecular dynamics in JAX"
+readme = "README.md"
+license = "LGPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = ["jax>=0.5", "numpy"]
+
+[project.optional-dependencies]
+test = ["pytest", "jax-md"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = ["python/colvars_jax"]
+# The library is loaded with ctypes: one wheel per platform, for any Python 3 version
+wheel.py-api = "py3"
