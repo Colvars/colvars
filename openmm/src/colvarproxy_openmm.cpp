@@ -11,7 +11,6 @@
 #include "openmm/VariableVerletIntegrator.h"
 #include "openmm/internal/ContextImpl.h"
 
-#include "colvar.h"
 #include "colvaratoms.h"
 #include "colvarmodule.h"
 #include "colvarproxy_openmm_version.h"
@@ -388,15 +387,6 @@ bool config_tabf_alpha_boundaries(const std::string& configText,
         }
     }
     return false;
-}
-
-bool has_active_extended_coordinate(colvarmodule* cvmodule)
-{
-    const auto& colvars = *cvmodule->variables();
-    return std::any_of(colvars.begin(), colvars.end(), [](const colvar* cv) {
-        return cv->is_enabled(colvardeps::f_cv_active) &&
-               cv->is_enabled(colvardeps::f_cv_extended_Lagrangian);
-    });
 }
 
 } // namespace
@@ -997,7 +987,7 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
     }
     if ((dynamic_cast<const VariableLangevinIntegrator*>(integrator) != nullptr ||
          dynamic_cast<const VariableVerletIntegrator*>(integrator) != nullptr) &&
-        has_active_extended_coordinate(cvmodule)) {
+        cvmodule->num_variables_feature(colvardeps::f_cv_extended_Lagrangian) > 0) {
         // These integrators determine the new step size only after computing forces.
         throw OpenMMException("Colvars extended-Lagrangian dynamics require a step size known "
                               "at force evaluation. OpenMM adaptive integrators are not supported.");
@@ -1040,7 +1030,7 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         // (A TABF readback of the preceding, completed step is not affected.)
         if (cachedOpenmmStep_ == openmmStep &&
             1000.0 * context.getIntegrator().getStepSize() != lastIntegrationTimestepFs_ &&
-            has_active_extended_coordinate(cvmodule)) {
+            cvmodule->num_variables_feature(colvardeps::f_cv_extended_Lagrangian) > 0) {
             throw OpenMMException("Cannot change the OpenMM step size after Colvars forces were "
                                   "evaluated on the same step with an extended-Lagrangian coordinate. "
                                   "Set the step size before the first force evaluation of a step.");
