@@ -2,13 +2,24 @@ colvars: ----------------------------------------------------------------------
 colvars: Please cite Fiorin et al, Mol Phys 2013:
 colvars:   https://doi.org/10.1080/00268976.2013.813594
 colvars: as well as all other papers listed below for individual features used.
-colvars: SMP parallelism is enabled; if needed, use "smp off" to override this.
-colvars: This version was built with the C++11 standard or higher.
+colvars: Summary of compile-time features available in this build:
+colvars:   - C++ language version: 201703
+colvars:   - Multiple replicas: enabled (replica number 1 of 1)
+colvars:   - Lepton custom functions: available
+colvars:   - Tcl interpreter: available
 colvars: Redefining the Tcl "cv" command to the new script interface.
 colvars: ----------------------------------------------------------------------
 colvars: Reading new configuration from file "gpath.in":
 colvars: # units = "" [default]
-colvars: # smp = on [default]
+colvars: # smp = "" [default]
+colvars: SMP parallelism is not set.
+colvars: Available SMP parallelism modes of this proxy are:
+colvars:    - cvcs
+colvars:    - inner_loop
+colvars:    - none
+colvars: Set SMP parallelism to the preferred (default) mode to the proxy.
+colvars: SMP parallelism will be applied to Colvars components.
+colvars:   - SMP parallelism: enabled (num. threads = 4)
 colvars: # colvarsTrajFrequency = 1
 colvars: # colvarsRestartFrequency = 500000 [default]
 colvars: # scriptedColvarForces = off [default]
@@ -17,7 +28,7 @@ colvars: # sourceTclFile = "" [default]
 colvars: ----------------------------------------------------------------------
 colvars:   Initializing a new collective variable.
 colvars:   # name = "gpath_s_cartesian"
-colvars:   Initializing a new "gspath" component.
+colvars:     Initializing a new "gspath" component.
 colvars:     # name = "" [default]
 colvars:     # componentCoeff = 1 [default]
 colvars:     # componentExp = 1 [default]
@@ -484,7 +495,7 @@ colvars:   # corrFunc = off [default]
 colvars: ----------------------------------------------------------------------
 colvars:   Initializing a new collective variable.
 colvars:   # name = "gpath_z_cartesian"
-colvars:   Initializing a new "gzpath" component.
+colvars:     Initializing a new "gzpath" component.
 colvars:     # name = "" [default]
 colvars:     # componentCoeff = 1 [default]
 colvars:     # componentExp = 1 [default]
@@ -957,9 +968,9 @@ colvars:   Initializing a new "harmonic" instance.
 colvars:   # name = "harmonic1" [default]
 colvars:   # colvars = { gpath_s_cartesian }
 colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1 [default]
 colvars:   # outputEnergy = off [default]
 colvars:   # outputFreq = 500000 [default]
-colvars:   # timeStepFactor = 1 [default]
 colvars:   # writeTISamples = off [default]
 colvars:   # writeTIPMF = off [default]
 colvars:   # centers = { 0.53072 }
@@ -987,14 +998,16 @@ colvars: - Harmonic colvar bias implementation:
 colvars: - Optimal rotation via flexible fitting:
 colvars:   Fiorin2013 https://doi.org/10.1080/00268976.2013.813594
 colvars: 
+colvars: - gspath colvar component:
+colvars: - gzpath colvar component:
+colvars:   Fiorin2024 https://doi.org/10.1021/acs.jpcb.4c05604
+colvars: 
 colvars: - NAMD engine:
 colvars:   Phillips2020 https://doi.org/10.1063/5.0014475
 colvars: 
-colvars: - gspath colvar component:
-colvars: - gzpath colvar component:
-colvars:   n/a 
-colvars: 
 colvars: updating target temperature (T = 300 K).
+colvars: Current simulation parameters: initial step = 0, integration timestep = 0.5
+colvars: Updating atomic parameters (masses, charges, etc).
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/0. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/1. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/2. 10 atoms: total mass = 126.1, total charge = 1.2431.
@@ -1064,6 +1077,8 @@ colvars: updating atomic data (10 atoms).
 colvars: updating group data (0 scalable groups, 0 atoms in total).
 colvars: updating grid object data (0 grid objects in total).
 colvars: updating target temperature (T = 300 K).
+colvars: Current simulation parameters: initial step = 0, integration timestep = 0.5
+colvars: Updating atomic parameters (masses, charges, etc).
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/0. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/1. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: Re-initialized atom group for variable "gpath_s_cartesian":0/2. 10 atoms: total mass = 126.1, total charge = 1.2431.
@@ -1127,6 +1142,5 @@ colvars: Re-initialized atom group for variable "gpath_z_cartesian":0/28. 10 ato
 colvars: Re-initialized atom group for variable "gpath_z_cartesian":0/29. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: Re-initialized atom group for variable "gpath_z_cartesian":0/30. 10 atoms: total mass = 126.1, total charge = 1.2431.
 colvars: The restart output state file will be "test.restart.colvars.state".
-colvars: The final output state file will be "test.colvars.state".
 colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".
 colvars: Saving collective variables state to "test.colvars.state".

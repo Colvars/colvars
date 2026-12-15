@@ -5,12 +5,12 @@ configuration {
 
 colvar {
   name apath_s_cartesian
-  x  4.99153219820422e-01
+  x      0.49915322336577
 }
 
 colvar {
   name apath_z_cartesian
-  x -1.39840331390814e+00
+  x      -1.3984033080321
 }
 
 restraint {
