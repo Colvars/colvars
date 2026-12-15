@@ -54,9 +54,11 @@ sites to their parent particles. On CUDA the snapshot uses OpenMM's native
 virtual-site kernel and device precision. OpenMM still redistributes the
 forces in its own buffer at the end of the force evaluation.
 
-For same-step total-force sampling, energy-only calls and force queries with a
-different set of physical force groups from the integrator do not add ABF
-samples. They can still return a bias energy or force.
+OpenMM can evaluate energies or forces outside the integrator's own force
+evaluation, for example in Monte Carlo barostat moves, reporters or calls to
+`getState()`. Colvars currently handles these like any other evaluation, so they
+can add incorrect samples to history-dependent biases such as ABF or
+metadynamics.
 
 Ordinary geometry biases do not require the deferred CUDA path. On platforms
 without that path, use force groups 0-30 for `ColvarsForce`; force group 31 is

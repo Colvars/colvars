@@ -116,7 +116,7 @@ public:
             context_.getForces(snapshotForces_);
             snapshot = &snapshotForces_;
         }
-        const double energy = force_.computeForce(context_, positions_, forces_, includeForces, snapshot);
+        const double energy = force_.computeForce(context_, positions_, forces_, snapshot);
         if (!includeForces) {
             return energy;
         }
@@ -329,7 +329,6 @@ double ColvarsForceImpl::calcForcesAndEnergy(ContextImpl& context,
     if (usesDeferredCudaComputation_) {
         return 0.0;
     }
-    includeForces_ = includeForces;
     return CustomCPPForceImpl::calcForcesAndEnergy(
         context, includeForces, includeEnergy, groups);
 }
@@ -338,13 +337,12 @@ double ColvarsForceImpl::computeForce(ContextImpl& context,
                                       const std::vector<Vec3>& positions,
                                       std::vector<Vec3>& forces)
 {
-    return computeForce(context, positions, forces, includeForces_);
+    return computeForce(context, positions, forces, nullptr);
 }
 
 double ColvarsForceImpl::computeForce(ContextImpl& context,
                                       const std::vector<Vec3>& positions,
                                       std::vector<Vec3>& forces,
-                                      bool includeForces,
                                       const std::vector<Vec3>* forceSnapshot)
 {
     std::fill(forces.begin(), forces.end(), Vec3());
@@ -352,7 +350,7 @@ double ColvarsForceImpl::computeForce(ContextImpl& context,
         proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
     }
 
-    const double energy = proxy_->calculate(context, positions, includeForces, forceSnapshot);
+    const double energy = proxy_->calculate(context, positions, forceSnapshot);
     proxy_->addForcesToOpenMM(forces);
     return energy;
 }

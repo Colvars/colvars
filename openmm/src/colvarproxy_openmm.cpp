@@ -5,7 +5,6 @@
 #include "openmm/CustomIntegrator.h"
 #include "openmm/Force.h"
 #include "openmm/Integrator.h"
-#include "openmm/NonbondedForce.h"
 #include "openmm/OpenMMException.h"
 #include "openmm/System.h"
 #include "openmm/VariableLangevinIntegrator.h"
@@ -453,21 +452,6 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& 
 
     initializeColvars();
     if (total_forces_enabled()) {
-        for (int i = 0; i < system_.getNumForces(); ++i) {
-            const auto& force = system_.getForce(i);
-            if (&force == &owner_) {
-                continue;
-            }
-            physicalForceGroups_ |= std::uint32_t{1} << force.getForceGroup();
-            const auto* nonbonded = dynamic_cast<const NonbondedForce*>(&force);
-            if (nonbonded && nonbonded->getReciprocalSpaceForceGroup() >= 0) {
-                const auto method = nonbonded->getNonbondedMethod();
-                if (method == NonbondedForce::Ewald || method == NonbondedForce::PME ||
-                    method == NonbondedForce::LJPME) {
-                    physicalForceGroups_ |= std::uint32_t{1} << nonbonded->getReciprocalSpaceForceGroup();
-                }
-            }
-        }
         for (int i = 0; i < system_.getNumParticles(); ++i) {
             if (system_.isVirtualSite(i)) {
                 virtualSites_ = std::make_unique<ReferenceVirtualSites>(system_);
@@ -981,7 +965,7 @@ int colvarproxy_openmm::run_colvar_gradient_callback(std::string const&,
                            COLVARS_NOT_IMPLEMENTED);
 }
 
-int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3>& positions, bool includeForces,
+int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3>& positions,
                                   const std::vector<Vec3>* forceSnapshot)
 {
     currentContext_ = &context;
@@ -996,14 +980,14 @@ int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3
     updatePbc(context);
     updatePositions(positions);
     captureLambdaDerivative(context);
-    updateTotalForces(context, positions, includeForces, forceSnapshot);
+    updateTotalForces(context, positions, forceSnapshot);
 
     auto& appliedForces = *(modify_atom_applied_forces());
     std::fill(appliedForces.begin(), appliedForces.end(), cvm::rvector(0.0, 0.0, 0.0));
     return COLVARS_OK;
 }
 
-double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec3>& positions, bool includeForces,
+double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec3>& positions,
                                     const std::vector<Vec3>* forceSnapshot)
 {
     if (!isInitialized_) {
@@ -1047,13 +1031,7 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
                                            lambdaValue,
                                            tabfAlphaValue,
                                            requestedPositions);
-    const bool samplesCurrentForces = total_force_requested && totalForcesSameStep_;
-    const auto integrationGroups = physicalForceGroups_ &
-        static_cast<std::uint32_t>(context.getIntegrator().getIntegrationForceGroups());
-    const auto evaluatedGroups = physicalForceGroups_ &
-        static_cast<std::uint32_t>(context.getLastForceGroups());
-    if (canUseCache && (!samplesCurrentForces || cachedPhysicalForceGroups_ == integrationGroups) &&
-        cacheMatches(openmmStep,
+    if (canUseCache && cacheMatches(openmmStep,
                                     usesPbc,
                                     boxA,
                                     boxB,
@@ -1077,27 +1055,18 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         return cachedBiasEnergy_;
     }
 
-    const bool isProbe = samplesCurrentForces && (!includeForces || evaluatedGroups != integrationGroups);
-    int errorCode;
-    biasAccumulationEnabled_ = !isProbe;
-    try {
-        errorCode = updateInput(context, positions, includeForces && !isProbe, forceSnapshot);
-        errorCode |= cvmodule->calc();
-    } catch (...) {
-        biasAccumulationEnabled_ = true;
-        throw;
-    }
-    biasAccumulationEnabled_ = true;
+    int errorCode = updateInput(context, positions, forceSnapshot);
+    errorCode |= cvmodule->calc();
     // OpenMM can re-evaluate forces within a single integrator step.
     // Publish lambda back to the Context only on the first evaluation of that step.
-    if (!isProbe && owner_.getAlchemyEnabled() && lastLambdaWritebackStep_ != openmmStep) {
+    if (owner_.getAlchemyEnabled() && lastLambdaWritebackStep_ != openmmStep) {
         errorCode |= send_alch_lambda();
         if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
             lastLambdaWritebackStep_ = openmmStep;
         }
     }
 #ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
-    if (!isProbe && owner_.getTabfEnabled() && lastTabfAlphaWritebackStep_ != openmmStep) {
+    if (owner_.getTabfEnabled() && lastTabfAlphaWritebackStep_ != openmmStep) {
         errorCode |= send_tabf_alpha();
         if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
             lastTabfAlphaWritebackStep_ = openmmStep;
@@ -1108,11 +1077,6 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         throw OpenMMException(format_colvars_error(get_error_msgs()));
     }
     const double energy = biasEnergy();
-    // Energy and partial-group probes can reuse a complete result, but must not
-    // replace it or prevent actual force sampling on the same step.
-    if (isProbe) {
-        return energy;
-    }
     if (canUseCache) {
         double cacheLambdaValue = lambdaValue;
         if (owner_.getAlchemyEnabled()) {
@@ -1132,7 +1096,6 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
             requestedPositions.push_back(positions[atomIndex]);
         }
         cachedRequestedPositions_ = std::move(requestedPositions);
-        cachedPhysicalForceGroups_ = evaluatedGroups;
         storeCache(openmmStep,
                    usesPbc,
                    boxA,
@@ -1353,7 +1316,7 @@ void colvarproxy_openmm::updateColvarsStep(ContextImpl& context)
             cvmodule->it_restart :
             static_cast<cvm::step_number>(openmmStep);
         cvmodule->it = colvarsInitialStep_;
-        stepMappingInitialized_ = biasAccumulationEnabled_;
+        stepMappingInitialized_ = true;
         return;
     }
 
@@ -1373,14 +1336,10 @@ void colvarproxy_openmm::updatePositions(const std::vector<Vec3>& positions)
     }
 }
 
-void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vector<Vec3>& positions, bool includeForces,
+void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vector<Vec3>& positions,
                                          const std::vector<Vec3>* forceSnapshot)
 {
     if (!total_force_requested) {
-        return;
-    }
-    if (!includeForces) {
-        set_total_forces_invalid();
         return;
     }
 

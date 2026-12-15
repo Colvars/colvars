@@ -77,20 +77,11 @@ def make_system(mode):
 
 
 class TestABFVirtualSites(unittest.TestCase):
-    def run_system(self, platform_name, mode, energy_queries=False, partial_force_query=False,
-                   apply_bias=False):
+    def run_system(self, platform_name, mode, apply_bias=False):
         with tempfile.TemporaryDirectory() as tmp:
             prefix = Path(tmp) / "abf"
             system = make_system(mode)
             config = CONFIG
-            if energy_queries:
-                config += """
-                histogram {
-                  name hist
-                  colvars d
-                  outputFreq 1
-                }
-                """
             if apply_bias:
                 config = config.replace("applyBias off", "applyBias on\n  fullSamples 1")
             colvars = ColvarsForce.fromConfigString(config, str(prefix))
@@ -114,17 +105,7 @@ class TestABFVirtualSites(unittest.TestCase):
             # Step zero initializes Colvars and is not counted by default.
             for step in range(4):
                 context.setStepCount(step)
-                if energy_queries and step in (1, 2):
-                    context.getState(energy=True)
-                if energy_queries and step == 2:
-                    continue
-                if partial_force_query and step == 1:
-                    context.getState(forces=True, groups={0, 2} if mode == "pme" else {2})
-                # An explicit mask of all active groups is equivalent to the default mask.
-                if partial_force_query and step == 3:
-                    state = context.getState(forces=True, groups={0, 2, 3} if mode == "pme" else {0, 2})
-                else:
-                    state = context.getState(forces=True)
+                state = context.getState(forces=True)
             forces = state.getForces().value_in_unit(FORCE_UNIT)
             del context, integrator, system, colvars
 
@@ -136,9 +117,6 @@ class TestABFVirtualSites(unittest.TestCase):
             grads = dict(table(Path(f"{prefix}.grad")))
             occupied = [(n, grads[x]) for x, n in counts.items() if n > 0]
             self.assertEqual(len(occupied), 1)
-            if energy_queries:
-                histogram = table(Path(f"{prefix}.hist.dat"))
-                self.assertEqual(sum(row[1] for row in histogram), 2.0)
             return forces, force_rows, occupied[0]
 
     def test_equivalent_forces(self):
@@ -174,17 +152,10 @@ class TestABFVirtualSites(unittest.TestCase):
                 self.assertEqual(count, 3)
                 self.assertAlmostEqual(grad, -expected, delta=1e-7)
 
-    def test_partial_force_query_does_not_replace_real_sample(self):
+    def test_pme_in_separate_force_group(self):
         for platform in PLATFORMS:
             with self.subTest(platform=platform):
-                _, rows, (count, grad) = self.run_system(platform, "site", partial_force_query=True)
-                self.assertEqual(rows, [(step, 1.0) for step in range(4)])
-                self.assertEqual((count, grad), (3.0, -1.0))
-
-    def test_pme_reciprocal_group_is_required_for_abf_sampling(self):
-        for platform in PLATFORMS:
-            with self.subTest(platform=platform):
-                forces, rows, (count, grad) = self.run_system(platform, "pme", partial_force_query=True)
+                forces, rows, (count, grad) = self.run_system(platform, "pme")
                 expected = (forces[1][0] - forces[0][0]) / 2
                 self.assertGreater(expected, 10.0)
                 self.assertEqual([step for step, _ in rows], list(range(4)))
@@ -200,13 +171,6 @@ class TestABFVirtualSites(unittest.TestCase):
                 self.assertEqual(rows, [(step, 1.0) for step in range(4)])
                 self.assertEqual((count, grad), (3.0, -1.0))
                 self.assertEqual(tuple(v[0] for v in forces[:2]), (2.0, 2.0))
-
-    def test_energy_queries_do_not_record_atomic_force_samples(self):
-        for platform in PLATFORMS:
-            with self.subTest(platform=platform):
-                _, rows, (count, grad) = self.run_system(platform, "site", energy_queries=True)
-                self.assertEqual((count, grad), (2.0, -1.0))
-                self.assertEqual(rows, [(step, 1.0) for step in (0, 1, 3)])
 
 
 if __name__ == "__main__":
