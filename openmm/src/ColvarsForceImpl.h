@@ -26,6 +26,10 @@ public:
     double computeForce(OpenMM::ContextImpl& context,
                         const std::vector<OpenMM::Vec3>& positions,
                         std::vector<OpenMM::Vec3>& forces) override;
+    double computeForce(OpenMM::ContextImpl& context,
+                        const std::vector<OpenMM::Vec3>& positions,
+                        std::vector<OpenMM::Vec3>& forces,
+                        const std::vector<OpenMM::Vec3>* forceSnapshot);
     std::map<std::string, double> getDefaultParameters() override;
 
 private:
