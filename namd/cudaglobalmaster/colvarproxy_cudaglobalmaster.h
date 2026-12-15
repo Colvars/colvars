@@ -82,6 +82,7 @@ public:
   }
   int64_t getStep() const {return m_step;}
   std::string getTCLUpdateResult() override {return mTCLResult;}
+  Molecule* getNAMDMolecule() const;
 private:
   std::unique_ptr<colvarproxy_impl> mImpl;
   std::vector<AtomID> mEmpty;

@@ -97,7 +97,7 @@ e_pdb_field pdb_field_str2enum(std::string const &pdb_field_str, colvarmodule* c
 
 class colvarproxy_impl: public colvarproxy {
 public:
-  colvarproxy_impl(const SimParameters* s, const Molecule* m, ScriptTcl* t);
+  colvarproxy_impl(const SimParameters* s, ScriptTcl* t);
   virtual ~colvarproxy_impl();
   void add_energy(cvm::real energy) override { mBiasEnergy += energy; }
   void log(std::string const &message) override;
@@ -243,7 +243,6 @@ private:
   cvm::step_number previous_NAMD_step;
   std::vector<std::string> mConfigFiles;
   const SimParameters* simParams;
-  const Molecule* molecule;
   CudaGlobalMasterColvars* mClient;
   ScriptTcl* mScriptTcl;
   int m_device_id;
@@ -253,7 +252,7 @@ private:
 };
 
 colvarproxy_impl::colvarproxy_impl(
-  const SimParameters* s, const Molecule* m, ScriptTcl* t): colvarproxy(),
+  const SimParameters* s, ScriptTcl* t): colvarproxy(),
   d_mPositions(nullptr), d_mAppliedForces(nullptr),
   d_mTotalForces(nullptr), d_mLattice(nullptr),
   d_mMass(nullptr), d_mCharges(nullptr),
@@ -266,7 +265,7 @@ colvarproxy_impl::colvarproxy_impl(
   mBiasEnergy(0), mStream(0),
   mAtomsChanged(false),
   first_timestep(true), previous_NAMD_step(0),
-  simParams(s), molecule(m), mScriptTcl(t) {
+  simParams(s), mScriptTcl(t) {
   // colvars = nullptr;
   cvmodule = nullptr;
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
@@ -410,7 +409,7 @@ int colvarproxy_impl::init_atom(int atom_number) {
 void colvarproxy_impl::update_atom_properties(int index)
 {
   // update mass
-  double const mass = molecule->atommass(atoms_ids[index]);
+  double const mass = mClient->getNAMDMolecule()->atommass(atoms_ids[index]);
   // this->log("id = " + cvm::to_str(atoms_ids[index]) + "\n");
   if (mass <= 0.001) {
     this->log("Warning: near-zero mass for atom "+
@@ -419,7 +418,7 @@ void colvarproxy_impl::update_atom_properties(int index)
   }
   atoms_masses[index] = mass;
   // update charge
-  atoms_charges[index] = molecule->atomcharge(atoms_ids[index]);
+  atoms_charges[index] = mClient->getNAMDMolecule()->atomcharge(atoms_ids[index]);
 }
 
 void colvarproxy_impl::clear_atom(int index) {
@@ -433,7 +432,7 @@ int colvarproxy_impl::check_atom_id(int atom_number) {
   if (cvm::debug())
     log("Adding atom "+cvm::to_str(atom_number)+
         " for collective variables calculation.\n");
-  if ((aid < 0) || (aid >= molecule->numAtoms)) {
+  if ((aid < 0) || (aid >= mClient->getNAMDMolecule()->numAtoms)) {
     cvmodule->error("Error: invalid atom number specified, "+
                cvm::to_str(atom_number)+"\n", COLVARS_INPUT_ERROR);
     return COLVARS_INPUT_ERROR;
@@ -1037,7 +1036,6 @@ CudaGlobalMasterColvars::CudaGlobalMasterColvars():
   }
   mImpl = std::make_unique<colvarproxy_impl>(
     CudaGlobalMasterClient::getSimParameters(),
-    CudaGlobalMasterClient::getMolecule(),
     CudaGlobalMasterClient::getScript());
 }
 
@@ -1167,6 +1165,10 @@ int CudaGlobalMasterColvars::updateFromTCLCommand(const std::vector<std::string>
   }
   delete[] objv;
   return (error_code == COLVARSCRIPT_OK) ? TCL_OK : TCL_ERROR;
+}
+
+Molecule* CudaGlobalMasterColvars::getNAMDMolecule() const {
+  return getMolecule();
 }
 
 #endif // defined (NAMD_CUDA) || defined (NAMD_HIP)
