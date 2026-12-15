@@ -2,13 +2,17 @@ colvars: ----------------------------------------------------------------------
 colvars: Please cite Fiorin et al, Mol Phys 2013:
 colvars:   https://doi.org/10.1080/00268976.2013.813594
 colvars: as well as all other papers listed below for individual features used.
-colvars: SMP parallelism is enabled; if needed, use "smp off" to override this.
-colvars: This version was built with the C++11 standard or higher.
+colvars: Summary of compile-time features available in this build:
+colvars:   - C++ language version: 201703
+colvars:   - Multiple replicas: enabled (replica number 1 of 1)
+colvars:   - Lepton custom functions: available
+colvars:   - Tcl interpreter: available
 colvars: Redefining the Tcl "cv" command to the new script interface.
+colvars: Setting initial step number from MD engine: 500000000
 colvars: ----------------------------------------------------------------------
 colvars: Reading new configuration from file "test.in":
 colvars: # units = "" [default]
-colvars: # smp = off
+colvars: # smp = "off"
 colvars: SMP parallelism has been disabled.
 colvars: # colvarsTrajFrequency = 1
 colvars: # colvarsRestartFrequency = 10
@@ -18,7 +22,7 @@ colvars: # sourceTclFile = "" [default]
 colvars: ----------------------------------------------------------------------
 colvars:   Initializing a new collective variable.
 colvars:   # name = "end_to_end_distance"
-colvars:   Initializing a new "distance" component.
+colvars:     Initializing a new "distance" component.
 colvars:     # name = "" [default]
 colvars:     # componentCoeff = 1 [default]
 colvars:     # componentExp = 1 [default]
@@ -61,14 +65,14 @@ colvars:   # timeStepFactor = 1 [default]
 colvars:   # width = 0.1
 colvars:   # lowerBoundary = 3
 colvars:   # upperBoundary = 14
+colvars:   # hardLowerBoundary = off [default]
+colvars:   # hardUpperBoundary = off [default]
+colvars:   # expandBoundaries = on
 colvars:   Reading legacy options lowerWall and lowerWallConstant: consider using a harmonicWalls restraint (caution: force constant would then be scaled by width^2).
 colvars:   # lowerWall = 3
 colvars:   Reading legacy options upperWall and upperWallConstant: consider using a harmonicWalls restraint (caution: force constant would then be scaled by width^2).
 colvars:   # upperWall = 14
 colvars:   Generating a new harmonicWalls bias for compatibility purposes.
-colvars:   # hardLowerBoundary = off [default]
-colvars:   # hardUpperBoundary = off [default]
-colvars:   # expandBoundaries = on
 colvars:   # extendedLagrangian = on
 colvars:   Enabling the extended Lagrangian term for colvar "end_to_end_distance".
 colvars:   # extendedTemp = 300 [default]
@@ -94,17 +98,18 @@ colvars:   Initializing a new "abf" instance.
 colvars:   # name = "production_abf"
 colvars:   # colvars = { end_to_end_distance }
 colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1 [default]
 colvars:   # outputEnergy = off [default]
 colvars:   # outputFreq = 10 [default]
-colvars:   # timeStepFactor = 1 [default]
 colvars:   # applyBias = on [default]
-colvars:   # updateBias = on [default]
 colvars:   # hideJacobian = off [default]
 colvars:   Jacobian (geometric) forces will be included in reported free energy gradients.
 colvars:   # fullSamples = 1000
+colvars:   # minSamples = 500 [default]
 colvars:   # inputPrefix =  [default]
 colvars:   # historyFreq = 10
 colvars:   # shared = off [default]
+colvars:   # updateBias = on [default]
 colvars:   # maxForce =  [default]
 colvars:   # CZARestimator = on
 colvars:   # integrate = on [default]
@@ -115,17 +120,17 @@ colvars:   Initializing a new "metadynamics" instance.
 colvars:   # name = "production_mtd"
 colvars:   # colvars = { end_to_end_distance }
 colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1 [default]
 colvars:   # outputEnergy = off [default]
 colvars:   # outputFreq = 10 [default]
-colvars:   # timeStepFactor = 1 [default]
 colvars:   # writeTISamples = off [default]
 colvars:   # writeTIPMF = off [default]
 colvars:   # hillWeight = 0.1
 colvars:   # newHillFrequency = 1000
 colvars:   # gaussianSigmas =  [default]
 colvars:   # hillWidth = 5
-colvars:   Half-widths of the Gaussian hills (sigma's):
-colvars:   end_to_end_distance: 0.25
+colvars:   Half-widths of the Gaussian hills (sigma's) for each colvar:
+colvars:     end_to_end_distance: 0.25
 colvars:   # multipleReplicas = off [default]
 colvars:   # useGrids = on [default]
 colvars:   # gridsUpdateFrequency = 1000 [default]
@@ -145,9 +150,9 @@ colvars:   Initializing a new "reweightamd" instance.
 colvars:   # name = "production_amd"
 colvars:   # colvars = { end_to_end_distance }
 colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1 [default]
 colvars:   # outputEnergy = off [default]
 colvars:   # outputFreq = 10 [default]
-colvars:   # timeStepFactor = 1 [default]
 colvars:   # outputFile = "" [default]
 colvars:   # outputFileDX = "none" [default]
 colvars:   # gatherVectorColvars = off [default]
@@ -161,7 +166,15 @@ colvars: Please ensure that their forces do not counteract each other.
 colvars: ----------------------------------------------------------------------
 colvars: Collective variables biases initialized, 3 in total.
 colvars: # units = "" [default]
-colvars: # smp = off [default]
+colvars: # smp = "" [default]
+colvars: SMP parallelism is not set.
+colvars: Available SMP parallelism modes of this proxy are:
+colvars:    - cvcs
+colvars:    - inner_loop
+colvars:    - none
+colvars: Set SMP parallelism to the preferred (default) mode to the proxy.
+colvars: SMP parallelism will be applied to Colvars components.
+colvars:   - SMP parallelism: enabled (num. threads = 4)
 colvars: # colvarsTrajFrequency = 1 [default]
 colvars: # colvarsRestartFrequency = 10 [default]
 colvars: # scriptedColvarForces = off [default]
@@ -170,13 +183,15 @@ colvars: # sourceTclFile = "" [default]
 colvars: ----------------------------------------------------------------------
 colvars: Collective variables initialized, 1 in total.
 colvars: ----------------------------------------------------------------------
+colvars:   # targetLowerWalls =  [default]
+colvars:   # targetUpperWalls =  [default]
 colvars:   Initializing a new "harmonicwalls" instance.
 colvars:   # name = "end_to_end_distancew"
 colvars:   # colvars = { end_to_end_distance }
 colvars:   # stepZeroData = off [default]
+colvars:   # timeStepFactor = 1
 colvars:   # outputEnergy = off [default]
 colvars:   # outputFreq = 10 [default]
-colvars:   # timeStepFactor = 1
 colvars:   # writeTISamples = off [default]
 colvars:   # writeTIPMF = off [default]
 colvars:   # forceConstant = 1 [default]
@@ -186,6 +201,10 @@ colvars:   # lowerWalls = { 3 }
 colvars:   # upperWalls = { 14 }
 colvars:   # lowerWallConstant = 0.1
 colvars:   # upperWallConstant = 0.1
+colvars:   # targetLowerWalls = { 0 } [default]
+colvars:   Target lower walls were not provided.
+colvars:   # targetUpperWalls = { 0 } [default]
+colvars:   Target upper walls were not provided.
 colvars:   The lower wall force constant for colvar "end_to_end_distance" will be rescaled to 10 according to the specified width (0.1).
 colvars:   The upper wall force constant for colvar "end_to_end_distance" will be rescaled to 10 according to the specified width (0.1).
 colvars: WARNING: there are 2 time-dependent biases with non-zero force parameters:
@@ -231,22 +250,24 @@ colvars: - Scalable center-of-mass computation (NAMD):
 colvars:   Phillips2020 https://doi.org/10.1063/5.0014475
 colvars: 
 colvars: updating target temperature (T = 300 K).
+colvars: Current simulation parameters: initial step = 500000000, integration timestep = 1
+colvars: Updating atomic parameters (masses, charges, etc).
 colvars: Re-initialized atom group for variable "end_to_end_distance":0/0. 1 atoms: total mass = 12.01, total charge = -0.3662.
 colvars: Re-initialized atom group for variable "end_to_end_distance":0/1. 1 atoms: total mass = 12.01, total charge = -0.149.
 colvars: The restart output state file will be "test.colvars.state".
 colvars: The final output state file will be "test.colvars.state".
-colvars: Initializing step number as firstTimestep.
 colvars: Updating NAMD interface:
 colvars: Warning: enabling wrapAll can lead to inconsistent results for Colvars calculations: please disable wrapAll, as is the default option in NAMD.
 colvars: updating atomic data (0 atoms).
 colvars: updating group data (2 scalable groups, 2 atoms in total).
 colvars: updating grid object data (0 grid objects in total).
 colvars: updating target temperature (T = 300 K).
+colvars: Current simulation parameters: initial step = 500000000, integration timestep = 1
+colvars: Updating atomic parameters (masses, charges, etc).
 colvars: Re-initialized atom group for variable "end_to_end_distance":0/0. 1 atoms: total mass = 12.01, total charge = -0.3662.
 colvars: Re-initialized atom group for variable "end_to_end_distance":0/1. 1 atoms: total mass = 12.01, total charge = -0.149.
 colvars: The restart output state file will be "test.colvars.state".
-colvars: The final output state file will be "test.colvars.state".
-colvars:   Prepared sample and gradient buffers at step 500000000.
+colvars:   Initializing extended coordinate to colvar value.
 colvars:   Metadynamics bias "production_mtd": new upper boundary for colvar "end_to_end_distance", at 16.2.
 colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".
 colvars: Synchronizing (emptying the buffer of) trajectory file "test.colvars.traj".

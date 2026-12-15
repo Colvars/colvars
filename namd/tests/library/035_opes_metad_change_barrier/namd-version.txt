@@ -1,3 +1,3 @@
-Info: NAMD 3.1alpha6pre for Linux-x86_64-multicore
-colvars: Initializing the collective variables module, version 2026-09-10.
-colvars: Using NAMD interface, version "2026-07-27".
+Info: NAMD 3.1alpha7pre for Linux-x86_64-multicore
+colvars: Initializing the collective variables module, version 2026-11-24.
+colvars: Using NAMD interface, version "2026-11-24".
