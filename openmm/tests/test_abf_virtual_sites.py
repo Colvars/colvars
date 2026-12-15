@@ -32,7 +32,7 @@ abf {
 
 
 FORCE_UNIT = unit.kilojoules_per_mole / unit.nanometer
-PLATFORMS = os.environ.get("OPENMM_COLVARS_TEST_PLATFORMS", "Reference").split()
+PLATFORMS = os.environ.get("OPENMM_COLVARS_TEST_PLATFORMS", "Reference CPU").split()
 
 
 def table(path):
@@ -129,17 +129,24 @@ class TestABFVirtualSites(unittest.TestCase):
                     self.assertEqual(rows, [(step, 1.0) for step in range(4)])
                     self.assertEqual((count, grad), (3.0, -1.0))
 
-    def test_native_nonbonded_forces(self):
+    def check_nonbonded_forces(self, mode):
         for platform in PLATFORMS:
-            for mode in ("nonbonded", "no_sites"):
-                with self.subTest(platform=platform, mode=mode):
-                    forces, rows, (count, grad) = self.run_system(platform, mode)
-                    expected = (forces[1][0] - forces[0][0]) / 2
-                    self.assertGreater(expected, 30.0)
-                    for _, projected in rows:
-                        self.assertAlmostEqual(projected, expected, delta=1e-6)
-                    self.assertEqual(count, 3)
-                    self.assertAlmostEqual(grad, -expected, delta=1e-6)
+            with self.subTest(platform=platform):
+                forces, rows, (count, grad) = self.run_system(platform, mode)
+                expected = (forces[1][0] - forces[0][0]) / 2
+                self.assertGreater(expected, 30.0)
+                for _, projected in rows:
+                    self.assertAlmostEqual(projected, expected, delta=1e-6)
+                self.assertEqual(count, 3)
+                self.assertAlmostEqual(grad, -expected, delta=1e-6)
+
+    def test_nonbonded_forces_without_virtual_sites(self):
+        # The CPU platform keeps nonbonded forces in thread-local buffers until
+        # the end of the force evaluation: ABF must include them in any system.
+        self.check_nonbonded_forces("no_sites")
+
+    def test_nonbonded_forces_with_virtual_site(self):
+        self.check_nonbonded_forces("nonbonded")
 
     def test_snapshot_matches_native_virtual_site_rounding(self):
         for platform in PLATFORMS:
