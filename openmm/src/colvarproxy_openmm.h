@@ -14,6 +14,7 @@
 
 namespace OpenMM {
 class ContextImpl;
+class ReferenceVirtualSites;
 class System;
 }
 
@@ -88,13 +89,16 @@ public:
                                      std::vector<const colvarvalue*> const& cvcs,
                                      std::vector<cvm::matrix2d<cvm::real>>& gradient) override;
 
-    int updateInput(ContextImpl& context, const std::vector<Vec3>& positions);
-    double calculate(ContextImpl& context, const std::vector<Vec3>& positions);
+    double calculate(ContextImpl& context, const std::vector<Vec3>& positions,
+                     const std::vector<Vec3>* forceSnapshot = nullptr);
+    bool redistributesVirtualSiteForces() const { return virtualSites_ != nullptr; }
     void addForcesToOpenMM(std::vector<Vec3>& forces) const;
 
     double biasEnergy() const;
 
 private:
+    int updateInput(ContextImpl& context, const std::vector<Vec3>& positions,
+                    const std::vector<Vec3>* forceSnapshot);
     void initializeColvars();
     void updateAtomIndexMap();
     void updatePbc(ContextImpl& context);
@@ -128,7 +132,8 @@ private:
     void invalidateCache();
     void updateColvarsStep(ContextImpl& context);
     void updatePositions(const std::vector<Vec3>& positions);
-    void updateTotalForces(ContextImpl& context);
+    void updateTotalForces(ContextImpl& context, const std::vector<Vec3>& positions,
+                           const std::vector<Vec3>* forceSnapshot);
     bool inferTotalForcesSameStep() const;
     void clearPreviousOpenMMForces(std::vector<Vec3>& forces) const;
     void captureLambdaDerivative(ContextImpl& context);
@@ -158,6 +163,7 @@ private:
     double lastIntegrationTimestepFs_;
     mutable std::vector<int> previousForceAtoms_;
     std::vector<Vec3> systemForceBuffer_;
+    std::unique_ptr<OpenMM::ReferenceVirtualSites> virtualSites_;
     std::uint64_t gaussianRngState_;
     bool gaussianRngHasSpare_;
     cvm::real gaussianRngSpare_;

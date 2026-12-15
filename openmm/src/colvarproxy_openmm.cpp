@@ -10,6 +10,10 @@
 #include "openmm/VariableLangevinIntegrator.h"
 #include "openmm/VariableVerletIntegrator.h"
 #include "openmm/internal/ContextImpl.h"
+#include "ReferenceVirtualSites.h"
+#ifdef OPENMM_COLVARS_HAVE_CPU_FORCE_BUFFERS
+#include "CpuPlatform.h"
+#endif
 
 #include "colvaratoms.h"
 #include "colvarmodule.h"
@@ -447,6 +451,14 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& 
     }
 
     initializeColvars();
+    if (total_forces_enabled()) {
+        for (int i = 0; i < system_.getNumParticles(); ++i) {
+            if (system_.isVirtualSite(i)) {
+                virtualSites_ = std::make_unique<ReferenceVirtualSites>(system_);
+                break;
+            }
+        }
+    }
 }
 
 colvarproxy_openmm::~colvarproxy_openmm()
@@ -953,7 +965,8 @@ int colvarproxy_openmm::run_colvar_gradient_callback(std::string const&,
                            COLVARS_NOT_IMPLEMENTED);
 }
 
-int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3>& positions)
+int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3>& positions,
+                                  const std::vector<Vec3>* forceSnapshot)
 {
     currentContext_ = &context;
     biasEnergy_ = 0.0;
@@ -967,14 +980,15 @@ int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3
     updatePbc(context);
     updatePositions(positions);
     captureLambdaDerivative(context);
-    updateTotalForces(context);
+    updateTotalForces(context, positions, forceSnapshot);
 
     auto& appliedForces = *(modify_atom_applied_forces());
     std::fill(appliedForces.begin(), appliedForces.end(), cvm::rvector(0.0, 0.0, 0.0));
     return COLVARS_OK;
 }
 
-double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec3>& positions)
+double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec3>& positions,
+                                    const std::vector<Vec3>* forceSnapshot)
 {
     if (!isInitialized_) {
         initializeColvars();
@@ -1041,7 +1055,7 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         return cachedBiasEnergy_;
     }
 
-    int errorCode = updateInput(context, positions);
+    int errorCode = updateInput(context, positions, forceSnapshot);
     errorCode |= cvmodule->calc();
     // OpenMM can re-evaluate forces within a single integrator step.
     // Publish lambda back to the Context only on the first evaluation of that step.
@@ -1322,23 +1336,52 @@ void colvarproxy_openmm::updatePositions(const std::vector<Vec3>& positions)
     }
 }
 
-void colvarproxy_openmm::updateTotalForces(ContextImpl& context)
+void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vector<Vec3>& positions,
+                                         const std::vector<Vec3>* forceSnapshot)
 {
     if (!total_force_requested) {
         return;
     }
 
-    context.getForces(systemForceBuffer_);
-    if (systemForceBuffer_.size() != static_cast<size_t>(system_.getNumParticles())) {
+    const bool needsCompletion = forceSnapshot == nullptr;
+    if (needsCompletion) {
+        context.getForces(systemForceBuffer_);
+        forceSnapshot = &systemForceBuffer_;
+    }
+    if (forceSnapshot->size() != static_cast<size_t>(system_.getNumParticles())) {
         set_total_forces_invalid();
         cvmodule->error("Error: OpenMM did not provide total forces required by ABF.\n",
                         COLVARS_ERROR);
         return;
     }
 
+    if (needsCompletion) {
+#ifdef OPENMM_COLVARS_HAVE_CPU_FORCE_BUFFERS
+        if (context.getPlatform().getName() == "CPU") {
+            // Match the CPU finish kernel's float sum, without modifying its buffers.
+            const auto& threadForces = CpuPlatform::getPlatformData(context).threadForce;
+            for (size_t i = 0; i < systemForceBuffer_.size(); ++i) {
+                float local[3] = {};
+                for (const auto& threadForce : threadForces) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        local[axis] += threadForce[4 * i + axis];
+                    }
+                }
+                systemForceBuffer_[i] += Vec3(local[0], local[1], local[2]);
+            }
+        }
+#endif
+        if (virtualSites_) {
+            Vec3 boxVectors[3];
+            context.getPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
+            // Only redistribute the force snapshot. OpenMM still finishes its own buffer.
+            virtualSites_->distributeForces(system_, positions, systemForceBuffer_, boxVectors);
+        }
+    }
+
     auto& totalForces = *(modify_atom_total_forces());
     for (size_t proxyIndex = 0; proxyIndex < atoms_ids.size(); ++proxyIndex) {
-        const Vec3& force = systemForceBuffer_[atoms_ids[proxyIndex]];
+        const Vec3& force = (*forceSnapshot)[atoms_ids[proxyIndex]];
         totalForces[proxyIndex] = cvm::rvector(
             force[0],
             force[1],
