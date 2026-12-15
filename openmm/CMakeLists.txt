@@ -255,8 +255,6 @@ if (OPENMM_COLVARS_ENABLE_CUDA_KERNELS)
             "CudaContext.h, or an OpenMM installation whose include directory "
             "contains openmm/cuda/CudaContext.h and openmm/common/FFT3D.h.")
     endif()
-    set(OPENMM_CUDA_LIBRARY "" CACHE FILEPATH
-        "OpenMMCUDA library required when OPENMM_COLVARS_ENABLE_CUDA_KERNELS is ON")
     if (NOT OPENMM_CUDA_LIBRARY)
         get_target_property(OPENMM_COLVARS_OPENMM_LOCATION OpenMM::OpenMM IMPORTED_LOCATION)
         if (OPENMM_COLVARS_OPENMM_LOCATION)
@@ -265,13 +263,15 @@ if (OPENMM_COLVARS_ENABLE_CUDA_KERNELS)
                 HINTS
                     "${OPENMM_COLVARS_OPENMM_LIBRARY_DIR}"
                     "${OPENMM_COLVARS_OPENMM_LIBRARY_DIR}/plugins"
-                NO_DEFAULT_PATH)
+                NO_DEFAULT_PATH
+                DOC "OpenMMCUDA library required when OPENMM_COLVARS_ENABLE_CUDA_KERNELS is ON")
         endif()
         if (NOT OPENMM_CUDA_LIBRARY)
             find_library(OPENMM_CUDA_LIBRARY NAMES OpenMMCUDA
                 HINTS
                     "$ENV{CONDA_PREFIX}/lib/plugins"
-                    "$ENV{CONDA_PREFIX}/Library/lib/plugins")
+                    "$ENV{CONDA_PREFIX}/Library/lib/plugins"
+                DOC "OpenMMCUDA library required when OPENMM_COLVARS_ENABLE_CUDA_KERNELS is ON")
         endif()
     endif()
     if (NOT OPENMM_CUDA_LIBRARY)
