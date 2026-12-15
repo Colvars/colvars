@@ -7,6 +7,7 @@
 
 
 class colvarproxy_namd;
+class Molecule;
 
 class GlobalMasterColvars : public GlobalMaster {
 public:
@@ -148,6 +149,8 @@ public:
   {
     return lattice;
   }
+
+  Molecule* get_molecule() const;
 
 protected:
 
