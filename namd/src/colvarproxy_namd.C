@@ -385,7 +385,7 @@ int colvarproxy_namd::setup_gm_volmap_buffers()
 
   log("updating grid object data ("+cvm::to_str(volmaps_ids.size())+
       " grid objects in total).\n");
-  for (int imap = 0; imap < globalmaster->getRequestedGridObjects().size(); imap++) {
+  for (int imap = 0; imap < volmaps_new_colvar_forces.size(); imap++) {
     volmaps_new_colvar_forces[imap] = 0.0;
   }
 
