@@ -1771,16 +1771,25 @@ int colvarproxy_namd::request_alch_energy_freq(int const freq) {
     cvmodule->error("alchType must be set to TI for lambda-dynamics.\n");
     return COLVARS_INPUT_ERROR;
   }
+  if (CkNumNodes() > 1) {
+    // Only this process's SimParameters see the flag below and the lambda
+    // set by send_alch_lambda(): other processes would miss both.
+    // CkNumNodes() counts the processes of this replica only, so
+    // multiple-replica runs with one process per replica are allowed.
+    cvmodule->error("Lambda-dynamics needs each simulation (each replica, in "
+                    "multiple-replica runs) to run in a single process.\n");
+    return COLVARS_NOT_IMPLEMENTED;
+  }
   if (freq % simparams->computeEnergies) {
-#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
     // dU/dlambda is needed on steps without energy evaluation:
     // have the Sequencer request it on those steps
+    if (!simparams->alchComputeTIDerivative) {
+      iout << iINFO << "LAMBDA-DYNAMICS NEEDS dU/dLAMBDA EVERY " << freq
+           << " STEPS, MORE OFTEN THAN computeEnergies (" << simparams->computeEnergies
+           << "): ON STEPS WITHOUT ENERGY EVALUATION, ONLY THE TI DERIVATIVE IS COMPUTED"
+           << " IN GPU-RESIDENT CUDA RUNS, ALL ENERGIES OTHERWISE\n" << endi;
+    }
     simparams->alchComputeTIDerivative = TRUE;
-#else
-    // This test is only valid for NAMD3
-    cvmodule->error("computeEnergies must be a divisor of lambda-dynamics period (" + cvm::to_str(freq) + ").\n");
-    return COLVARS_INPUT_ERROR;
-#endif
   }
   return COLVARS_OK;
 }
@@ -1796,7 +1805,13 @@ int colvarproxy_namd::get_alch_lambda(cvm::real *lambda)
 
 /// Set value of alchemical lambda parameter in back-end
 int colvarproxy_namd::send_alch_lambda(void) {
-  if (simparams->alchLambdaFreq > 0) {
+  if (CkNumNodes() > 1) {
+    // alchLambda would be changed only in this process's SimParameters
+    // (CkNumNodes() counts the processes of this replica only)
+    cvmodule->error("Setting lambda from Colvars needs each simulation (each replica, in "
+                    "multiple-replica runs) to run in a single process.\n");
+    return COLVARS_NOT_IMPLEMENTED;
+  } else if (simparams->alchLambdaFreq > 0) {
     cvmodule->error("Cannot set lambda from Colvars because alchLambdaFreq is enabled. "
                 "Either remove biasing forces and extended Lagrangian dynamics on the alchemical coordinate, "
                 "or disable alchLambdaFreq.\n");
