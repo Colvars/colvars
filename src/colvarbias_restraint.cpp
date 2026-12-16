@@ -234,7 +234,7 @@ int colvarbias_restraint_moving::init(std::string const &conf)
 
 
 int colvarbias_restraint_moving::update() {
-  if (!cvmodule->proxy->simulation_running() ||
+  if (!cvmodule->proxy->simulation_running() || cvmodule->trial_evaluation() ||
       (!b_chg_centers && !b_chg_force_k && !b_chg_walls)) {
     // Nothing to update
     return COLVARS_OK;
@@ -433,7 +433,7 @@ cvm::real colvarbias_restraint_centers_moving::dU_dlambda_centers() const
 
 int colvarbias_restraint_centers_moving::update_acc_work()
 {
-  if (!cvmodule->proxy->simulation_running()) {
+  if (!cvmodule->proxy->simulation_running() || cvmodule->trial_evaluation()) {
     return COLVARS_OK;
   }
   if (b_chg_centers && is_enabled(f_cvb_output_acc_work)) {
@@ -627,7 +627,7 @@ cvm::real colvarbias_restraint_k_moving::dU_dlambda_k() const {
 
 int colvarbias_restraint_k_moving::update_acc_work()
 {
-  if (!cvmodule->proxy->simulation_running()) {
+  if (!cvmodule->proxy->simulation_running() || cvmodule->trial_evaluation()) {
     return COLVARS_OK;
   }
   if (b_chg_force_k && is_enabled(f_cvb_output_acc_work)) {
@@ -1189,7 +1189,7 @@ int colvarbias_restraint_harmonic_walls::update()
 
 int colvarbias_restraint_harmonic_walls::update_acc_work()
 {
-  if (!cvmodule->proxy->simulation_running()) {
+  if (!cvmodule->proxy->simulation_running() || cvmodule->trial_evaluation()) {
     return COLVARS_OK;
   }
   if (b_chg_walls && is_enabled(f_cvb_output_acc_work)) {

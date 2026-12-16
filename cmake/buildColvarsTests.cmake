@@ -45,6 +45,10 @@ if(BUILD_TESTS)
           COMMAND bash compare_test.sh ${TEST_NAME}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+        add_test(NAME "${TEST_NAME}_trials"
+          COMMAND bash compare_trials.sh ${TEST_NAME} test ${TEST_SETUP_ARGS}
+          WORKING_DIRECTORY
+          ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
         # Compare outputs only after they are written (also under ctest --parallel);
         # if the run fails, the comparison is skipped instead of using stale outputs
         set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
@@ -59,13 +63,20 @@ if(BUILD_TESTS)
             FIXTURES_REQUIRED ${TEST_NAME}_output
             FIXTURES_SETUP ${TEST_NAME}_restart_output)
           list(APPEND TEST_SPIFF_FIXTURES ${TEST_NAME}_restart_output)
+          add_test(NAME "${TEST_NAME}_restart_trials"
+            COMMAND bash compare_trials.sh ${TEST_NAME} test.restart --input_state "${TEST_NAME}/test_out" ${TEST_SETUP_ARGS}
+            WORKING_DIRECTORY
+            ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
+          set_tests_properties("${TEST_NAME}_restart_trials" PROPERTIES
+            FIXTURES_REQUIRED "${TEST_NAME}_output;${TEST_NAME}_restart_output")
         endif()
         set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED "${TEST_SPIFF_FIXTURES}")
+        set_tests_properties("${TEST_NAME}_trials" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
         if(ADDRESS_SANITIZER)
           # Ignore leaks in third-party libraries (e.g. Tcl)
-          set(TEST_RUNS ${TEST_NAME})
+          set(TEST_RUNS ${TEST_NAME} ${TEST_NAME}_trials)
           if(TEST ${TEST_NAME}_restart)
-            list(APPEND TEST_RUNS ${TEST_NAME}_restart)
+            list(APPEND TEST_RUNS ${TEST_NAME}_restart ${TEST_NAME}_restart_trials)
           endif()
           set_tests_properties(${TEST_RUNS} PROPERTIES ENVIRONMENT
             "LSAN_OPTIONS=suppressions=${COLVARS_SOURCE_DIR}/tests/lsan_suppressions.txt")

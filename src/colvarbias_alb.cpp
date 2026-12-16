@@ -164,7 +164,8 @@ int colvarbias_alb::update()
   colvarproxy *proxy = cvmodule->proxy;
 
   bias_energy = 0.0;
-  update_calls += time_step_factor;
+  bool const trial = cvmodule->trial_evaluation();
+  if (!trial) update_calls += time_step_factor;
 
   if (cvm::debug())
     cvmodule->log("Updating the adaptive linear bias \""+this->name+"\".\n");
@@ -180,6 +181,8 @@ int colvarbias_alb::update()
     bias_energy += restraint_potential(restraint_convert_k(current_coupling[i], colvars[i]->width),
                                        colvars[i],
                                        colvar_centers[i]);
+
+    if (trial) continue;
 
     if (!b_equilibration) {
       //Welford, West, and Hanso online variance method
@@ -218,6 +221,8 @@ int colvarbias_alb::update()
 
     }
   }
+
+  if (trial) return COLVARS_OK;
 
   if (b_equilibration && finished_equil_flag) {
     b_equilibration = false;

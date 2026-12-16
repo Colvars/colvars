@@ -93,6 +93,8 @@ int main(int argc, char *argv[]) {
   app.add_option("-i,--input_state", input_state_prefix,
                  "Prefix of a state file to continue from (loaded after the configuration, as "
                  "the MD engines do with their input prefix)")->required(false);
+  int trial_evaluations = 0;
+  app.add_option("--trial_evaluations", trial_evaluations, "Number of trial evaluations before each frame")->required(false);
   CLI11_PARSE(app, argc, argv);
 
   int err = 0;
@@ -100,6 +102,7 @@ int main(int argc, char *argv[]) {
   colvarproxy_stub *proxy = new colvarproxy_stub();
   colvarmodule *cvmodule = proxy->cvmodule;
   fprintf(stderr, "proxy = %p, cvmodule = %p\n", (void*)proxy, (void*)cvmodule);
+  proxy->num_trial_evaluations = trial_evaluations;
   // Initialize simple unit system to test file input
   err |= proxy->set_unit_system("real", false);
 
