@@ -5,7 +5,7 @@ name: "Cherry-pick PRs onto maintenance branches"
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     branches: [master]
   pull_request_review:
     types: [submitted]
@@ -106,6 +106,7 @@ jobs:
           github.event_name == 'pull_request_review' &&
           github.event.review.state == 'approved' &&
           github.event.review.user.type == 'User' &&
+          github.event.review.commit_id == github.event.pull_request.head.sha &&
           steps.commits.outputs.empty == 'false'
         env:
           BRANCH: ${{ matrix.branch }}
