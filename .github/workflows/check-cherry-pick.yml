@@ -1,14 +1,14 @@
-name: "Check maintenance branches"
+name: "Cherry-pick PRs onto maintenance branches"
 
 # Checks whether PR commits can be cleanly cherry-picked onto branches selected by
-# labels, then pushes the cherry-picks when the "sync_changes" label is added.
+# "affects/<branch>" labels, then pushes the cherry-picks when a human approves the PR.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [master]
-  pull_request_target:
-    types: [labeled]
+  pull_request_review:
+    types: [submitted]
     branches: [master]
 
 permissions:
@@ -22,7 +22,8 @@ jobs:
     if: >-
       github.event.pull_request.merged == false &&
       (github.event_name == 'pull_request' ||
-       github.event.label.name == 'sync_changes')
+       (github.event.review.state == 'approved' &&
+        github.event.review.user.type == 'User'))
     runs-on: ubuntu-latest
     outputs:
       branches: ${{ steps.labels.outputs.branches }}
@@ -102,8 +103,9 @@ jobs:
 
       - name: Push cherry-picked commits to ${{ matrix.branch }}
         if: >-
-          github.event_name == 'pull_request_target' &&
-          github.event.label.name == 'sync_changes' &&
+          github.event_name == 'pull_request_review' &&
+          github.event.review.state == 'approved' &&
+          github.event.review.user.type == 'User' &&
           steps.commits.outputs.empty == 'false'
         env:
           BRANCH: ${{ matrix.branch }}
