@@ -4,7 +4,14 @@
 #include "openmm/Context.h"
 #include "openmm/CustomIntegrator.h"
 #include "openmm/Force.h"
+#include "openmm/AndersenThermostat.h"
+#include "openmm/CMMotionRemover.h"
 #include "openmm/Integrator.h"
+#include "openmm/MonteCarloAnisotropicBarostat.h"
+#include "openmm/MonteCarloBarostat.h"
+#include "openmm/MonteCarloFlexibleBarostat.h"
+#include "openmm/MonteCarloMembraneBarostat.h"
+#include "openmm/NonbondedForce.h"
 #include "openmm/OpenMMException.h"
 #include "openmm/System.h"
 #include "openmm/VariableLangevinIntegrator.h"
@@ -16,6 +23,7 @@
 #endif
 
 #include "colvaratoms.h"
+#include "colvarbias.h"
 #include "colvarmodule.h"
 #include "colvarproxy_openmm_version.h"
 
@@ -392,6 +400,55 @@ bool config_tabf_alpha_boundaries(const std::string& configText,
     }
     return false;
 }
+
+bool is_monte_carlo_barostat(const Force& force)
+{
+    return dynamic_cast<const MonteCarloBarostat*>(&force) != nullptr ||
+           dynamic_cast<const MonteCarloAnisotropicBarostat*>(&force) != nullptr ||
+           dynamic_cast<const MonteCarloFlexibleBarostat*>(&force) != nullptr ||
+           dynamic_cast<const MonteCarloMembraneBarostat*>(&force) != nullptr;
+}
+
+/// Built-in integrators always call updateContextState(), custom ones may not
+bool calls_update_context_state(const Integrator& integrator)
+{
+    if (const auto* compound = dynamic_cast<const CompoundIntegrator*>(&integrator)) {
+        for (int i = 0; i < compound->getNumIntegrators(); ++i) {
+            if (!calls_update_context_state(compound->getIntegrator(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    const auto* custom = dynamic_cast<const CustomIntegrator*>(&integrator);
+    if (custom == nullptr) {
+        return true;
+    }
+    for (int i = 0; i < custom->getNumComputations(); ++i) {
+        CustomIntegrator::ComputationType type;
+        std::string variable, expression;
+        custom->getComputationStep(i, type, variable, expression);
+        if (type == CustomIntegrator::UpdateContextState) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Sets the trial flag for the duration of one evaluation, including when it throws
+class ScopedTrialEvaluation {
+public:
+    ScopedTrialEvaluation(colvarmodule* cvmodule, bool trial) : cvmodule_(cvmodule)
+    {
+        cvmodule_->set_trial_evaluation(trial);
+    }
+    ~ScopedTrialEvaluation() { cvmodule_->set_trial_evaluation(false); }
+    ScopedTrialEvaluation(const ScopedTrialEvaluation&) = delete;
+    ScopedTrialEvaluation& operator=(const ScopedTrialEvaluation&) = delete;
+
+private:
+    colvarmodule* cvmodule_;
+};
 
 } // namespace
 
@@ -987,7 +1044,192 @@ int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3
     return COLVARS_OK;
 }
 
+void colvarproxy_openmm::initializeStepDetection(ContextImpl& context)
+{
+    detectsSteps_ = calls_update_context_state(context.getIntegrator());
+    validateBarostat();
+    findPhysicalForceGroups(context);
+}
+
+void colvarproxy_openmm::findPhysicalForceGroups(ContextImpl& context)
+{
+    for (int i = 0; i < system_.getNumForces(); ++i) {
+        const Force& force = system_.getForce(i);
+        if (&force == &owner_ || is_monte_carlo_barostat(force) ||
+            dynamic_cast<const CMMotionRemover*>(&force) != nullptr ||
+            dynamic_cast<const AndersenThermostat*>(&force) != nullptr) {
+            continue;
+        }
+        physicalGroups_ |= 1 << force.getForceGroup();
+        const auto* nonbonded = dynamic_cast<const NonbondedForce*>(&force);
+        if (nonbonded != nullptr && nonbonded->getReciprocalSpaceForceGroup() >= 0) {
+            physicalGroups_ |= 1 << nonbonded->getReciprocalSpaceForceGroup();
+        }
+    }
+    physicalGroups_ &= context.getIntegrator().getIntegrationForceGroups();
+}
+
+void colvarproxy_openmm::markStep()
+{
+    if (stepMarked_ && missedTotalForces_) {
+        throw OpenMMException("Colvars needs total forces (e.g. for ABF), but the integrator does not evaluate "
+                              "all force groups at the same positions as ColvarsForce in each step. With a multiple "
+                              "time step integrator, put ColvarsForce in the group evaluated least often. Groups that "
+                              "are not integrated can be excluded with setIntegrationForceGroups().");
+    }
+    stepMarked_ = true;
+    missedTotalForces_ = false;
+}
+
+bool colvarproxy_openmm::needsOtherForceGroups(int groups) const
+{
+    return total_force_requested && (physicalGroups_ & ~groups) != 0;
+}
+
+void colvarproxy_openmm::saveGroupForces(ContextImpl& context, const std::vector<Vec3>& positions, int groups,
+                                         const std::vector<Vec3>* forceSnapshot)
+{
+    groups &= physicalGroups_;
+    if (groups == 0) {
+        return;
+    }
+    auto saved = std::find_if(savedGroupForces_.begin(), savedGroupForces_.end(),
+                              [&](const GroupForces& other) { return other.groups == groups; });
+    if (saved == savedGroupForces_.end()) {
+        saved = savedGroupForces_.insert(saved, GroupForces());
+        saved->groups = groups;
+    }
+    const auto& forces = completeForces(context, positions, forceSnapshot);
+    saved->positions = positions;
+    saved->forces.clear();
+    for (int atomIndex : atoms_ids) {
+        saved->forces.push_back(forces.at(atomIndex));
+    }
+}
+
+bool colvarproxy_openmm::findMissingGroupForces(const std::vector<Vec3>& positions, int groups)
+{
+    missingGroupForces_.clear();
+    int missing = physicalGroups_ & ~groups;
+    // Allow for rounding when a GPU platform reorders atoms between two evaluations (in nm)
+    constexpr double tolerance = 1.0e-5;
+    const auto samePositions = [&](const std::vector<Vec3>& saved) {
+        for (size_t i = 0; i < positions.size(); ++i) {
+            const Vec3 shift = saved.at(i) - positions[i];
+            if ((std::abs(shift[0]) > tolerance || std::abs(shift[1]) > tolerance ||
+                 std::abs(shift[2]) > tolerance) &&
+                // Reference and CPU only update virtual sites at the end of a CustomIntegrator step
+                !system_.isVirtualSite(static_cast<int>(i))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const GroupForces& saved : savedGroupForces_) {
+        if ((saved.groups & ~missing) == 0 && saved.forces.size() == atoms_ids.size() &&
+            samePositions(saved.positions)) {
+            missingGroupForces_.push_back(&saved);
+            missing &= ~saved.groups;
+        }
+    }
+    return missing == 0;
+}
+
+bool colvarproxy_openmm::beginFinalEvaluation(ContextImpl& context)
+{
+    const long long step = context.getOwner().getStepCount();
+    if (lastRealStep_ == step) {
+        return false;
+    }
+    const Integrator* integrator = &context.getIntegrator();
+    while (const auto* compound = dynamic_cast<const CompoundIntegrator*>(integrator)) {
+        integrator = &compound->getIntegrator(compound->getCurrentIntegrator());
+    }
+    if (dynamic_cast<const CustomIntegrator*>(integrator) != nullptr && lastRealStep_ + 1 == step) {
+        // Some integrators, such as MTSIntegrator, evaluate forces at the end of each step
+        std::vector<Vec3> positions;
+        context.getPositions(positions);
+        bool unchanged = lastRealPositions_.size() == atoms_ids.size();
+        for (size_t i = 0; unchanged && i < atoms_ids.size(); ++i) {
+            unchanged = same_vec3(lastRealPositions_[i], positions[atoms_ids[i]]);
+        }
+        if (unchanged) {
+            return false;
+        }
+    }
+    finishing_ = true;
+    stepMarked_ = true;
+    return true;
+}
+
+void colvarproxy_openmm::endFinalEvaluation()
+{
+    finishing_ = false;
+    stepMarked_ = false;
+    missedTotalForces_ = false;
+}
+
+void colvarproxy_openmm::writeFinalOutput()
+{
+    if (post_run() != COLVARS_OK || cvmodule->get_error() != COLVARS_OK) {
+        throw OpenMMException(format_colvars_error(get_error_msgs()));
+    }
+}
+
+void colvarproxy_openmm::validateBarostat() const
+{
+    bool hasBarostat = false;
+    bool afterOwner = false;
+    for (int i = 0; i < system_.getNumForces(); ++i) {
+        const Force& force = system_.getForce(i);
+        if (&force == &owner_) {
+            afterOwner = true;
+        } else if (is_monte_carlo_barostat(force)) {
+            hasBarostat = true;
+            if (afterOwner) {
+                throw OpenMMException("ColvarsForce must be added to the System after any Monte Carlo "
+                                      "barostat, so that trial moves can be told apart from real steps.");
+            }
+        }
+    }
+    if (!hasBarostat) {
+        return;
+    }
+    if (!detectsSteps_) {
+        throw OpenMMException("Using Colvars with a Monte Carlo barostat and a CustomIntegrator requires "
+                              "the integrator to call addUpdateContextState().");
+    }
+
+    // The energies of trial moves must include all biases, for the trial coordinates
+    for (const colvar* cv : *cvmodule->variables()) {
+        if (cv->get_time_step_factor() > 1) {
+            throw OpenMMException("Colvars timeStepFactor > 1 is not supported with a Monte Carlo barostat: "
+                                  "energies would be missing on some steps.");
+        }
+    }
+    for (colvarbias* bias : cvmodule->biases) {
+        if (bias->get_time_step_factor() > 1) {
+            throw OpenMMException("Colvars timeStepFactor > 1 is not supported with a Monte Carlo barostat: "
+                                  "energies would be missing on some steps.");
+        }
+        if (bias->bias_type != "abf" || bias->num_variables() < 2 ||
+            !bias->is_enabled(colvardeps::f_cvb_apply_force)) {
+            continue;
+        }
+        for (size_t i = 0; i < bias->num_variables(); ++i) {
+            // The energy of a bias on extended coordinates does not change in a trial move
+            if (!bias->variables(i)->is_enabled(colvardeps::f_cv_extended_Lagrangian) ||
+                bias->is_enabled(colvardeps::f_cvb_bypass_ext_lagrangian)) {
+                throw OpenMMException("ABF on two or more variables does not have a well-defined energy, and "
+                                      "cannot be used with a Monte Carlo barostat. Use extended-Lagrangian "
+                                      "variables (eABF) instead.");
+            }
+        }
+    }
+}
+
 double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec3>& positions,
+                                    bool includeForces, int groups,
                                     const std::vector<Vec3>* forceSnapshot)
 {
     if (!isInitialized_) {
@@ -1012,6 +1254,39 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         lastTabfAlphaWritebackStep_ = -1;
     }
     currentContext_ = &context;
+
+    const bool hasTotalForces = !total_force_requested || findMissingGroupForces(positions, groups);
+    if (detectsSteps_) {
+        // Only one force evaluation after updateContextState() is part of the trajectory: the first
+        // one, or if Colvars needs total forces, the first one where those of all groups are known
+        const bool isRealStep = stepMarked_ && includeForces && hasTotalForces;
+        if (stepMarked_ && includeForces) {
+            missedTotalForces_ = !hasTotalForces;
+        }
+        ScopedTrialEvaluation scope(cvmodule, !isRealStep);
+        if (!isRealStep) {
+            if ((updateInput(context, positions, forceSnapshot) | cvmodule->calc()) != COLVARS_OK ||
+                cvmodule->get_error() != COLVARS_OK) {
+                throw OpenMMException(format_colvars_error(get_error_msgs()));
+            }
+            return biasEnergy();
+        }
+        stepMarked_ = false;
+        // Each real step must be computed
+        invalidateCache();
+        // After finishRun(), the next run starts by repeating the last step, as in other MD engines
+        b_simulation_continuing = context.getOwner().getStepCount() == lastRealStep_;
+    } else if (includeForces && !hasTotalForces) {
+        throw OpenMMException("Colvars needs total forces (e.g. for ABF), but the CustomIntegrator evaluates force "
+                              "groups separately. This requires the integrator to call addUpdateContextState().");
+    }
+    lastRealStep_ = context.getOwner().getStepCount();
+    lastRealPositions_.clear();
+    for (int atomIndex : atoms_ids) {
+        lastRealPositions_.push_back(positions.at(atomIndex));
+    }
+    // The repeated step will update extended parameters again: let it set them in the Context
+    const bool writesParameters = !(detectsSteps_ && finishing_);
 
     long long openmmStep = 0;
     bool usesPbc = false;
@@ -1059,14 +1334,14 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
     errorCode |= cvmodule->calc();
     // OpenMM can re-evaluate forces within a single integrator step.
     // Publish lambda back to the Context only on the first evaluation of that step.
-    if (owner_.getAlchemyEnabled() && lastLambdaWritebackStep_ != openmmStep) {
+    if (owner_.getAlchemyEnabled() && writesParameters && lastLambdaWritebackStep_ != openmmStep) {
         errorCode |= send_alch_lambda();
         if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
             lastLambdaWritebackStep_ = openmmStep;
         }
     }
 #ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
-    if (owner_.getTabfEnabled() && lastTabfAlphaWritebackStep_ != openmmStep) {
+    if (owner_.getTabfEnabled() && writesParameters && lastTabfAlphaWritebackStep_ != openmmStep) {
         errorCode |= send_tabf_alpha();
         if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
             lastTabfAlphaWritebackStep_ = openmmStep;
@@ -1316,7 +1591,7 @@ void colvarproxy_openmm::updateColvarsStep(ContextImpl& context)
             cvmodule->it_restart :
             static_cast<cvm::step_number>(openmmStep);
         cvmodule->it = colvarsInitialStep_;
-        stepMappingInitialized_ = true;
+        stepMappingInitialized_ = !cvmodule->trial_evaluation();
         return;
     }
 
@@ -1342,52 +1617,63 @@ void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vect
     if (!total_force_requested) {
         return;
     }
-
-    const bool needsCompletion = forceSnapshot == nullptr;
-    if (needsCompletion) {
-        context.getForces(systemForceBuffer_);
-        forceSnapshot = &systemForceBuffer_;
+    if (cvmodule->trial_evaluation()) {
+        set_total_forces_invalid();
+        return;
     }
-    if (forceSnapshot->size() != static_cast<size_t>(system_.getNumParticles())) {
+
+    const auto& forces = completeForces(context, positions, forceSnapshot);
+    if (forces.size() != static_cast<size_t>(system_.getNumParticles())) {
         set_total_forces_invalid();
         cvmodule->error("Error: OpenMM did not provide total forces required by ABF.\n",
                         COLVARS_ERROR);
         return;
     }
 
-    if (needsCompletion) {
-#ifdef OPENMM_COLVARS_HAVE_CPU_FORCE_BUFFERS
-        if (context.getPlatform().getName() == "CPU") {
-            // Match the CPU finish kernel's float sum, without modifying its buffers.
-            const auto& threadForces = CpuPlatform::getPlatformData(context).threadForce;
-            for (size_t i = 0; i < systemForceBuffer_.size(); ++i) {
-                float local[3] = {};
-                for (const auto& threadForce : threadForces) {
-                    for (int axis = 0; axis < 3; ++axis) {
-                        local[axis] += threadForce[4 * i + axis];
-                    }
-                }
-                systemForceBuffer_[i] += Vec3(local[0], local[1], local[2]);
-            }
-        }
-#endif
-        if (virtualSites_) {
-            Vec3 boxVectors[3];
-            context.getPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
-            // Only redistribute the force snapshot. OpenMM still finishes its own buffer.
-            virtualSites_->distributeForces(system_, positions, systemForceBuffer_, boxVectors);
-        }
-    }
-
     auto& totalForces = *(modify_atom_total_forces());
     for (size_t proxyIndex = 0; proxyIndex < atoms_ids.size(); ++proxyIndex) {
-        const Vec3& force = (*forceSnapshot)[atoms_ids[proxyIndex]];
+        Vec3 force = forces[atoms_ids[proxyIndex]];
+        for (const GroupForces* saved : missingGroupForces_) {
+            force += saved->forces[proxyIndex];
+        }
         totalForces[proxyIndex] = cvm::rvector(
             force[0],
             force[1],
             force[2]);
     }
     set_total_forces_valid();
+}
+
+const std::vector<Vec3>& colvarproxy_openmm::completeForces(ContextImpl& context,
+                                                            const std::vector<Vec3>& positions,
+                                                            const std::vector<Vec3>* forceSnapshot)
+{
+    if (forceSnapshot != nullptr) {
+        return *forceSnapshot;
+    }
+    context.getForces(systemForceBuffer_);
+#ifdef OPENMM_COLVARS_HAVE_CPU_FORCE_BUFFERS
+    if (context.getPlatform().getName() == "CPU") {
+        // Match the CPU finish kernel's float sum, without modifying its buffers.
+        const auto& threadForces = CpuPlatform::getPlatformData(context).threadForce;
+        for (size_t i = 0; i < systemForceBuffer_.size(); ++i) {
+            float local[3] = {};
+            for (const auto& threadForce : threadForces) {
+                for (int axis = 0; axis < 3; ++axis) {
+                    local[axis] += threadForce[4 * i + axis];
+                }
+            }
+            systemForceBuffer_[i] += Vec3(local[0], local[1], local[2]);
+        }
+    }
+#endif
+    if (virtualSites_) {
+        Vec3 boxVectors[3];
+        context.getPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
+        // Only redistribute the force snapshot. OpenMM still finishes its own buffer.
+        virtualSites_->distributeForces(system_, positions, systemForceBuffer_, boxVectors);
+    }
+    return systemForceBuffer_;
 }
 
 bool colvarproxy_openmm::inferTotalForcesSameStep() const

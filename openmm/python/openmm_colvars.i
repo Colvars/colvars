@@ -204,6 +204,8 @@ public:
     void setUsesPeriodicBoundaryConditions(bool usesPbc);
     PbcMode getPbcMode() const;
     void setPbcMode(PbcMode mode);
+
+    void finishRun(OpenMM::Context& context) const;
 };
 
 class ColvarsTABFIntegrator : public OpenMM::CustomIntegrator {

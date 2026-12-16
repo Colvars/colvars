@@ -97,7 +97,8 @@ public:
                                  int groups) override
     {
         (void) includeEnergy;
-        if ((static_cast<std::uint32_t>(groups) & forceGroupFlag_) == 0) {
+        const bool evaluatesColvars = (static_cast<std::uint32_t>(groups) & forceGroupFlag_) != 0;
+        if (!evaluatesColvars && !(includeForces && force_.getProxy().needsOtherForceGroups(groups))) {
             return 0.0;
         }
 
@@ -116,7 +117,12 @@ public:
             context_.getForces(snapshotForces_);
             snapshot = &snapshotForces_;
         }
-        const double energy = force_.computeForce(context_, positions_, forces_, snapshot);
+        if (!evaluatesColvars) {
+            force_.getProxy().saveGroupForces(context_, positions_, groups, snapshot);
+            return 0.0;
+        }
+        const double energy =
+            force_.computeForce(context_, positions_, forces_, includeForces, groups, snapshot);
         if (!includeForces) {
             return energy;
         }
@@ -305,6 +311,7 @@ void ColvarsForceImpl::initialize(ContextImpl& context)
         }
         proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
         validateTotalForceConfiguration(context, owner_, *proxy_, true);
+        proxy_->initializeStepDetection(context);
         CudaContext& computeContext = *data->contexts[0];
         auto* deferred =
             new DeferredCudaColvarsComputation(context, computeContext, *this, proxy_->redistributesVirtualSiteForces());
@@ -319,6 +326,7 @@ void ColvarsForceImpl::initialize(ContextImpl& context)
     CustomCPPForceImpl::initialize(context);
     proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
     validateTotalForceConfiguration(context, owner_, *proxy_, false);
+    proxy_->initializeStepDetection(context);
 }
 
 double ColvarsForceImpl::calcForcesAndEnergy(ContextImpl& context,
@@ -329,20 +337,53 @@ double ColvarsForceImpl::calcForcesAndEnergy(ContextImpl& context,
     if (usesDeferredCudaComputation_) {
         return 0.0;
     }
+    if ((groups & (1 << owner_.getForceGroup())) == 0) {
+        // The preceding forces have been computed: ABF may need them later in this step
+        if (includeForces && proxy_->needsOtherForceGroups(groups)) {
+            std::vector<Vec3> positions;
+            context.getPositions(positions);
+            proxy_->saveGroupForces(context, positions, groups, nullptr);
+        }
+        return 0.0;
+    }
+    includeForces_ = includeForces;
+    groups_ = groups;
     return CustomCPPForceImpl::calcForcesAndEnergy(
         context, includeForces, includeEnergy, groups);
+}
+
+void ColvarsForceImpl::updateContextState(ContextImpl&, bool&)
+{
+    proxy_->markStep();
+}
+
+void ColvarsForceImpl::finishRun(ContextImpl& context)
+{
+    if (proxy_->beginFinalEvaluation(context)) {
+        const int groups = context.getIntegrator().getIntegrationForceGroups();
+        try {
+            context.calcForcesAndEnergy(true, false, groups | (1 << owner_.getForceGroup()));
+        } catch (...) {
+            proxy_->endFinalEvaluation();
+            throw;
+        }
+        proxy_->endFinalEvaluation();
+    }
+    proxy_->writeFinalOutput();
 }
 
 double ColvarsForceImpl::computeForce(ContextImpl& context,
                                       const std::vector<Vec3>& positions,
                                       std::vector<Vec3>& forces)
 {
-    return computeForce(context, positions, forces, nullptr);
+    return computeForce(context, positions, forces, includeForces_, groups_, nullptr);
 }
 
 double ColvarsForceImpl::computeForce(ContextImpl& context,
                                       const std::vector<Vec3>& positions,
                                       std::vector<Vec3>& forces,
+                                      bool includeForces,
+                                      int groups,
                                       const std::vector<Vec3>* forceSnapshot)
 {
     std::fill(forces.begin(), forces.end(), Vec3());
@@ -350,7 +391,7 @@ double ColvarsForceImpl::computeForce(ContextImpl& context,
         proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
     }
 
-    const double energy = proxy_->calculate(context, positions, forceSnapshot);
+    const double energy = proxy_->calculate(context, positions, includeForces, groups, forceSnapshot);
     proxy_->addForcesToOpenMM(forces);
     return energy;
 }

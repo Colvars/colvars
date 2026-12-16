@@ -89,8 +89,24 @@ public:
                                      std::vector<const colvarvalue*> const& cvcs,
                                      std::vector<cvm::matrix2d<cvm::real>>& gradient) override;
 
-    double calculate(ContextImpl& context, const std::vector<Vec3>& positions,
+    double calculate(ContextImpl& context, const std::vector<Vec3>& positions, bool includeForces, int groups,
                      const std::vector<Vec3>* forceSnapshot = nullptr);
+
+    /// Check how the integrator reports steps, and whether trial energies are valid for a barostat
+    void initializeStepDetection(ContextImpl& context);
+    /// The next force evaluation is the one used by the integrator for the current step
+    void markStep();
+
+    /// Does ABF need forces that are not part of an evaluation of these force groups?
+    bool needsOtherForceGroups(int groups) const;
+    /// Keep the forces of an evaluation that does not include Colvars, to add them to the total force
+    void saveGroupForces(ContextImpl& context, const std::vector<Vec3>& positions, int groups,
+                         const std::vector<Vec3>* forceSnapshot);
+
+    /// Prepare for the evaluation that ends a run; returns false if it has been done already
+    bool beginFinalEvaluation(ContextImpl& context);
+    void endFinalEvaluation();
+    void writeFinalOutput();
     bool redistributesVirtualSiteForces() const { return virtualSites_ != nullptr; }
     void addForcesToOpenMM(std::vector<Vec3>& forces) const;
 
@@ -99,6 +115,12 @@ public:
 private:
     int updateInput(ContextImpl& context, const std::vector<Vec3>& positions,
                     const std::vector<Vec3>* forceSnapshot);
+    void validateBarostat() const;
+    void findPhysicalForceGroups(ContextImpl& context);
+    /// Find saved forces for the groups missing from this evaluation, at the same positions
+    bool findMissingGroupForces(const std::vector<Vec3>& positions, int groups);
+    const std::vector<Vec3>& completeForces(ContextImpl& context, const std::vector<Vec3>& positions,
+                                            const std::vector<Vec3>* forceSnapshot);
     void initializeColvars();
     void updateAtomIndexMap();
     void updatePbc(ContextImpl& context);
@@ -153,6 +175,25 @@ private:
     bool reportedRepeatedExtendedCoordinate_;
     bool totalForcesSameStep_;
     bool stepMappingInitialized_;
+    /// Does every integrator call updateContextState()? If not, all evaluations are real
+    bool detectsSteps_ = false;
+    bool stepMarked_ = false;
+    bool finishing_ = false;
+    /// Was the last marked step without forces from all groups?
+    bool missedTotalForces_ = false;
+    long long lastRealStep_ = -1;
+    std::vector<Vec3> lastRealPositions_;
+
+    struct GroupForces {
+        int groups;
+        std::vector<Vec3> positions;
+        /// Forces on the atoms requested by Colvars, in the same order
+        std::vector<Vec3> forces;
+    };
+    /// Bit mask of the groups that contribute to the total force
+    int physicalGroups_ = 0;
+    std::vector<GroupForces> savedGroupForces_;
+    std::vector<const GroupForces*> missingGroupForces_;
     long long openmmInitialStep_;
     cvm::step_number colvarsInitialStep_;
     long long lastLambdaWritebackStep_;

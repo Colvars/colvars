@@ -56,9 +56,32 @@ forces in its own buffer at the end of the force evaluation.
 
 OpenMM can evaluate energies or forces outside the integrator's own force
 evaluation, for example in Monte Carlo barostat moves, reporters or calls to
-`getState()`. Colvars currently handles these like any other evaluation, so they
-can add incorrect samples to history-dependent biases such as ABF or
-metadynamics.
+`getState()`. These return the Colvars energy and forces, but do not change the
+state of biases or extended coordinates, and do not write output. This works
+with all built-in integrators, and with any `CustomIntegrator` that calls
+`addUpdateContextState()`. With other custom integrators, every evaluation at
+new positions counts as a simulation step.
+
+With a Monte Carlo barostat, add `ColvarsForce` to the `System` after the
+barostat. Custom integrators must call `addUpdateContextState()`. Biases whose
+energy is not defined for all trial moves are rejected: ABF on two or more
+variables (use eABF instead), and `timeStepFactor` larger than 1.
+
+With multiple time step integrators such as `MTSIntegrator`, ABF uses the sum of
+the forces from all integrated force groups, at the positions where Colvars is
+evaluated. Put `ColvarsForce` in the force group that is evaluated least often:
+with CUDA, other groups do not provide the complete forces, and raise an error.
+
+OpenMM does not compute forces at the end of the last step of a run. To evaluate
+Colvars at the final positions and write all its output files, as other MD engines
+do, call `finishRun()` after the last step:
+
+```python
+integrator.step(1000)
+colvars.finishRun(context)
+```
+
+The simulation may then be continued; the repeated step is not counted twice.
 
 Ordinary geometry biases do not require the deferred CUDA path. On platforms
 without that path, use force groups 0-30 for `ColvarsForce`; force group 31 is
@@ -321,6 +344,7 @@ context.setPositions(
 )
 
 integrator.step(1000)
+colvars.finishRun(context)
 state = context.getState(getEnergy=True, getPositions=True)
 print("Platform:", context.getPlatform().getName())
 print("Potential energy:", state.getPotentialEnergy())

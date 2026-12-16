@@ -23,19 +23,28 @@ public:
                                bool includeForces,
                                bool includeEnergy,
                                int groups) override;
+    /// See ColvarsForce::finishRun()
+    void finishRun(OpenMM::ContextImpl& context);
+    /// Called by the integrator at each step, after any barostat listed before this force
+    void updateContextState(OpenMM::ContextImpl& context, bool& forcesInvalid) override;
     double computeForce(OpenMM::ContextImpl& context,
                         const std::vector<OpenMM::Vec3>& positions,
                         std::vector<OpenMM::Vec3>& forces) override;
     double computeForce(OpenMM::ContextImpl& context,
                         const std::vector<OpenMM::Vec3>& positions,
                         std::vector<OpenMM::Vec3>& forces,
+                        bool includeForces,
+                        int groups,
                         const std::vector<OpenMM::Vec3>* forceSnapshot);
+    colvarproxy_openmm& getProxy() { return *proxy_; }
     std::map<std::string, double> getDefaultParameters() override;
 
 private:
     const ColvarsForce& owner_;
     std::unique_ptr<colvarproxy_openmm> proxy_;
     bool usesDeferredCudaComputation_;
+    bool includeForces_ = true;
+    int groups_ = -1;
 };
 
 } // namespace ColvarsPlugin

@@ -1,6 +1,7 @@
 #ifndef OPENMM_COLVARS_FORCE_H
 #define OPENMM_COLVARS_FORCE_H
 
+#include "openmm/Context.h"
 #include "openmm/Force.h"
 
 #include <string>
@@ -94,6 +95,13 @@ public:
     void setUsesPeriodicBoundaryConditions(bool usesPbc);
     PbcMode getPbcMode() const;
     void setPbcMode(PbcMode mode);
+
+    /// Evaluate Colvars at the final coordinates of a run and write all its output files.
+    ///
+    /// OpenMM integrators do not compute forces at the end of the last step. Call this after
+    /// Integrator::step() to get the same final step and output as in other MD engines. The
+    /// simulation can then be continued: the repeated step is not counted twice.
+    void finishRun(OpenMM::Context& context) const;
 
 protected:
     OpenMM::ForceImpl* createImpl() const override;
