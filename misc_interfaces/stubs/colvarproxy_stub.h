@@ -26,6 +26,13 @@ public:
   int set_unit_system(std::string const &units_in, bool check_only) override;
   int init_atom(int atom_number) override;
   int check_atom_id(int atom_number) override;
+  int run_force_callback() override;
+  int run_colvar_callback(std::string const &name,
+                          std::vector<const colvarvalue *> const &cvcs,
+                          colvarvalue &value) override;
+  int run_colvar_gradient_callback(std::string const &name,
+                                   std::vector<const colvarvalue *> const &cvcs,
+                                   std::vector<cvm::matrix2d<cvm::real> > &gradient) override;
 
   /// @brief Read next frame from XYZ file and call cvmodule->calc()
   /// @param filename Input XYZ file
@@ -40,6 +47,9 @@ protected:
 
   /// Applied forces of the current frame, ordered by atom ID
   std::vector<cvm::rvector> forces_by_id;
+
+  /// Name of the force file written so far (overwritten when first written, appended to later)
+  std::string force_filename_written;
 };
 
 

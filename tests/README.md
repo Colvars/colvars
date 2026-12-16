@@ -67,6 +67,17 @@ write_colvars_config <colvar_name> <bias_name>
 make
 ```
 
+4. Generate the reference output files in the test's `AutoDiff` folder (the variable `RUN` may be set to the path of the `run_colvars_test` executable to use), and check them before committing:
+```
+cd input_files
+RUN=<build_dir>/tests/functional/run_colvars_test ./generate_ref.sh <my_test_name>
+```
+By default, only the end products of each test are compared to the reference: the colvars trajectory (`*.colvars.traj`) and the atomic forces (`*.forces.xyz`).  When a feature's results are found only in other output files (e.g. histograms or PMFs), list glob patterns for those files, one per line, in a file named `compare_extra` in the test's folder (e.g. `*.histogram1.dat`).  Each pattern must match at least one reference file.
+
+Library tests run with a target temperature of 0 K and without other engine settings.  If a test needs some setup before its configuration is read, write scripting commands, one per line, in a file named `setup_commands` in the test's folder (e.g. `cv targettemperature 300`); `run_colvars_test` runs them through its `--setup_commands` option.
+
+If a test's folder contains a `test.restart.in` file (written by `write_colvars_config <colvar> <bias> ${dirname}/test.restart.in` in `build_tests.sh`), a second run of the trajectory is performed with that configuration, continuing from the state file of the first run, as MD engine tests do.  Its outputs (`test_out.restart.*`) are compared in the same way as those of the first run, and `generate_ref.sh` generates their references as well.
+
 
 ## MD engine regression tests
 

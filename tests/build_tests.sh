@@ -352,6 +352,71 @@ for colvar in \
 done
 
 
+# Tests that are only run as library (functional) tests for now
+if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
+
+    colvar="dihedrals-phi123"
+    for bias in \
+        "opes-adaptive" \
+        "opes-biasfactor-inf" \
+        "opes-explore" \
+        ; do
+        create_test_dir ${colvar}_${bias}
+        write_colvars_config ${colvar} ${bias}
+    done
+
+    colvar="distance-grid"
+    for bias in \
+        "alb" \
+        "metadynamics-nogrids" \
+        "metadynamics-ebmeta" \
+        "metadynamics-replicas" \
+        "abf-inputprefix" \
+        "abf-maxforce" \
+        ; do
+        create_test_dir ${colvar}_${bias}
+        write_colvars_config ${colvar} ${bias}
+    done
+
+    for colvar_bias in \
+        "eulerangles_ext abf2d_euler-ui" \
+        "dihedrals-phi123 abf2d-pabf" \
+        "dihedrals-phi123 abf2d-weighted" \
+        "dihedrals-phi123 histogram-3d" \
+        ; do
+        set -- ${colvar_bias}
+        create_test_dir ${1}_${2}
+        write_colvars_config ${1} ${2}
+    done
+
+    # Second run continuing from the state file of the first one (test.restart.in)
+    for colvar_bias in \
+        "dihedrals-phi123 opes-adaptive" \
+        "distance-grid alb" \
+        "distance-grid metadynamics-nogrids" \
+        "eulerangles_ext abf2d_euler-ui" \
+        "dihedrals-phi123 histogram-3d" \
+        ; do
+        set -- ${colvar_bias}
+        create_test_dir ${1}_${2}
+        write_colvars_config ${1} ${2} ${dirname}/test.restart.in
+    done
+
+    # Colvars and biases in the same file
+    for colvar in \
+        "paths-cartesian" \
+        "paths-dihedrals" \
+        "paths-distancevec" \
+        "combinations" \
+        "neuralnetwork" \
+        "scripted-tcl" \
+        ; do
+        create_test_dir ${colvar}
+        write_colvars_config ${colvar} ""
+    done
+
+fi
+
 # TODO uncomment this and the add two-dimensional regtests
 # # Generate two-variables versions of bias configurations
 # for bias in "harmonic-fixed" \
