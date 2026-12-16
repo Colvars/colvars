@@ -297,6 +297,11 @@ void ColvarsForce::setPbcMode(PbcMode mode)
     throw OpenMMException("Invalid ColvarsForce PBC mode");
 }
 
+void ColvarsForce::finishRun(Context& context) const
+{
+    dynamic_cast<ColvarsForceImpl&>(getImplInContext(context)).finishRun(getContextImpl(context));
+}
+
 ForceImpl* ColvarsForce::createImpl() const
 {
     return new ColvarsForceImpl(*this);
