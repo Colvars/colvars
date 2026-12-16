@@ -1,18 +1,28 @@
 name: "Check maintenance branches"
 
-# Triggered on newly opened PRs and on subsequent pushes; checks whether
-# the PR's commits can be cleanly cherry-picked onto branches selected by labels.
+# Checks whether PR commits can be cleanly cherry-picked onto branches selected by
+# labels, then pushes the cherry-picks when the "sync_changes" label is added.
 
 on:
   pull_request:
-    types: [opened, synchronize, labeled]
+    types: [opened, synchronize, reopened]
     branches: [master]
+  pull_request_target:
+    types: [labeled]
+    branches: [master]
+
+permissions:
+  contents: write
 
 jobs:
 
   # Build the list of target branches from the PR's "affects/<branch>" labels.
 
   select-branches:
+    if: >-
+      github.event.pull_request.merged == false &&
+      (github.event_name == 'pull_request' ||
+       github.event.label.name == 'sync_changes')
     runs-on: ubuntu-latest
     outputs:
       branches: ${{ steps.labels.outputs.branches }}
@@ -49,8 +59,13 @@ jobs:
           git config user.email "noreply@github.com"
           git config user.name "CI runner"
 
-      - name: Fetch all remote branches
-        run: git fetch origin
+      - name: Fetch remote branches and pull request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch origin \
+            "+refs/heads/*:refs/remotes/origin/*" \
+            "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr/$PR_NUMBER"
 
       - name: Collect commits introduced by this PR
         id: commits
@@ -84,3 +99,12 @@ jobs:
               "applied to that branch."
             exit 1
           fi
+
+      - name: Push cherry-picked commits to ${{ matrix.branch }}
+        if: >-
+          github.event_name == 'pull_request_target' &&
+          github.event.label.name == 'sync_changes' &&
+          steps.commits.outputs.empty == 'false'
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: git push origin "HEAD:$BRANCH"
