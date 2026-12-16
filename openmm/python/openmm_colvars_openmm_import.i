@@ -1,12 +1,15 @@
 %module openmm
 
 %{
+#include "openmm/Context.h"
 #include "openmm/Force.h"
 #include "openmm/Integrator.h"
 #include "openmm/CustomIntegrator.h"
 %}
 
 namespace OpenMM {
+
+class Context;
 
 class Force {
 public:

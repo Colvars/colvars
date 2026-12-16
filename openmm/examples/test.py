@@ -73,6 +73,7 @@ context.setPositions(
 )
 
 integrator.step(1000)
+colvars.finishRun(context)
 state = context.getState(getEnergy=True, getPositions=True)
 print("Platform:", context.getPlatform().getName())
 print("Potential energy:", state.getPotentialEnergy())

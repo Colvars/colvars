@@ -36,3 +36,4 @@ simulation.context.setVelocities(vel_pdb.positions * 0.1 * (nanometer/angstrom/p
 simulation.reporters.append(StateDataReporter(stdout, 1, step=True,
         potentialEnergy=True, temperature=True))
 simulation.step(20)
+colvars.finishRun(simulation.context)
