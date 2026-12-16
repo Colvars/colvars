@@ -958,7 +958,7 @@ cvm::real colvarmodule::energy_difference(std::string const &bias_name,
 
 bool colvarmodule::evaluating_new_step() const
 {
-  return !proxy->simulation_continuing();
+  return !proxy->simulation_continuing() && !trial_evaluation();
 }
 
 
@@ -986,6 +986,11 @@ int colvarmodule::calc_impl()
   if (error_code != COLVARS_OK) return error_code; // Do not bias or integrate invalid values.
   error_code |= calc_biases();
   error_code |= update_colvar_forces();
+
+  if (trial_evaluation()) {
+    // Energy and forces are ready: skip analysis, output and end_of_step()
+    return error_code;
+  }
 
   error_code |= analyze();
 
