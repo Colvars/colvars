@@ -1,0 +1,48 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+
+    name one
+
+    outputAppliedForce on
+
+    # Two levels of nesting: path CV -> linear combination -> coordination numbers
+    aspathCV {
+        debugGradients on
+        pathFile coordnum_path.txt
+        linearCombination {
+            name Q0
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group1 }
+                group2 { indexGroup group2 }
+            }
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group1 }
+                group2 { indexGroup group3 }
+            }
+        }
+        linearCombination {
+            name Q1
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group2 }
+                group2 { indexGroup group3 }
+            }
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group3 }
+                group2 { indexGroup group4 }
+            }
+        }
+    }
+}
+
+harmonic {
+    colvars        one
+    centers        0.1
+    forceConstant  0.001
+}

@@ -352,6 +352,20 @@ for colvar in \
 done
 
 
+# Nested CVs (the path file is only available in functional tests)
+if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
+    for colvar in \
+        "linearcombination-coordnum" \
+        "gspathcv-coordnum" \
+        "gspathcv-coordnum-nodebug" \
+        "aspathcv-coordnum" \
+        ; do
+        create_test_dir ${colvar}_harmonic-fixed
+        write_colvars_config ${colvar} harmonic-fixed
+    done
+fi
+
+
 # TODO uncomment this and the add two-dimensional regtests
 # # Generate two-variables versions of bias configurations
 # for bias in "harmonic-fixed" \
