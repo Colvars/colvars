@@ -45,7 +45,8 @@ loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colv
   the energy function for other purposes. A repeated step returns the same forces again; a
   skipped step is an error.
 - **Steps that may be rejected**, e.g. because a neighbor list overflowed: pass `active=False` for
-  these. Colvars ignores them, and the MD loop has to go back to the last valid step.
+  these (`colvars_active=False` with a wrapped force). Colvars ignores them, and the MD loop has to
+  go on from the last valid step: see below.
 - **Errors** on a GPU cannot interrupt the loop: the forces become NaN, and `cv.check()` raises the
   error.
 - **Restarts**: save `cv.state()` with the state of the dynamics, and give it to `cv.load_state()`.
@@ -53,6 +54,38 @@ loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colv
 - On a GPU, a thread polls for the requests of Colvars, and keeps one CPU core busy during the MD
   loop. Set `COLVARS_JAX_HOST_FUNC=1` to use CUDA host functions instead: the core is then free,
   but each step takes 0.1 to 0.2 ms more.
+
+### Neighbor lists
+
+The usual way to handle an overflow in jax-md is to repeat a whole block of steps with a larger list.
+Colvars would then see steps twice. Instead, let the steps after the overflow have no effect, and
+`cv.run_cycle()` resumes from there:
+
+```python
+def body(i, carry):
+    state, nbrs, done = carry
+    active = ~jnp.asarray(nbrs.did_buffer_overflow, bool)
+    new = apply_fn(state, neighbor=nbrs, colvars_step=i, colvars_active=active)
+    new = (new, nbrs.update(new.position), done + 1)
+    return jax.tree.map(lambda a, b: jnp.where(active, a, b), new, carry)
+
+@jax.jit
+def loop(carry, first, last):       # returns the number of valid steps
+    state, nbrs, done = jax.lax.fori_loop(first, last, body, (*carry, 0))
+    return (state, nbrs), done
+
+def recover(carry, step):           # called at the last valid step
+    state, _ = carry
+    return state, neighbor_fn.allocate(state.position)
+
+nbrs = neighbor_fn.allocate(positions)
+state = init_fn(key, positions, mass=masses, neighbor=nbrs, colvars_step=0)
+carry = state, nbrs
+for first in range(1, 100001, 1000):
+    carry = cv.run_cycle(loop, carry, first, first + 1000, recover)
+```
+
+`jnp.where` is used rather than `jax.lax.cond`, for which a GPU would wait for the CPU at each step.
 
 Not supported yet: constant pressure, several GPUs, AMD GPUs, multiple replicas.
 

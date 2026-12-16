@@ -98,6 +98,68 @@ def test_nve_conserves_energy(device):
     assert np.ptp(energies) < 2e-3  # ...and conserved overall
 
 
+def test_nvt_resumes_after_overflow(device, tmp_path):
+    """The example of the README, with neighbor lists that are large enough or not."""
+    from jax_md import energy, quantity, simulate, space
+
+    box, n = 8.0, 64
+    grid = np.stack(np.meshgrid(*3 * [np.arange(4) * 2.0 + 0.5], indexing="ij"), -1).reshape(-1, 3)
+    masses = np.full(n, 12.0)
+    displacement, shift = space.periodic(box)
+    neighbor_fn, energy_fn = energy.soft_sphere_neighbor_list(
+        displacement, box, sigma=2.2, epsilon=0.5, dr_threshold=0.2, capacity_multiplier=1.0)
+
+    def simulation(name, extra_capacity, blocks=2, steps=150):
+        cv = Colvars(distance(freq=1) + HARMONIC, masses=masses, temperature=300.0,
+                     output_prefix=tmp_path / name)
+        init, apply = simulate.nvt_nose_hoover(
+            cv.wrap_force(quantity.canonicalize_force(energy_fn), box=box), shift, dt=0.05, kT=0.026)
+
+        def body(i, carry):
+            state, nbrs, done = carry
+            active = ~jnp.asarray(nbrs.did_buffer_overflow, bool)
+            new = apply(state, neighbor=nbrs, colvars_step=i, colvars_active=active)
+            new = (new, nbrs.update(new.position), done + 1)
+            return jax.tree.map(lambda a, b: jnp.where(active, a, b), new, carry)
+
+        @jax.jit
+        def loop(carry, first, last):
+            state, nbrs, done = jax.lax.fori_loop(first, last, body, (*carry, 0))
+            return (state, nbrs), done
+
+        recovered = []
+
+        def recover(carry, step):
+            recovered.append(step)
+            state, _ = carry
+            return state, neighbor_fn.allocate(state.position, extra_capacity=40)
+
+        nbrs = neighbor_fn.allocate(jnp.asarray(grid), extra_capacity=extra_capacity)
+        state = init(jax.random.PRNGKey(1), jnp.asarray(grid), mass=jnp.asarray(masses),
+                     neighbor=nbrs, colvars_step=0)
+        carry = state, nbrs
+        for k in range(blocks):
+            carry = cv.run_cycle(loop, carry, 1 + k * steps, 1 + (k + 1) * steps, recover)
+        cv.write_output()
+        assert cv.step == blocks * steps
+        return np.asarray(carry[0].position), np.loadtxt(tmp_path / f"{name}.colvars.traj"), recovered
+
+    x, traj, recovered = simulation("large", 40)
+    assert not recovered
+    x2, traj2, recovered = simulation("small", 0)
+    assert len(recovered) == 1 and recovered[0] % 150  # inside a block
+    assert traj2[:, 0].tolist() == list(range(301))
+    np.testing.assert_allclose(traj2, traj, atol=1e-8)
+    np.testing.assert_allclose(x2, x, atol=1e-8)
+
+
+def test_run_cycle_gives_up():
+    cv = Colvars(distance(), masses=MASSES)
+    with pytest.raises(RuntimeError, match="after 3 reallocations at step 5"):
+        cv.run_cycle(lambda carry, first, last: (carry, 4 if first == 1 else 0), None, 1, 11,
+                     lambda carry, step: carry, max_retries=3)
+
+
 def read_xyz(path):
     frames, lines = [], path.read_text().splitlines()
     while lines:
