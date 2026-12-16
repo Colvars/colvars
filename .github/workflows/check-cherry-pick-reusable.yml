@@ -86,7 +86,7 @@ jobs:
           BRANCH: ${{ matrix.branch }}
         run: |
           git switch -c test-cherry-pick "origin/$BRANCH"
-          if git cherry-pick ${{ steps.commits.outputs.list }}; then
+          if git cherry-pick --empty=drop ${{ steps.commits.outputs.list }}; then
             echo "Cherry-pick onto $BRANCH succeeded."
           else
             git cherry-pick --abort 2>/dev/null || true
