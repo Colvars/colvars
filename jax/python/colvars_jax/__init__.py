@@ -188,18 +188,51 @@ class Colvars:
     def wrap_force(self, force_fn, box=None):
         """Force function that adds the forces from Colvars to those of force_fn(R, **kwargs).
 
-        It takes two keyword arguments, passed on by the integrators of jax_md: colvars_step (not
-        given to force_fn), and box, which overrides the one given here.
+        It takes three keyword arguments, passed on by the integrators of jax_md: colvars_step
+        and colvars_active (not given to force_fn; they are step and active in forces()), and
+        box, which overrides the one given here.
 
         Wrap the function that gives forces to the integrator, and no other: Colvars advances by
         one step whenever it is evaluated."""
-        def wrapped(R, *, colvars_step=None, **kwargs):
+        def wrapped(R, *, colvars_step=None, colvars_active=None, **kwargs):
             force = force_fn(R, **kwargs)
             current_box = kwargs.get("box")
             applied, _ = self.forces(R, force, box if current_box is None else current_box,
-                                     colvars_step)
+                                     colvars_step, colvars_active)
             return force + applied.astype(force.dtype)
         return wrapped
+
+    def run_cycle(self, loop, carry, first, last, recover, max_retries=10):
+        """Run steps first to last (excluded), and resume after overflows of neighbor lists.
+
+        Colvars sees each step once, so a block of steps cannot be repeated with larger lists.
+        Instead, the steps after an overflow have no effect, and the block is resumed there.
+
+        Args:
+            loop: loop(carry, first, last) runs these steps and returns the new carry and the
+                number of valid steps. From the first invalid one, steps must leave the carry
+                unchanged and be given to Colvars with active=False.
+            carry: anything that loop needs, such as the MD state and the neighbor list.
+            recover: recover(carry, step) returns the carry with larger lists; step is the last
+                valid one, at which the carry is.
+            max_retries: number of successive recoveries without a valid step before giving up.
+
+        Returns the carry after the last step.
+        """
+        retries = 0
+        while first < last:
+            carry, done = loop(carry, first, last)
+            done = int(done)
+            self.check()
+            first += done
+            if first < last:
+                retries = 1 if done else retries + 1
+                if retries > max_retries:
+                    raise RuntimeError(f"The neighbor lists overflowed again after {max_retries} "
+                                       f"reallocations at step {first}. Check the structure and "
+                                       "the bias.")
+                carry = recover(carry, first - 1)
+        return carry
 
     # The methods below read or change the object from Python: first wait for the simulation to
     # complete, e.g. with jax.block_until_ready(state)
