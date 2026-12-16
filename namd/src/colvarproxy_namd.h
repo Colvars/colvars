@@ -11,6 +11,7 @@
 #define COLVARPROXY_NAMD_H
 
 #include <memory>
+#include <set>
 
 #include "colvarproxy_namd_version.h"
 
@@ -82,6 +83,9 @@ public:
 
 protected:
 
+  /// @brief List of Colvars configuration files passed by NAMD keywords
+  std::vector<std::string> colvarsConfigFiles;
+
   /// Pointer to the parent GlobalMaster object
   GlobalMasterColvars *globalmaster = nullptr;
 
@@ -90,6 +94,9 @@ protected:
 
   /// Pointer to the NAMD simulation input object
   SimParameters *simparams = nullptr;
+
+  /// Pointer to the NAMD Molecule object
+  Molecule *molecule = nullptr;
 
   /// Pointer to Controller object
   Controller const *controller = nullptr;
@@ -108,20 +115,20 @@ protected:
 
   /// Used to submit restraint energy as MISC
 #if !defined (NAMD_UNIFIED_REDUCTION)
-  SubmitReduction *reduction;
+  SubmitReduction *reduction = nullptr;
 #endif
 #if defined(NODEGROUP_FORCE_REGISTER) && !defined(NAMD_UNIFIED_REDUCTION)
-  NodeReduction *nodeReduction;
+  NodeReduction *nodeReduction = nullptr;
 #endif
 
   /// Accelerated MD reweighting factor
-  bool accelMDOn;
-  cvm::real amd_weight_factor;
+  bool accelMDOn = false;
+  cvm::real amd_weight_factor = 1.0;
   void update_accelMD_info();
 
 public:
 
-  void calculate();
+  virtual void calculate();
 
   void log(std::string const &message) override;
   void error(std::string const &message) override;
@@ -330,7 +337,39 @@ public:
   /// Get energy derivative with respect to lambda
   int get_dE_dlambda(cvm::real* dE_dlambda);
 
+  std::vector<std::string> get_available_external_params() const override;
+
+  int get_external_param_value(int index, cvm::real *value) override;
+
+  int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper) override;
+
+  bool external_param_clamped(int index) const override;
+
+  int request_driven_external_param(int index, int freq) override;
+
+  int send_external_param_value(int index, cvm::real value) override;
+
+  int get_external_param_dE(int index, cvm::real *dE_dparam) override;
+
+  /// IDs of NAMD parameters, in addition to external_param_alch_lambda
+  enum namd_external_param_ids {
+    /// Lambdas driven independently of the main one (offset by NAMD's lambda type index)
+    namd_param_alch_lambda_type_first = 1,
+    namd_param_alch_lambda_type_last = 9,
+    /// Temperature scaling factor (potential energy divided by alpha)
+    namd_param_temperature_scaling = 10,
+  };
+
 protected:
+
+  int request_engine_external_param(std::string const &name, std::string *canonical_name,
+                                    int *engine_id, bool query_only) override;
+
+  /// Engine IDs of the parameters that are driven by Colvars
+  std::set<int> driven_external_params_;
+
+  /// Index of a lambda type in SimParameters (-1 if not a typed lambda)
+  int alch_lambda_type_index(int engine_id) const;
 
   /// Pointers to internally managed maps (set to nullptr for maps loaded by NAMD)
   std::vector<std::unique_ptr<GridforceFullMainGrid>> internal_gridforce_grids_;

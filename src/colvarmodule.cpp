@@ -155,6 +155,16 @@ colvarmodule::colvarmodule(colvarproxy *proxy_in)
     }
   }
 
+  {
+    std::string params;
+    for (auto const &name : proxy->get_available_external_params()) {
+      params += (params.empty() ? "" : ", ") + name +
+        (proxy->is_external_param_usable(name) ? "" : " (not usable in this run)");
+    }
+    this->log("  - Ensemble parameters controlled by the engine: " +
+              (params.empty() ? std::string("none") : params) + "\n");
+  }
+
 #if defined(LEPTON)
   this->log("  - Lepton custom functions: available\n");
 #else
@@ -166,6 +176,17 @@ colvarmodule::colvarmodule(colvarproxy *proxy_in)
 #else
   this->log("  - Tcl interpreter: not available\n");
 #endif
+
+  if (proxy->check_volmaps_available() == COLVARS_OK) {
+    if (proxy->check_engine_volmaps_available() == COLVARS_OK) {
+      this->log("  - Volumetric map CVs: available both from " + proxy->engine_name() +
+                " and Colvars");
+    } else {
+      this->log("  - Volumetric map CVs: available only from Colvars");
+    }
+  } else {
+    this->log("  - Volumetric map CVs: not available");
+  }
 
   // set initial default values
 
@@ -950,6 +971,7 @@ int colvarmodule::calc_impl()
   }
 
   error_code |= calc_colvars();
+  if (error_code != COLVARS_OK) return error_code; // Do not bias or integrate invalid values.
   error_code |= calc_biases();
   error_code |= update_colvar_forces();
 
@@ -1080,6 +1102,8 @@ int colvarmodule::calc_colvars()
     error_code |= proxy->smp_loop(variables_active_smp()->size(), [this](int i) {
         return this->calc_component_smp(i);
       });
+    error_code |= this->get_error();
+    if (error_code != COLVARS_OK) return error_code;
 
     this->increase_depth();
     for (cvi = variables_active()->begin(); cvi != variables_active()->end(); cvi++) {
@@ -1092,9 +1116,7 @@ int colvarmodule::calc_colvars()
     // calculate colvars one at a time
     for (cvi = variables_active()->begin(); cvi != variables_active()->end(); cvi++) {
       error_code |= (*cvi)->calc();
-      if (this->get_error()) {
-        return COLVARS_ERROR;
-      }
+      if (this->get_error()) break;
     }
     this->decrease_depth();
   }
@@ -2282,7 +2304,7 @@ int colvarmodule::read_index_file(char const *filename)
   if (!is) {
     return COLVARS_FILE_ERROR;
   } else {
-    index_file_names.push_back(std::string(filename));
+    index_file_names.emplace_back(filename);
   }
 
   while (is.good()) {
@@ -2386,6 +2408,12 @@ int colvarmodule::load_coords(char const *file_name,
                      double pdb_field_value)
 {
   int error_code = COLVARS_OK;
+
+  if (atoms->size() == 0) {
+    // Nothing to read (this happens after an error in the definition of the atom group)
+    return this->error("Error: cannot read coordinates from \"" + std::string(file_name) +
+                       "\" for an atom group without atoms.\n", COLVARS_INPUT_ERROR);
+  }
 
   std::string const ext(strlen(file_name) > 4 ?
                         (file_name + (strlen(file_name) - 4)) :

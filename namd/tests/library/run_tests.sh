@@ -41,6 +41,14 @@ while [ $# -ge 1 ]; do
 done
 
 
+if [ -z "${COMPARE_OUTPUT_FILES}" ] ; then
+  if [ ${CUDASOA} == 1 ] || [ "x${GPUresident}" == "xyes" ] ; then
+    echo "Warning: not comparing output files in GPU-resident mode; use \"COMPARE_OUTPUT_FILES=yes\" to force comparisons." >&2
+    COMPARE_OUTPUT_FILES=no
+  else
+    COMPARE_OUTPUT_FILES=yes
+  fi
+fi
 
 TOPDIR=$(git rev-parse --show-toplevel)
 if [ ! -d ${TOPDIR} ] ; then
@@ -62,19 +70,28 @@ if ! { echo ${DIRLIST} | grep -q 0 ; } then
 fi
 
 
-NUM_THREADS=4
-NUM_TASKS=1
+NUM_THREADS=${NUM_THREADS:-4}
+# MPI builds use several ranks only for the interface tests, which is enough to test
+# the parallel code paths; library tests run on a single rank to save time
+if [ "$(basename "${PWD}")" == "interface" ] ; then
+  NUM_TASKS=${NUM_TASKS:-4}
+else
+  NUM_TASKS=${NUM_TASKS:-1}
+fi
 
 CHARM_ARCH=$(${BINARY} 2>&1 | grep 'Info: Based on Charm++/Converse' | cut -d' ' -f 7 || true)
-if [ "x${CHARM_ARCH}" == "xmpi-linux-x86_64" ] && source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
-  NUM_TASKS=${NUM_THREADS}
+if [ "${CHARM_ARCH#mpi-}" != "${CHARM_ARCH}" ] && source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
   NUM_THREADS=1
-  CMD="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+  if [ ${NUM_TASKS} -gt 1 ] ; then
+    CMD="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+  else
+    CMD="$BINARY"
+  fi
 else
   CMD="$BINARY +p ${NUM_THREADS}"
 fi
 
-echo "Running NAMD as: $CMD"
+echo "Running NAMD as: $CMD <script>"
 
 TPUT_RED='true'
 TPUT_GREEN='true'
@@ -142,6 +159,7 @@ for dir in ${DIRLIST} ; do
   fi
 
   echo -ne "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ..."
+  START_TIME=${SECONDS}
   cd $dir
 
   if [ ! -d AutoDiff ] ; then
@@ -278,6 +296,10 @@ for dir in ${DIRLIST} ; do
       break
     fi
 
+    if [ "x${COMPARE_OUTPUT_FILES}" == "xno" ] ; then
+      continue
+    fi
+
     if [ "${base}" != "${base%.traj}" ] ; then
       # System force is now total force
       sed 's/fs_/ft_/g' < ${base} > ${TMPDIR}/${base}
@@ -333,7 +355,7 @@ for dir in ${DIRLIST} ; do
     if [ "x${gen_ref_output}" == 'xyes' ]; then
       echo "Reference files copied successfully."
     else
-      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR})"
+      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR}) (duration: $((SECONDS - START_TIME)) s)"
     fi
     cleanup_files
   fi

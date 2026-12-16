@@ -43,11 +43,11 @@ be used to patch a worktree of the target package.
 
 For example, the following process is typically used to update LAMMPS:
 ```
-git checkout lammps-develop
+git switch lammps-develop
 git rebase master
 ./update-colvars-code.sh /path/to/LAMMPS/worktree
 cd /path/to/LAMMPS/worktree
-git checkout -b colvars-update
+git switch -c colvars-update
 git add .
 git commit
 ```

@@ -30,6 +30,9 @@ int colvar::angle::init(std::string const &conf)
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
+  if (!group1 || !group2 || !group3) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
 
@@ -139,6 +142,9 @@ int colvar::dipole_angle::init(std::string const &conf)
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
+  if (!group1 || !group2 || !group3) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
   return error_code;
@@ -235,6 +241,9 @@ int colvar::dihedral::init(std::string const &conf)
   group2 = parse_group(conf, "group2");
   group3 = parse_group(conf, "group3");
   group4 = parse_group(conf, "group4");
+  if (!group1 || !group2 || !group3 || !group4) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   error_code |= init_total_force_params(conf);
   return error_code;
@@ -366,6 +375,9 @@ int colvar::polar_theta::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
   error_code |= init_total_force_params(conf);
   return error_code;
 }
@@ -408,6 +420,9 @@ int colvar::polar_phi::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
   error_code |= init_total_force_params(conf);
   return error_code;
 }

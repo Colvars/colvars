@@ -28,6 +28,15 @@ if { [info exists numsteps] == 0 } {
     set numsteps 20
 }
 
+if { [info exists env(NAMD_CUDASOA)] && $env(NAMD_CUDASOA) } {
+    # Earlier tests used the CUDASOA name; convert that in the current NAMD keyword
+    GPUresident yes
+} elseif { [info exists env(GPUresident)] && $env(GPUresident) } {
+    GPUresident yes
+} else {
+    GPUresident no
+}
+
 paraTypeCharmm          on
 structure               ../Common/${mol_name}.psf
 foreach par_file ${par_files} {

@@ -34,18 +34,25 @@ if [ ! -d ${TOPDIR} ] ; then
   exit 1
 fi
 
-NUM_TASKS=${NUM_TASKS:-4}
+# MPI builds use several ranks only for the interface tests, which is enough to test
+# the parallel code paths; library tests run on a single rank to save time
+if [ "$(basename "${PWD}")" == "interface" ] ; then
+  NUM_TASKS=${NUM_TASKS:-4}
+else
+  NUM_TASKS=${NUM_TASKS:-1}
+fi
 
+MPI_BUILD=no
 if $BINARY -h >& /dev/null ; then
   if $BINARY -h 2> /dev/null | grep -q '^OPENMP package API: OpenMP' ; then
     BINARY="$BINARY -pk omp 2"
   fi
-  if $BINARY -h 2> /dev/null | grep ^MPI | grep -q STUBS ; then
-    MPI_BUILD=no
-  else
+  if ! { $BINARY -h 2> /dev/null | grep ^MPI | grep -q STUBS ; } ; then
     if source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
       MPI_BUILD=yes
-      BINARY="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+      if [ ${NUM_TASKS} -gt 1 ] ; then
+        BINARY="mpirun -n ${NUM_TASKS} -oversubscribe $BINARY"
+      fi
     fi
   fi
 else
@@ -105,6 +112,7 @@ declare -a failed_tests_low_prec
 
 for dir in ${DIRLIST} ; do
   echo -ne "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ..."
+  START_TIME=${SECONDS}
   cd $dir
 
   if [ ! -d AutoDiff ] ; then
@@ -117,10 +125,10 @@ for dir in ${DIRLIST} ; do
 
     extra_args=()
     if echo ${dir} | grep -q partitions ; then
-      if [ "x${MPI_BUILD}" == "xyes" ] ; then
+      if [ "x${MPI_BUILD}" == "xyes" ] && [ ${NUM_TASKS} -ge 2 ] ; then
         extra_args+=(-partition 2x$((${NUM_TASKS}/2)))
       else
-        echo "  Warning: skipping test because MPI support is missing"
+        echo "  Warning: skipping test because it needs MPI with at least 2 tasks"
         cd $BASEDIR
         continue
       fi
@@ -276,7 +284,7 @@ for dir in ${DIRLIST} ; do
     if [ "x${gen_ref_output}" == 'xyes' ]; then
       echo "Reference files copied successfully."
     else
-      echo " "$(${TPUT_GREEN})"Success!"$(${TPUT_CLEAR})
+      echo " "$(${TPUT_GREEN})"Success!"$(${TPUT_CLEAR})" (duration: $((SECONDS - START_TIME)) s)"
     fi
     cleanup_files
   fi

@@ -11,82 +11,199 @@
 #include <algorithm>
 
 #include "colvarmodule.h"
+#include "colvarproxy.h"
 #include "colvarvalue.h"
 #include "colvar.h"
 #include "colvarcomp.h"
 
 
-colvar::alch_lambda::alch_lambda(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
+colvar::external_parameter::external_parameter(colvarmodule *cvmodule_in)
+  : colvar::cvc(cvmodule_in)
 {
-  set_function_type("alchLambda");
+  set_function_type("externalParameter");
 
   provide(f_cvc_explicit_gradient, false);
   provide(f_cvc_gradient, false); // Cannot apply forces on this CVC
   provide(f_cvc_collect_atom_ids, false);
 
-  provide(f_cvc_inv_gradient); // Projected force is TI derivative
+  provide(f_cvc_inv_gradient); // Projected force is the energy derivative
   provide(f_cvc_Jacobian);     // Zero
 
   x.type(colvarvalue::type_scalar);
-  init_scalar_boundaries(0.0, 1.0);
-
-  // Query initial value from back-end; will be overwritten if restarting from a state file
-  cvmodule->proxy->get_alch_lambda(&x.real_value);
 }
 
 
-int colvar::alch_lambda::init_alchemy(int factor)
+colvar::external_parameter::external_parameter(colvarmodule *cvmodule_in,
+                                               std::string const &param_name_in)
+  : colvar::external_parameter(cvmodule_in)
 {
+  set_function_type(param_name_in);
+  param_name = param_name_in;
+}
+
+
+int colvar::external_parameter::init(std::string const &conf)
+{
+  int error_code = cvc::init(conf);
+  if (error_code != COLVARS_OK) return error_code;
+
+  if (param_name.empty()) {
+    // Generic component: the parameter is chosen by the user
+    if (!get_keyval(conf, "parameter", param_name, param_name)) {
+      return cvmodule->error("Error: the name of the parameter must be given with the "
+                             "\"parameter\" keyword.\n", COLVARS_INPUT_ERROR);
+    }
+  }
+
+  colvarproxy *proxy = cvmodule->proxy;
+  param_index = proxy->request_external_param(param_name);
+  if (param_index < 0) {
+    return COLVARS_INPUT_ERROR | cvmodule->get_error();
+  }
+  param_name = proxy->get_external_param_name(param_index);
+
+  is_main_lambda = (param_name == "alchLambda");
+  // Backward compatibility: boundaries of alchLambda were never checked against [0:1]
+  check_boundaries_in_range = !is_main_lambda;
+
+  // Query initial value from back-end; will be overwritten if restarting from a state file
+  error_code |= proxy->get_external_param_value(param_index, &x.real_value);
+  if (error_code != COLVARS_OK) return error_code;
+
+  cvm::real lower = 0.0, upper = 0.0;
+  int const bounds_code = proxy->get_external_param_boundaries(param_index, &lower, &upper);
+  if (bounds_code == COLVARS_OK) {
+    has_engine_boundaries = true;
+    require_reflecting_engine_boundaries = proxy->external_param_clamped(param_index);
+    // Intrinsic boundaries, inherited by the parent colvar unless overridden
+    init_scalar_boundaries(lower, upper);
+  } else if (bounds_code != COLVARS_NOT_IMPLEMENTED) {
+    return bounds_code;
+  }
+
+  return COLVARS_OK;
+}
+
+
+int colvar::external_parameter::init_driven(colvar &cv)
+{
+  int error_code = COLVARS_OK;
+
+  if (has_engine_boundaries) {
+    cvm::real const tol = colvar_boundaries_tol * cv.width;
+    if (require_reflecting_engine_boundaries) {
+      // The engine clamps the parameter to its range: the extended coordinate must
+      // be reflected at exactly the same boundaries
+      if (cv.is_enabled(f_cv_lower_boundary) &&
+          cvm::fabs(cv.lower_boundary.real_value - lower_boundary.real_value) > tol) {
+        error_code |= cvmodule->error("Error: lowerBoundary " + cvm::to_str(cv.lower_boundary) +
+                                      " for " + function_type() +
+                                      " differs from the minimum value allowed by the engine, " +
+                                      cvm::to_str(lower_boundary) + ".\n",
+                                      COLVARS_INPUT_ERROR);
+      }
+      if (cv.is_enabled(f_cv_upper_boundary) &&
+          cvm::fabs(cv.upper_boundary.real_value - upper_boundary.real_value) > tol) {
+        error_code |= cvmodule->error("Error: upperBoundary " + cvm::to_str(cv.upper_boundary) +
+                                      " for " + function_type() +
+                                      " differs from the maximum value allowed by the engine, " +
+                                      cvm::to_str(upper_boundary) + ".\n",
+                                      COLVARS_INPUT_ERROR);
+      }
+      if (error_code != COLVARS_OK) return error_code;
+      // Use the exact values from the engine, even if the user's were within tolerance
+      cv.lower_boundary = lower_boundary;
+      cv.upper_boundary = upper_boundary;
+      cv.enable(f_cv_lower_boundary);
+      cv.enable(f_cv_upper_boundary);
+    } else if (check_boundaries_in_range) {
+      if (cv.is_enabled(f_cv_lower_boundary) &&
+          cv.lower_boundary.real_value < lower_boundary.real_value - tol) {
+        error_code |= cvmodule->error("Error: lowerBoundary " + cvm::to_str(cv.lower_boundary) +
+                                      " for " + function_type() +
+                                      " is below the minimum value allowed by the engine, " +
+                                      cvm::to_str(lower_boundary) + ".\n",
+                                      COLVARS_INPUT_ERROR);
+      }
+      if (cv.is_enabled(f_cv_upper_boundary) &&
+          cv.upper_boundary.real_value > upper_boundary.real_value + tol) {
+        error_code |= cvmodule->error("Error: upperBoundary " + cvm::to_str(cv.upper_boundary) +
+                                      " for " + function_type() +
+                                      " is above the maximum value allowed by the engine, " +
+                                      cvm::to_str(upper_boundary) + ".\n",
+                                      COLVARS_INPUT_ERROR);
+      }
+      if (error_code != COLVARS_OK) return error_code;
+    }
+  }
+
   // We need calculation every time step
   // default in Tinker-HP and NAMD2, must be enforced in NAMD3
   // Also checks back-end settings, ie. that alchemy is enabled
   // (in NAMD3: alchType TI, computeEnergies at the right frequency)
 
   // Forbid MTS until fully implemented
+  int const factor = cv.get_time_step_factor();
   if (factor != 1) {
-    return cvmodule->error("Error: timeStepFactor > 1 is not yet supported for alchemical variables.");
+    return cvmodule->error("Error: timeStepFactor > 1 is not yet supported for variables "
+                           "based on " + function_type() + ".\n", COLVARS_INPUT_ERROR);
   }
-  cvmodule->proxy->request_alch_energy_freq(factor);
-
-  return COLVARS_OK;
+  return cvmodule->proxy->request_driven_external_param(param_index, factor);
 }
 
 
-void colvar::alch_lambda::calc_value()
+void colvar::external_parameter::calc_value()
 {
   // By default, follow external parameter
   // This might get overwritten by driving extended dynamics
-  // (in apply_force() below)
-  cvmodule->proxy->get_alch_lambda(&x.real_value);
-
-  cvmodule->proxy->get_dE_dlambda(&ft.real_value);
+  // (through set_value())
+  colvarproxy *proxy = cvmodule->proxy;
+  if (proxy->get_external_param_value(param_index, &x.real_value) != COLVARS_OK) return;
+  if (proxy->get_external_param_dE(param_index, &ft.real_value) != COLVARS_OK) return;
   ft.real_value *= -1.0; // Convert energy derivative to force
 
-  // Include any force due to bias on Flambda
-  ft.real_value += cvmodule->proxy->indirect_lambda_biasing_force;
-  cvmodule->proxy->indirect_lambda_biasing_force = 0.0;
+  if (is_main_lambda) {
+    // Include any force due to bias on Flambda
+    ft.real_value += proxy->indirect_lambda_biasing_force;
+    proxy->indirect_lambda_biasing_force = 0.0;
+  }
 }
 
 
-void colvar::alch_lambda::calc_force_invgrads()
+void colvar::external_parameter::calc_force_invgrads()
 {
   // All the work is done in calc_value()
 }
 
 
-void colvar::alch_lambda::calc_Jacobian_derivative()
+void colvar::external_parameter::calc_Jacobian_derivative()
 {
   jd = 0.0;
 }
 
 
-void colvar::alch_lambda::apply_force(colvarvalue const & /* force */)
+void colvar::external_parameter::apply_force(colvarvalue const & /* force */)
 {
   // Forces, if any, are applied in colvar::update_extended_Lagrangian()
 }
 
 
-colvar::alch_Flambda::alch_Flambda(colvarmodule* cvmodule_in): colvar::cvc(cvmodule_in)
+int colvar::external_parameter::set_value(colvarvalue const &new_value, bool now)
+{
+  x = new_value;
+  colvarproxy *proxy = cvmodule->proxy;
+  // Cache value to be communicated to back-end between time steps
+  proxy->set_external_param_value(param_index, x.real_value);
+  if (now) {
+    // If requested (e.g. upon restarting), sync to back-end
+    return proxy->send_external_param_value(param_index, x.real_value);
+  }
+  return COLVARS_OK;
+}
+
+
+colvar::alch_Flambda::alch_Flambda(colvarmodule *cvmodule_in)
+  : colvar::cvc(cvmodule_in)
 {
   set_function_type("alch_Flambda");
 
@@ -97,13 +214,27 @@ colvar::alch_Flambda::alch_Flambda(colvarmodule* cvmodule_in): colvar::cvc(cvmod
 }
 
 
+int colvar::alch_Flambda::init(std::string const &conf)
+{
+  int error_code = cvc::init(conf);
+  if (error_code != COLVARS_OK) return error_code;
+  // Lambda whose energy derivative is computed (default: main lambda)
+  get_keyval(conf, "parameter", param_name, param_name);
+  param_index = cvmodule->proxy->request_external_param(param_name);
+  if (param_index < 0) {
+    return COLVARS_INPUT_ERROR | cvmodule->get_error();
+  }
+  return COLVARS_OK;
+}
+
+
 void colvar::alch_Flambda::calc_value()
 {
   // Special workflow:
   // at the beginning of the timestep we get a force instead of calculating the value
 
   // Query initial value from back-end
-  cvmodule->proxy->get_dE_dlambda(&x.real_value);
+  if (cvmodule->proxy->get_external_param_dE(param_index, &x.real_value) != COLVARS_OK) return;
   x.real_value *= -1.0; // Energy derivative to force
 }
 
@@ -115,16 +246,24 @@ void colvar::alch_Flambda::calc_gradients()
 
 void colvar::alch_Flambda::apply_force(colvarvalue const &force)
 {
+  colvarproxy *proxy = cvmodule->proxy;
+
+  if (proxy->get_external_param_name(param_index) != "alchLambda") {
+    cvmodule->error("Error: biasing forces on alchFLambda are only implemented for the main "
+                    "lambda (alchLambda), not for \"" + param_name + "\".\n",
+                    COLVARS_NOT_IMPLEMENTED);
+    return;
+  }
+
   // Convert force on Flambda to force on dE/dlambda
   cvm::real f = -1.0 * force.real_value;
   // Send scalar force to back-end, which will distribute it onto atoms
-  cvmodule->proxy->apply_force_dE_dlambda(&f);
+  proxy->apply_external_param_dE_force(param_index, f);
 
   // Propagate force on Flambda to lambda internally
-  cvm::real d2E_dlambda2;
-  cvmodule->proxy->get_d2E_dlambda2(&d2E_dlambda2);
+  cvm::real d2E_dlambda2 = 0.0;
+  proxy->get_external_param_d2E(param_index, &d2E_dlambda2);
 
   // This accumulates a force, it needs to be zeroed when taken into account by lambda
-  cvmodule->proxy->indirect_lambda_biasing_force += d2E_dlambda2 * f;
+  proxy->indirect_lambda_biasing_force += d2E_dlambda2 * f;
 }
-

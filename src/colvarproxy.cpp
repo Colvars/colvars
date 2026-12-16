@@ -43,9 +43,9 @@ int colvarproxy::add_atom_slot(int atom_id)
   atoms_refcount.push_back(1);
   atoms_masses.push_back(1.0);
   atoms_charges.push_back(0.0);
-  atoms_positions.push_back(cvm::rvector(0.0, 0.0, 0.0));
-  atoms_total_forces.push_back(cvm::rvector(0.0, 0.0, 0.0));
-  atoms_new_colvar_forces.push_back(cvm::rvector(0.0, 0.0, 0.0));
+  atoms_positions.emplace_back(0.0, 0.0, 0.0);
+  atoms_total_forces.emplace_back(0.0, 0.0, 0.0);
+  atoms_new_colvar_forces.emplace_back(0.0, 0.0, 0.0);
   modified_atom_list_ = true;
   return (atoms_ids.size() - 1);
 }
@@ -169,9 +169,9 @@ int colvarproxy::add_atom_group_slot(int atom_group_id)
   atom_groups_refcount.push_back(1);
   atom_groups_masses.push_back(1.0);
   atom_groups_charges.push_back(0.0);
-  atom_groups_coms.push_back(cvm::rvector(0.0, 0.0, 0.0));
-  atom_groups_total_forces.push_back(cvm::rvector(0.0, 0.0, 0.0));
-  atom_groups_new_colvar_forces.push_back(cvm::rvector(0.0, 0.0, 0.0));
+  atom_groups_coms.emplace_back(0.0, 0.0, 0.0);
+  atom_groups_total_forces.emplace_back(0.0, 0.0, 0.0);
+  atom_groups_new_colvar_forces.emplace_back(0.0, 0.0, 0.0);
   return (atom_groups_ids.size() - 1);
 }
 
@@ -411,7 +411,6 @@ colvarproxy::colvarproxy()
   boltzmann_ = 0.001987191; // Default: kcal/mol/K
   total_force_requested = false;
   indirect_lambda_biasing_force = 0.0;
-  cached_alch_lambda_changed = false;
   cached_alch_lambda = -1.0;
   // colvarproxy_atoms
   atoms_rms_applied_force_ = atoms_max_applied_force_ = 0.0;
@@ -479,7 +478,7 @@ colvarproxy::~colvarproxy()
   // TODO: I guess that "delete cvmodule" will need to flush the streams, so close them after destructing cvmodule.
   // Destruct colvarproxy_io
   close_input_streams();
-  close_output_streams();
+  colvarproxy::close_output_streams();
   if (input_stream_error_) {
     delete input_stream_error_;
   }
@@ -524,6 +523,7 @@ int colvarproxy::reset()
   error_code |= reset_atoms();
   error_code |= reset_atom_groups();
   error_code |= reset_volmaps();
+  error_code |= reset_external_params();
   total_force_requested = false;
   return error_code;
 }
@@ -539,7 +539,7 @@ int colvarproxy::request_deletion()
 
 void colvarproxy::add_config(std::string const &cmd, std::string const &conf)
 {
-  reinterpret_cast<std::list<std::pair<std::string, std::string> > *>(config_queue_)->push_back(std::make_pair(cmd, conf));
+  reinterpret_cast<std::list<std::pair<std::string, std::string> > *>(config_queue_)->emplace_back(cmd, conf);
 }
 
 
@@ -631,11 +631,7 @@ int colvarproxy::end_of_step()
   compute_rms_volmaps_applied_force();
   compute_max_volmaps_applied_force();
 
-  if (cached_alch_lambda_changed) {
-    send_alch_lambda();
-    cached_alch_lambda_changed = false;
-  }
-  return COLVARS_OK;
+  return send_cached_external_params();
 }
 
 

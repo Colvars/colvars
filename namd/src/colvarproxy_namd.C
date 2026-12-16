@@ -55,6 +55,10 @@ colvarproxy_namd::colvarproxy_namd()
   if (cvm::debug())
     iout << "colvars: initializing colvarproxy_namd object.\n" << endi;
 
+#if CMK_SMP && USE_CKLOOP
+  charm_lock_state = CmiCreateLock();
+#endif
+
   engine_name_ = "NAMD";
 
   version_int = get_version_from_string(COLVARPROXY_VERSION);
@@ -65,21 +69,21 @@ colvarproxy_namd::colvarproxy_namd()
 
   // In NAMD, masses and charges are already available when initializing Colvars
   updated_masses_ = updated_charges_ = true;
+
+  errno = 0;
 }
 
 
 void colvarproxy_namd::set_gm_object(GlobalMasterColvars *gm)
 {
   globalmaster = gm;
+  simparams = Node::Object()->simParameters;
+  molecule = Node::Object()->molecule;
 }
 
 
 int colvarproxy_namd::init()
 {
-#if CMK_SMP && USE_CKLOOP
-  charm_lock_state = CmiCreateLock();
-#endif
-
 #if CMK_TRACE_ENABLED
   if ( 0 == CkMyPe() ) {
     traceRegisterUserEvent("GM COLVAR item", GLOBAL_MASTER_CKLOOP_CALC_ITEM);
@@ -88,7 +92,14 @@ int colvarproxy_namd::init()
   }
 #endif
 
-  simparams = Node::Object()->simParameters;
+  if (globalmaster) {
+    // Get list of Colvars configuration files defined as NAMD keywords
+    StringList *config = Node::Object()->configList->find("colvarsConfig");
+    colvarsConfigFiles.clear();
+    for ( ; config; config = config->next ) {
+      colvarsConfigFiles.push_back(config->data);
+    }
+  }
 
   update_target_temperature();
   set_integration_timestep(simparams->dt);
@@ -112,10 +123,12 @@ int colvarproxy_namd::init()
   nodeReduction = patchData->reduction;
 #endif
 
-  // If an input state file was provided for Colvars via NAMD script, record its name
-  auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
-  if (input_state_from_namd) {
-    colvarproxy::set_input_prefix(input_state_from_namd->data);
+  if (globalmaster) {
+    // If an input state file was provided for Colvars via NAMD script, record its name
+    auto *input_state_from_namd = Node::Object()->configList->find("colvarsInput");
+    if (input_state_from_namd) {
+      colvarproxy::set_input_prefix(input_state_from_namd->data);
+    }
   }
 
   // Take the default output prefixes from the NAMD script
@@ -143,16 +156,23 @@ int colvarproxy_namd::init_module()
 {
   int error_code = COLVARS_OK;
 
-  if (! cvmodule) {
+  if (!cvmodule) {
     // initialize module: this object will be the communication proxy
     cvmodule = new colvarmodule(this);
 
-    cvmodule->log("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION) + ".\n");
+    std::string msg("Using NAMD interface, version " + cvm::to_str(COLVARPROXY_VERSION));
+    if (globalmaster) {
+      msg += " (GlobalMaster API)";
+      // save to Node for Tcl script access
+      Node::Object()->colvars = cvmodule;
+    } else {
+      msg += " (CudaGlobalMaster API)";
+    }
+    msg += ".\n";
+
+    cvmodule->log(msg);
     cvmodule->cite_feature("NAMD engine");
     cvmodule->cite_feature("Colvars-NAMD interface");
-
-    // save to Node for Tcl script access
-    Node::Object()->colvars = cvmodule;
 
     if (simparams->firstTimestep != 0) {
       cvmodule->set_initial_step(static_cast<cvm::step_number>(simparams->firstTimestep));
@@ -163,12 +183,11 @@ int colvarproxy_namd::init_module()
     return COLVARS_BUG_ERROR;
   }
 
-  // find the configuration file, if provided
-  StringList *config = Node::Object()->configList->find("colvarsConfig");
-  errno = 0;
-  for ( ; config; config = config->next ) {
-    add_config("configfile", config->data);
+  // Pass along the list of configuration files provided by NAMD
+  for (auto config_file : colvarsConfigFiles) {
+    colvarproxy::add_config("configfile", config_file);
   }
+  colvarsConfigFiles.clear();
 
   // Trigger immediate initialization of the module
   error_code |= colvarproxy::parse_module_config();
@@ -217,7 +236,7 @@ int colvarproxy_namd::update_target_temperature()
 
 void colvarproxy_namd::init_gm_atoms_map()
 {
-  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
+  size_t const n_all_atoms = molecule->numAtoms;
   gm_atoms_map.assign(n_all_atoms, -1);
 }
 
@@ -237,7 +256,7 @@ void colvarproxy_namd::request_gm_atom_by_id(int aid, int index)
 int colvarproxy_namd::update_gm_atoms_map(AtomIDList::const_iterator begin,
                                           AtomIDList::const_iterator end)
 {
-  if (gm_atoms_map.size() != Node::Object()->molecule->numAtoms) {
+  if (gm_atoms_map.size() != molecule->numAtoms) {
     init_gm_atoms_map();
   }
 
@@ -397,6 +416,15 @@ int colvarproxy_namd::reset()
   error_code |= colvarproxy::reset();
   internal_gridforce_grids_.clear();
 
+  // Lambdas driven by deleted colvars follow the main lambda again
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  for (int driven_id : driven_external_params_) {
+    int const t = alch_lambda_type_index(driven_id);
+    if (t >= 0) simparams->alchLambdaDrivenOn[t] = FALSE;
+  }
+#endif
+  driven_external_params_.clear();
+
   return error_code;
 }
 
@@ -405,7 +433,9 @@ void colvarproxy_namd::calculate()
 {
   errno = 0;
 
-  if (globalmaster) NAMD_step = globalmaster->step;
+  if (globalmaster) {
+    NAMD_step = globalmaster->step;
+  }
 
   if (first_timestep) {
 
@@ -415,8 +445,10 @@ void colvarproxy_namd::calculate()
     cvmodule->update_engine_parameters();
     cvmodule->setup_input();
     cvmodule->setup_output();
-    // Controller is only available after full startup phase, so now
-    controller = &Node::Object()->state->getController();
+    if (globalmaster) {
+      // Controller is only available after full startup phase, so now
+      controller = &Node::Object()->state->getController();
+    }
 
     first_timestep = false;
 
@@ -516,7 +548,7 @@ void colvarproxy_namd::read_gm_atom_buffers()
 
   // If new atomic positions or forces have been requested by other
   // GlobalMaster objects, add these to the atom map as well
-  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
+  size_t const n_all_atoms = molecule->numAtoms;
   if (modified_atom_list() ||               /* Colvars just requested new atoms */
       (gm_atoms_map.size() != n_all_atoms) ||  /* The system topology has changed */
       (int(atoms_ids.size()) <              /* Another GlobalMaster requested new atoms */
@@ -810,7 +842,7 @@ int colvarproxy_namd::check_atom_id(int atom_number)
     cvmodule->log("Adding atom "+cvm::to_str(atom_number)+
         " for collective variables calculation.\n");
 
-  if ( (aid < 0) || (aid >= Node::Object()->molecule->numAtoms) ) {
+  if ( (aid < 0) || (aid >= molecule->numAtoms) ) {
     cvmodule->error("Error: invalid atom number specified, "+
                cvm::to_str(atom_number)+"\n", COLVARS_INPUT_ERROR);
     return COLVARS_INPUT_ERROR;
@@ -849,17 +881,13 @@ int colvarproxy_namd::init_atom(int atom_number)
 
 
 int colvarproxy_namd::check_atom_id(cvm::residue_id const &residue,
-                                    std::string const     &atom_name,
-                                    std::string const     &segment_id)
+                                    std::string const &atom_name,
+                                    std::string const &segment_id)
 {
   int const aid =
-    (segment_id.size() ?
-     Node::Object()->molecule->get_atom_from_name(segment_id.c_str(),
-                                                  residue,
-                                                  atom_name.c_str()) :
-     Node::Object()->molecule->get_atom_from_name("MAIN",
-                                                  residue,
-                                                  atom_name.c_str()));
+      (segment_id.empty()
+           ? molecule->get_atom_from_name("MAIN", residue, atom_name.c_str())
+           : molecule->get_atom_from_name(segment_id.c_str(), residue, atom_name.c_str()));
 
   if (aid < 0) {
     // get_atom_from_name() has returned an error value
@@ -875,7 +903,6 @@ int colvarproxy_namd::check_atom_id(cvm::residue_id const &residue,
 
   return aid;
 }
-
 
 
 /// For AMBER topologies, the segment id is automatically set to
@@ -920,9 +947,8 @@ void colvarproxy_namd::clear_atom(int index)
 
 void colvarproxy_namd::update_atom_properties(int index)
 {
-  Molecule *mol = Node::Object()->molecule;
   // update mass
-  double const mass = mol->atommass(atoms_ids[index]);
+  double const mass = molecule->atommass(atoms_ids[index]);
   if (mass <= 0.001) {
     this->log("Warning: near-zero mass for atom "+
               cvm::to_str(atoms_ids[index]+1)+
@@ -930,7 +956,7 @@ void colvarproxy_namd::update_atom_properties(int index)
   }
   atoms_masses[index] = mass;
   // update charge
-  atoms_charges[index] = mol->atomcharge(atoms_ids[index]);
+  atoms_charges[index] = molecule->atomcharge(atoms_ids[index]);
 }
 
 
@@ -1291,7 +1317,7 @@ int colvarproxy_namd::init_atom_group(std::vector<int> const &atoms_ids)
   // globalmaster->modifyGroupForces().resize(atom_groups_ids.size());
   AtomIDList &namd_group = globalmaster->modifyRequestedGroupsPublic()[index];
   namd_group.resize(atoms_ids.size());
-  int const n_all_atoms = Node::Object()->molecule->numAtoms;
+  int const n_all_atoms = molecule->numAtoms;
   for (size_t ia = 0; ia < atoms_ids.size(); ia++) {
     int const aid = atoms_ids[ia];
     if (cvm::debug())
@@ -1335,8 +1361,8 @@ int colvarproxy_namd::update_group_properties(int index)
   cvm::real total_mass = 0.0;
   cvm::real total_charge = 0.0;
   for (int i = 0; i < namd_group.size(); i++) {
-    total_mass += Node::Object()->molecule->atommass(namd_group[i]);
-    total_charge += Node::Object()->molecule->atomcharge(namd_group[i]);
+    total_mass += molecule->atommass(namd_group[i]);
+    total_charge += molecule->atomcharge(namd_group[i]);
   }
   atom_groups_masses[index] = total_mass;
   atom_groups_charges[index] = total_charge;
@@ -1430,8 +1456,7 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
   }
 
   // Check that the scale factor is correctly set to zero (ComputeGlobal relies on that)x
-  Molecule *mol = Node::Object()->molecule;
-  Vector const gfScale = mol->get_gridfrc_grid(volmap_id)->get_scale();
+  Vector const gfScale = molecule->get_gridfrc_grid(volmap_id)->get_scale();
   if ((gfScale.x != 0.0) || (gfScale.y != 0.0) || (gfScale.z != 0.0)) {
     cvmodule->error("Error: GridForce map with numeric ID "+cvm::to_str(volmap_id)+
                     " has non-zero scale factors.\n", COLVARS_INPUT_ERROR);
@@ -1443,9 +1468,8 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
 
 int colvarproxy_namd::init_internal_volmap_by_id(int volmap_id)
 {
-  Molecule *mol = Node::Object()->molecule;
   int index = -1;
-  if ((volmap_id < 0) || (volmap_id >= mol->numGridforceGrids)) {
+  if ((volmap_id < 0) || (volmap_id >= molecule->numGridforceGrids)) {
     cvmodule->error("Error: invalid numeric ID ("+cvm::to_str(volmap_id)+") for MGridForces map.\n",
                     COLVARS_INPUT_ERROR);
     return -1;
@@ -1595,10 +1619,9 @@ int colvarproxy_namd::compute_volmap(int flags,
                                      cvm::real *value,
                                      cvm::real *atom_field)
 {
-  Molecule *mol = Node::Object()->molecule;
   // Pointer to NAMD_managed object if volmap_id >= 0, internal object otherwise
   GridforceGrid *grid = volmaps_ids[index] >= 0 ?
-    mol->get_gridfrc_grid(volmaps_ids[index]) :
+    molecule->get_gridfrc_grid(volmaps_ids[index]) :
     internal_gridforce_grids_[index].get();
   // Inheritance is not possible with GridForceGrid's design
   if (grid->get_grid_type() == GridforceGrid::GridforceGridTypeFull) {
@@ -1754,11 +1777,6 @@ int colvarproxy_namd::replica_comm_send(char* msg_data, int msg_len,
 
 /// Request alchemical energy computation every freq steps
 int colvarproxy_namd::request_alch_energy_freq(int const freq) {
-  // This test is only valid for NAMD3
-  if (freq % simparams->computeEnergies) {
-    cvmodule->error("computeEnergies must be a divisor of lambda-dynamics period (" + cvm::to_str(freq) + ").\n");
-    return COLVARS_INPUT_ERROR;
-  }
   if (!simparams->alchOn) {
     cvmodule->error("alchOn must be enabled for lambda-dynamics.\n");
     return COLVARS_INPUT_ERROR;
@@ -1766,6 +1784,17 @@ int colvarproxy_namd::request_alch_energy_freq(int const freq) {
   if (!simparams->alchThermIntOn) {
     cvmodule->error("alchType must be set to TI for lambda-dynamics.\n");
     return COLVARS_INPUT_ERROR;
+  }
+  if (freq % simparams->computeEnergies) {
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+    // dU/dlambda is needed on steps without energy evaluation:
+    // have the Sequencer request it on those steps
+    simparams->alchComputeTIDerivative = TRUE;
+#else
+    // This test is only valid for NAMD3
+    cvmodule->error("computeEnergies must be a divisor of lambda-dynamics period (" + cvm::to_str(freq) + ").\n");
+    return COLVARS_INPUT_ERROR;
+#endif
   }
   return COLVARS_OK;
 }
@@ -1797,9 +1826,286 @@ int colvarproxy_namd::send_alch_lambda(void) {
 int colvarproxy_namd::get_dE_dlambda(cvm::real* dE_dlambda) {
   // Force data at step zero is garbage in NAMD3, zero in NAMD2
   if (cvmodule->step_relative() > 0) {
+    if (!controller) {
+      return cvmodule->error("Error: the derivative of the energy with respect to lambda "
+                             "is not available from this NAMD interface.\n",
+                             COLVARS_NOT_IMPLEMENTED);
+    }
     *dE_dlambda = controller->getTIderivative();
   } else {
     *dE_dlambda = 0.0;
   }
   return COLVARS_OK;
+}
+
+
+int colvarproxy_namd::alch_lambda_type_index(int engine_id) const
+{
+  if (engine_id >= namd_param_alch_lambda_type_first &&
+      engine_id <= namd_param_alch_lambda_type_last) {
+    return engine_id - namd_param_alch_lambda_type_first;
+  }
+  return -1;
+}
+
+
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+namespace {
+/// Name of the Colvars parameter for the lambda type t, e.g. alchLambdaElec
+std::string alch_lambda_type_param_name(int t)
+{
+  std::string type_name(SimParameters::alchLambdaTypeName(t));
+  type_name[0] = ::toupper(type_name[0]);
+  return "alchLambda" + type_name;
+}
+}
+#endif
+
+
+std::vector<std::string> colvarproxy_namd::get_available_external_params() const
+{
+  std::vector<std::string> names = colvarproxy::get_available_external_params();
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  for (int t = 0; t < SimParameters::ALCH_LAMBDA_NUM_TYPES &&
+         t + namd_param_alch_lambda_type_first <= namd_param_alch_lambda_type_last; t++) {
+    names.push_back(alch_lambda_type_param_name(t));
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  names.push_back("temperatureScaling");
+#endif
+  return names;
+}
+
+
+int colvarproxy_namd::request_engine_external_param(std::string const &name,
+                                                    std::string *canonical_name, int *engine_id,
+                                                    bool query_only)
+{
+  // Raise an error only if not just querying
+  auto const fail = [&](std::string const &message, int code) {
+    return query_only ? code : cvmodule->error(message, code);
+  };
+
+  std::string const prefix("alchLambda");
+  if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0) {
+    // Lambda of a specific type, e.g. alchLambdaElec -> "elec"
+    std::string type = name.substr(prefix.size());
+    std::transform(type.begin(), type.end(), type.begin(), ::tolower);
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+    int const t = SimParameters::alchLambdaTypeFromName(type.c_str());
+    if (t < 0 || t + namd_param_alch_lambda_type_first > namd_param_alch_lambda_type_last) {
+      return fail("Error: unknown parameter \"" + name + "\".\n", COLVARS_INPUT_ERROR);
+    }
+    if (simparams->alchLambdaFreq > 0) {
+      return fail("Error: " + name + " cannot be used with alchLambdaFreq.\n",
+                  COLVARS_INPUT_ERROR);
+    }
+    if (t == SimParameters::ALCH_LAMBDA_VDW && simparams->alchWCAOn) {
+      return fail("Error: " + name + " is not supported with alchWCA.\n", COLVARS_INPUT_ERROR);
+    }
+    *canonical_name = alch_lambda_type_param_name(t);
+    *engine_id = t + namd_param_alch_lambda_type_first;
+    return COLVARS_OK;
+#else
+    return fail("Error: the parameter \"" + name + "\" requires a NAMD build "
+                "supporting independently driven alchemical lambdas.\n",
+                COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
+  if (name == "temperatureScaling") {
+#if defined(NAMD_SUPPORT_TABF)
+    *canonical_name = name;
+    *engine_id = namd_param_temperature_scaling;
+    return COLVARS_OK;
+#else
+    return fail("Error: the parameter \"" + name + "\" requires a NAMD build "
+                "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
+  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id, query_only);
+}
+
+
+int colvarproxy_namd::get_external_param_value(int index, cvm::real *value)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    // Scaling factor of partition 1 (appearing atoms): the driven value if any,
+    // otherwise its value along the schedule of the main lambda
+    BigReal const l = simparams->getCurrentLambda(NAMD_step);
+    switch (t) {
+      case SimParameters::ALCH_LAMBDA_ELEC: *value = simparams->getElecLambdaUp(l); break;
+      case SimParameters::ALCH_LAMBDA_VDW:  *value = simparams->getVdwLambdaUp(l); break;
+      case SimParameters::ALCH_LAMBDA_BOND: *value = simparams->getBondLambdaUp(l); break;
+    }
+    return COLVARS_OK;
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *value = simparams->tabfAlpha;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_value(index, value);
+}
+
+
+int colvarproxy_namd::get_external_param_boundaries(int index, cvm::real *lower,
+                                                    cvm::real *upper)
+{
+  if (alch_lambda_type_index(external_params_ids[index]) >= 0) {
+    *lower = 0.0;
+    *upper = 1.0;
+    return COLVARS_OK;
+  }
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *lower = simparams->tabfAlphaMin;
+    *upper = simparams->tabfAlphaMax;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_boundaries(index, lower, upper);
+}
+
+
+bool colvarproxy_namd::external_param_clamped(int index) const
+{
+#if defined(NAMD_SUPPORT_TABF)
+  // NAMD clamps the temperature scaling factor to [tabfAlphaMin, tabfAlphaMax]
+  if (external_params_ids[index] == namd_param_temperature_scaling) return true;
+#endif
+  return colvarproxy::external_param_clamped(index);
+}
+
+
+int colvarproxy_namd::request_driven_external_param(int index, int freq)
+{
+  int const id = external_params_ids[index];
+  std::string const &name = external_params_names[index];
+  int const t = alch_lambda_type_index(id);
+  if (t >= 0 || id == external_param_alch_lambda) {
+    if (t >= 0 && driven_external_params_.count(id)) {
+      return cvmodule->error("Error: " + name + " is used by more than one colvar.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    driven_external_params_.insert(id);
+    // The main lambda has no meaning once other lambdas are driven independently
+    bool any_typed = false;
+    for (int driven_id : driven_external_params_) {
+      if (alch_lambda_type_index(driven_id) >= 0) any_typed = true;
+    }
+    if (any_typed && driven_external_params_.count(external_param_alch_lambda)) {
+      return cvmodule->error("Error: alchLambda and lambdas of a specific type (e.g. "
+                             "alchLambdaElec) cannot be used together.\n", COLVARS_INPUT_ERROR);
+    }
+  }
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  if (t >= 0) {
+    int error_code = request_alch_energy_freq(freq);
+    if (error_code != COLVARS_OK) return error_code;
+    // Drive this lambda from now on, starting from its current scaling factor,
+    // so that dE/dlambda refers to it from the first step
+    cvm::real lambda = 0.0;
+    error_code = get_external_param_value(index, &lambda);
+    if (error_code != COLVARS_OK) return error_code;
+    simparams->alchLambdaDriven[t] = lambda;
+    simparams->alchLambdaDrivenOn[t] = TRUE;
+    cvmodule->log("Driving alchemical lambda \"" + name +
+                  "\" independently of alchLambda, starting from " + cvm::to_str(lambda) + "\n");
+    return COLVARS_OK;
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (id == namd_param_temperature_scaling) {
+    if (freq != 1) {
+      return cvmodule->error("Error: temperatureScaling currently requires timeStepFactor 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (!simparams->tabfOn) {
+      return cvmodule->error("Error: driving temperatureScaling requires \"temperatureScaling on\" "
+                             "in the NAMD configuration.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simparams->nonbondedFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires nonbondedFrequency 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    // NAMD uses zero when the full-electrostatics schedule is inactive.
+    // An active schedule must run every step.
+    if (simparams->fullElectFrequency != 0 && simparams->fullElectFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires fullElectFrequency 1 "
+                             "when the full-electrostatics schedule is active.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simparams->globalMasterFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires "
+                             "globalMasterFrequency 1.\n", COLVARS_INPUT_ERROR);
+    }
+    driven_external_params_.insert(id);
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::request_driven_external_param(index, freq);
+}
+
+
+int colvarproxy_namd::send_external_param_value(int index, cvm::real value)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    if (value < 0.0 || value > 1.0) {
+      return cvmodule->error("Error: " + external_params_names[index] +
+                             " is out of range [0, 1]: " + cvm::to_str(value) +
+                             ". Use reflecting boundaries or walls on the extended coordinate.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    simparams->alchLambdaDrivenOn[t] = TRUE;
+    simparams->alchLambdaDriven[t] = value;
+    return COLVARS_OK;
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // Values outside the range are clamped (also done by NAMD at each step)
+    if (value < simparams->tabfAlphaMin) value = simparams->tabfAlphaMin;
+    if (value > simparams->tabfAlphaMax) value = simparams->tabfAlphaMax;
+    simparams->tabfAlpha = value;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::send_external_param_value(index, value);
+}
+
+
+int colvarproxy_namd::get_external_param_dE(int index, cvm::real *dE_dparam)
+{
+#if defined(NAMD_SUPPORT_ALCH_LAMBDA_TYPES)
+  int const t = alch_lambda_type_index(external_params_ids[index]);
+  if (t >= 0) {
+    // Force data at step zero is garbage in NAMD3, zero in NAMD2
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->getTIderivative(t);
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // dE/dalpha = -U/alpha^2; force data at step zero is not available
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->tabfDEdAlpha;
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_dE(index, dE_dparam);
 }

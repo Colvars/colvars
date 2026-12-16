@@ -71,7 +71,13 @@ if ! { echo ${DIRLIST} | grep -q 0 ; } then
 fi
 
 
-NUM_TASKS=${NUM_TASKS:-4}
+# Several ranks are used only for the interface tests, which is enough to test
+# the parallel code paths; library tests run on a single rank to save time
+if [ "$(basename "${PWD}")" == "interface" ] ; then
+  NUM_TASKS=${NUM_TASKS:-4}
+else
+  NUM_TASKS=${NUM_TASKS:-1}
+fi
 NUM_THREADS=${NUM_THREADS:-2}
 
 MPI_BUILD=no
@@ -80,11 +86,13 @@ MPIRUN_CMD=""
 if echo $BINARY | grep -q gmx_mpi ; then
   MPI_BUILD=yes
   if source ${TOPDIR}/devel-tools/load-openmpi.sh ; then
-    MPIRUN_CMD="mpirun -n ${NUM_TASKS} -oversubscribe"
-    echo "Will run mdrun as: ${MPIRUN_CMD} ${BINARY} mdrun -ntomp ${NUM_THREADS}"
+    if [ ${NUM_TASKS} -gt 1 ] ; then
+      MPIRUN_CMD="mpirun -n ${NUM_TASKS} -oversubscribe"
+    fi
     TMPI_TASKS=""
   fi
 fi
+echo "Will run mdrun as: ${MPIRUN_CMD:+${MPIRUN_CMD} }${BINARY} mdrun ${TMPI_TASKS:+${TMPI_TASKS} }-ntomp ${NUM_THREADS}"
 
 TPUT_RED='true'
 TPUT_GREEN='true'
@@ -148,6 +156,7 @@ for dir in ${DIRLIST} ; do
   fi
 
   echo -ne "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ... "
+  START_TIME=${SECONDS}
   cd $dir
 
   if [ ! -d AutoDiff ] ; then
@@ -412,7 +421,7 @@ ls -l
     if $gen_ref_output; then
       echo "Reference files copied successfully."
     else
-      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR})"
+      echo " $(${TPUT_GREEN})Success!$(${TPUT_CLEAR}) (duration: $((SECONDS - START_TIME)) s)"
     fi
     if $cleanup; then
       cleanup_files ${simulations[@]}

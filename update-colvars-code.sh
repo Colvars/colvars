@@ -400,10 +400,8 @@ then
   mkdir -p "${target}/colvars/namd/cudaglobalmaster"
   condcopy "${source}/namd/cudaglobalmaster/Make.depends" \
            "${target}/colvars/namd/cudaglobalmaster/Make.depends"
-  condcopy "${source}/namd/cudaglobalmaster/Makefile_common.namd" \
-           "${target}/colvars/namd/cudaglobalmaster/Makefile_common.namd"
-  condcopy "${source}/namd/cudaglobalmaster/Makefile_cuda.namd" \
-           "${target}/colvars/namd/cudaglobalmaster/Makefile_cuda.namd"
+  condcopy "${source}/namd/cudaglobalmaster/Makefile.namd" \
+           "${target}/colvars/namd/cudaglobalmaster/Makefile.namd"
   for src in \
       ${source}/namd/cudaglobalmaster/*.h \
       ${source}/namd/cudaglobalmaster/*.C \

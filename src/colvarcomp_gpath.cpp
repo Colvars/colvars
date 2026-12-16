@@ -35,6 +35,9 @@ int colvar::CartesianBasedPath::init(std::string const &conf)
 
     // Parse selected atoms
     atoms = parse_group(conf, "atoms");
+    if (!atoms) {
+      return error_code | COLVARS_INPUT_ERROR;
+    }
     has_user_defined_fitting = false;
     std::string fitting_conf;
     if (key_lookup(conf, "fittingAtoms", &fitting_conf)) {
@@ -70,6 +73,9 @@ int colvar::CartesianBasedPath::init(std::string const &conf)
     // Setup alignment to compute RMSD with respect to reference frames
     for (size_t i_frame = 0; i_frame < reference_frames.size(); ++i_frame) {
         auto* tmp_atoms = parse_group(conf, "atoms");
+        if (!tmp_atoms) {
+          return error_code | COLVARS_INPUT_ERROR;
+        }
         if (!has_user_defined_fitting) {
             // Swipe from the rmsd class
             tmp_atoms->enable(f_ag_center);

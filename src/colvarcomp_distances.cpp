@@ -158,6 +158,9 @@ int colvar::distance_z::init(std::string const &conf)
   ref1 = parse_group(conf, "ref");
   // this group is optional
   ref2 = parse_group(conf, "ref2", true);
+  if (!main || !ref1) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   if ( ref2 ) {
     cvmodule->log("Using axis joining the centers of mass of groups \"ref\" and \"ref2\"\n");
@@ -384,6 +387,9 @@ int colvar::distance_inv::init(std::string const &conf)
 
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
+  if (!group1 || !group2) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   get_keyval(conf, "exponent", exponent, exponent);
   if (exponent % 2) {
@@ -480,6 +486,9 @@ int colvar::distance_pairs::init(std::string const &conf)
 
   group1 = parse_group(conf, "group1");
   group2 = parse_group(conf, "group2");
+  if (!group1 || !group2) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
   x.vector1d_value.resize(group1->size() * group2->size());
 
   return error_code;
@@ -628,6 +637,9 @@ int colvar::gyration::init(std::string const &conf)
   int error_code = cvc::init(conf);
 
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   if (atoms->b_user_defined_fit) {
     cvmodule->log("WARNING: explicit fitting parameters were provided for atom group \"atoms\".\n");
@@ -1579,6 +1591,9 @@ int colvar::cartesian::init(std::string const &conf)
   int error_code = cvc::init(conf);
 
   atoms = parse_group(conf, "atoms");
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
 
   bool use_x, use_y, use_z;
   get_keyval(conf, "useX", use_x, true);

@@ -84,7 +84,7 @@ public:
 /// At initialization, the colvarmodule object creates a proxy object
 /// to provide a transparent interface between the MD program and the
 /// child objects
-class colvarmodule {
+class colvarmodule { // NOLINT(clang-analyzer-optin.performance.Padding)
 
 public:
 
