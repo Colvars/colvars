@@ -188,6 +188,19 @@ int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_forc
       return cvmodule->error("Invalid atom ID.\n", COLVARS_INPUT_ERROR);
     }
     auto& new_forces = *(modify_atom_applied_forces());
+    if (num_trial_evaluations > 0) {
+      // These should not change any result: scale coordinates like a barostat would
+      auto const real_positions = positions;
+      cvmodule->set_trial_evaluation(true);
+      for (int k = 1; k <= num_trial_evaluations; k++) {
+        for (size_t i = 0; i < numAtoms; ++i) {
+          positions[i] = (1.0 + 0.01 * k) * real_positions[i];
+        }
+        cvmodule->calc();
+      }
+      cvmodule->set_trial_evaluation(false);
+      positions = real_positions;
+    }
     std::fill(new_forces.begin(), new_forces.end(), cvm::rvector{0, 0, 0});
     cvmodule->calc();
     cvmodule->it++;

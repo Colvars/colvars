@@ -636,6 +636,16 @@ public:
   /// Main worker function
   int calc();
 
+  /// \brief Mark the following calls to calc() as trial evaluations (or not)
+  ///
+  /// A trial evaluation computes energy and forces for coordinates that may not
+  /// be part of the trajectory, e.g. a Monte Carlo barostat move. It does not
+  /// integrate extended coordinates, update the state of biases or write output.
+  void set_trial_evaluation(bool flag) { b_trial_evaluation = flag; }
+
+  /// Whether the current evaluation should leave the state of the module unchanged
+  bool trial_evaluation() const { return b_trial_evaluation; }
+
   /// Calculate collective variables
   int calc_colvars();
 
@@ -971,6 +981,9 @@ public:
 
   /// Use scripted colvars forces?
   bool use_scripted_forces = false;
+
+  /// See set_trial_evaluation()
+  bool b_trial_evaluation = false;
 
   /// Wait for all biases before calculating scripted forces?
   bool scripting_after_biases = true;

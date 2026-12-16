@@ -964,6 +964,11 @@ int colvarmodule::calc_impl()
   error_code |= calc_biases();
   error_code |= update_colvar_forces();
 
+  if (trial_evaluation()) {
+    // Energy and forces are ready: skip analysis, output and end_of_step()
+    return error_code;
+  }
+
   error_code |= analyze();
 
   // write trajectory files, if needed

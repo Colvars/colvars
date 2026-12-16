@@ -55,7 +55,7 @@ int colvarbias_reweightaMD::init(std::string const &conf) {
 int colvarbias_reweightaMD::update() {
   colvarproxy *proxy = cvmodule->proxy;
   int error_code = COLVARS_OK;
-  if (cvmodule->step_relative() >= start_after_steps) {
+  if (cvmodule->step_relative() >= start_after_steps && !cvmodule->trial_evaluation()) {
     // update base class
     error_code |= colvarbias::update();
 

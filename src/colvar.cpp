@@ -1603,7 +1603,7 @@ int colvar::collect_cvc_values()
     cvmodule->log("Colvar \""+this->name+"\" has value "+
               cvm::to_str(x, cvmodule->cv_width, cvmodule->cv_prec)+".\n");
 
-  if (after_restart) {
+  if (after_restart && !cvmodule->trial_evaluation()) {
     x_old = x_restart;
     if (cvmodule->proxy->simulation_running()) {
       cvm::real const jump2 = dist2(x, x_restart) / (width*width);
@@ -1918,7 +1918,8 @@ int colvar::calc_colvar_properties()
 
     // Special case of a repeated timestep (eg. multiple NAMD "run" statements)
     // revert values of the extended coordinate and velocity prior to latest integration
-    if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep) {
+    if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep &&
+        !cvmodule->trial_evaluation()) {
       // Detect jumps due to discrete changes in coordinates (eg. in replica exchange schemes)
       cvm::real const jump2 = dist2(x, x_old) / (width*width);
       if (jump2 > 0.25) {
@@ -1958,7 +1959,7 @@ int colvar::calc_colvar_properties()
   }
 
   // At the end of the first update after a restart, we can reset the flag
-  after_restart = false;
+  if (!cvmodule->trial_evaluation()) after_restart = false;
   return COLVARS_OK;
 }
 
@@ -2070,6 +2071,13 @@ void colvar::update_extended_Lagrangian()
     f *= cvm::real(time_step_factor);
   }
   f_ext += f_system;
+
+  if (cvmodule->trial_evaluation()) {
+    // Only the spring energy depends on the trial coordinates: keep the extended
+    // coordinate and its velocity, and the kinetic energy of the last real step
+    potential_energy = 0.5 * ext_force_k * this->dist2(x_ext, x);
+    return;
+  }
 
   if ( ! is_enabled(f_cv_total_force_current_step)) {
     if (is_enabled(f_cv_subtract_applied_force)) {

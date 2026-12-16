@@ -345,7 +345,7 @@ int colvarbias_abf::update()
 
   // Share data first, so that 2d/3d PMF is refreshed using new data for mw-pABF.
   // shared_on can be true with shared_freq 0 if we are sharing via script
-  if (shared_freq &&
+  if (shared_freq && !cvmodule->trial_evaluation() &&
       shared_last_step >= 0 &&                    // we have already collected some data
       cvmodule->step_absolute() > shared_last_step &&  // time has passed since the last sharing timestep
                                                   // (avoid re-sharing at last and first ts of successive run statements)
@@ -398,7 +398,7 @@ int colvarbias_abf::update()
   // In some cases, total forces are stored for next timestep
   // hence we store the current colvar bin - this is overwritten on a per-colvar basis
   // at the top of update()
-  force_bin = bin;
+  if (!cvmodule->trial_evaluation()) force_bin = bin;
 
 
   // ******************************************************************
@@ -438,7 +438,7 @@ int colvarbias_abf::update()
 
 
   // update UI estimator every step
-  if (b_UI_estimator)
+  if (b_UI_estimator && !cvmodule->trial_evaluation())
   {
     std::vector<double> x(num_variables(),0);
     std::vector<double> y(num_variables(),0);

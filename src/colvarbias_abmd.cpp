@@ -56,6 +56,12 @@ int colvarbias_abmd::update()
   cvm::real const val = cv->value().real_value;
 
   if (!ref_initialized) {
+    if (cvmodule->trial_evaluation()) {
+      // The first real step will set the reference: no bias yet
+      colvar_forces[0] = 0.;
+      bias_energy = 0.;
+      return COLVARS_OK;
+    }
     ref_val = val;
     ref_initialized = true;
   }
@@ -68,7 +74,7 @@ int colvarbias_abmd::update()
   if ( diff > 0. ) {
     colvar_forces[0] = 0.;
     bias_energy = 0.;
-    if ( (ref_val-stopping_val) * sign <= 0. ) ref_val = val;
+    if ( (ref_val-stopping_val) * sign <= 0. && !cvmodule->trial_evaluation() ) ref_val = val;
   } else {
     colvar_forces[0] = - sign * k * diff;
     bias_energy = 0.5 * k * diff * diff;;

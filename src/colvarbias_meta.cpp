@@ -428,6 +428,11 @@ int colvarbias_meta::update()
   // update base class
   error_code |= colvarbias::update();
 
+  if (cvmodule->trial_evaluation()) {
+    // The base class has computed energy and forces from the current hills
+    return error_code;
+  }
+
   // update the TI estimator (if defined)
   error_code |= colvarbias_ti::update();
 

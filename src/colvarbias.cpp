@@ -392,6 +392,9 @@ int colvarbias::update()
 
 bool colvarbias::can_accumulate_data()
 {
+  if (cvmodule->trial_evaluation()) {
+    return false;
+  }
   colvarproxy *proxy = cvmodule->proxy;
   if (((cvmodule->step_relative() > 0) && !proxy->simulation_continuing()) ||
       is_enabled(f_cvb_step_zero_data)) {
@@ -902,6 +905,9 @@ int colvarbias_ti::init_grids()
 
 int colvarbias_ti::update()
 {
+  if (cvmodule->trial_evaluation()) {
+    return COLVARS_OK;
+  }
   return update_system_forces(NULL);
 }
 

@@ -425,7 +425,8 @@ cvm::real colvarbias_opes::getProbAndDerivatives(
   const std::vector<cvm::real>& cv, std::vector<cvm::real>& der_prob) const {
   double prob = 0.0;
   std::vector<cvm::real> dist(num_variables(), 0);
-  if (!m_nlist) {
+  // The neighbor list belongs to the last real step: do not use it in a trial
+  if (!m_nlist || cvmodule->trial_evaluation()) {
     if (m_num_threads == 1 || m_kernels.size() < 2 * m_num_threads) {
       for (size_t k = 0; k < m_kernels.size(); ++k) {
         prob += evaluateKernel(m_kernels[k], cv, der_prob, dist);
@@ -539,7 +540,7 @@ cvm::real colvarbias_opes::getProbAndDerivatives(
 }
 
 int colvarbias_opes::calculate_opes() {
-  if (m_nlist) {
+  if (m_nlist && !cvmodule->trial_evaluation()) {
     ++m_nlist_steps;
     const bool exchange_step =
       (comm == multiple_replicas) &&
@@ -1179,6 +1180,7 @@ int colvarbias_opes::update() {
     m_cv[i] = variables(i)->value();
   }
   error_code |= calculate_opes();
+  if (cvmodule->trial_evaluation()) return error_code;
   // NOTE: I don't think that calling dumpStateToFile() after update in
   //       the PLUMED implementation is correct for step 0, so I save the
   //       data after calculate() that does not modify the internal state
