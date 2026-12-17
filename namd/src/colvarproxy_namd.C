@@ -78,7 +78,6 @@ void colvarproxy_namd::set_gm_object(GlobalMasterColvars *gm)
 {
   globalmaster = gm;
   simparams = Node::Object()->simParameters;
-  molecule = Node::Object()->molecule;
 }
 
 
@@ -236,7 +235,7 @@ int colvarproxy_namd::update_target_temperature()
 
 void colvarproxy_namd::init_gm_atoms_map()
 {
-  size_t const n_all_atoms = molecule->numAtoms;
+  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
   gm_atoms_map.assign(n_all_atoms, -1);
 }
 
@@ -256,7 +255,7 @@ void colvarproxy_namd::request_gm_atom_by_id(int aid, int index)
 int colvarproxy_namd::update_gm_atoms_map(AtomIDList::const_iterator begin,
                                           AtomIDList::const_iterator end)
 {
-  if (gm_atoms_map.size() != molecule->numAtoms) {
+  if (gm_atoms_map.size() != Node::Object()->molecule->numAtoms) {
     init_gm_atoms_map();
   }
 
@@ -548,7 +547,7 @@ void colvarproxy_namd::read_gm_atom_buffers()
 
   // If new atomic positions or forces have been requested by other
   // GlobalMaster objects, add these to the atom map as well
-  size_t const n_all_atoms = molecule->numAtoms;
+  size_t const n_all_atoms = Node::Object()->molecule->numAtoms;
   if (modified_atom_list() ||               /* Colvars just requested new atoms */
       (gm_atoms_map.size() != n_all_atoms) ||  /* The system topology has changed */
       (int(atoms_ids.size()) <              /* Another GlobalMaster requested new atoms */
@@ -842,7 +841,7 @@ int colvarproxy_namd::check_atom_id(int atom_number)
     cvmodule->log("Adding atom "+cvm::to_str(atom_number)+
         " for collective variables calculation.\n");
 
-  if ( (aid < 0) || (aid >= molecule->numAtoms) ) {
+  if ( (aid < 0) || (aid >= Node::Object()->molecule->numAtoms) ) {
     cvmodule->error("Error: invalid atom number specified, "+
                cvm::to_str(atom_number)+"\n", COLVARS_INPUT_ERROR);
     return COLVARS_INPUT_ERROR;
@@ -886,8 +885,8 @@ int colvarproxy_namd::check_atom_id(cvm::residue_id const &residue,
 {
   int const aid =
       (segment_id.empty()
-           ? molecule->get_atom_from_name("MAIN", residue, atom_name.c_str())
-           : molecule->get_atom_from_name(segment_id.c_str(), residue, atom_name.c_str()));
+           ? Node::Object()->molecule->get_atom_from_name("MAIN", residue, atom_name.c_str())
+           : Node::Object()->molecule->get_atom_from_name(segment_id.c_str(), residue, atom_name.c_str()));
 
   if (aid < 0) {
     // get_atom_from_name() has returned an error value
@@ -948,7 +947,7 @@ void colvarproxy_namd::clear_atom(int index)
 void colvarproxy_namd::update_atom_properties(int index)
 {
   // update mass
-  double const mass = molecule->atommass(atoms_ids[index]);
+  double const mass = Node::Object()->molecule->atommass(atoms_ids[index]);
   if (mass <= 0.001) {
     this->log("Warning: near-zero mass for atom "+
               cvm::to_str(atoms_ids[index]+1)+
@@ -956,7 +955,7 @@ void colvarproxy_namd::update_atom_properties(int index)
   }
   atoms_masses[index] = mass;
   // update charge
-  atoms_charges[index] = molecule->atomcharge(atoms_ids[index]);
+  atoms_charges[index] = Node::Object()->molecule->atomcharge(atoms_ids[index]);
 }
 
 
@@ -1317,7 +1316,7 @@ int colvarproxy_namd::init_atom_group(std::vector<int> const &atoms_ids)
   // globalmaster->modifyGroupForces().resize(atom_groups_ids.size());
   AtomIDList &namd_group = globalmaster->modifyRequestedGroupsPublic()[index];
   namd_group.resize(atoms_ids.size());
-  int const n_all_atoms = molecule->numAtoms;
+  int const n_all_atoms = Node::Object()->molecule->numAtoms;
   for (size_t ia = 0; ia < atoms_ids.size(); ia++) {
     int const aid = atoms_ids[ia];
     if (cvm::debug())
@@ -1361,8 +1360,8 @@ int colvarproxy_namd::update_group_properties(int index)
   cvm::real total_mass = 0.0;
   cvm::real total_charge = 0.0;
   for (int i = 0; i < namd_group.size(); i++) {
-    total_mass += molecule->atommass(namd_group[i]);
-    total_charge += molecule->atomcharge(namd_group[i]);
+    total_mass += Node::Object()->molecule->atommass(namd_group[i]);
+    total_charge += Node::Object()->molecule->atomcharge(namd_group[i]);
   }
   atom_groups_masses[index] = total_mass;
   atom_groups_charges[index] = total_charge;
@@ -1456,7 +1455,7 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
   }
 
   // Check that the scale factor is correctly set to zero (ComputeGlobal relies on that)x
-  Vector const gfScale = molecule->get_gridfrc_grid(volmap_id)->get_scale();
+  Vector const gfScale = Node::Object()->molecule->get_gridfrc_grid(volmap_id)->get_scale();
   if ((gfScale.x != 0.0) || (gfScale.y != 0.0) || (gfScale.z != 0.0)) {
     cvmodule->error("Error: GridForce map with numeric ID "+cvm::to_str(volmap_id)+
                     " has non-zero scale factors.\n", COLVARS_INPUT_ERROR);
@@ -1469,7 +1468,7 @@ void colvarproxy_namd::request_globalmaster_volmap(int volmap_id)
 int colvarproxy_namd::init_internal_volmap_by_id(int volmap_id)
 {
   int index = -1;
-  if ((volmap_id < 0) || (volmap_id >= molecule->numGridforceGrids)) {
+  if ((volmap_id < 0) || (volmap_id >= Node::Object()->molecule->numGridforceGrids)) {
     cvmodule->error("Error: invalid numeric ID ("+cvm::to_str(volmap_id)+") for MGridForces map.\n",
                     COLVARS_INPUT_ERROR);
     return -1;
@@ -1621,7 +1620,7 @@ int colvarproxy_namd::compute_volmap(int flags,
 {
   // Pointer to NAMD_managed object if volmap_id >= 0, internal object otherwise
   GridforceGrid *grid = volmaps_ids[index] >= 0 ?
-    molecule->get_gridfrc_grid(volmaps_ids[index]) :
+    Node::Object()->molecule->get_gridfrc_grid(volmaps_ids[index]) :
     internal_gridforce_grids_[index].get();
   // Inheritance is not possible with GridForceGrid's design
   if (grid->get_grid_type() == GridforceGrid::GridforceGridTypeFull) {
