@@ -7,6 +7,7 @@ colvars:   - C++ language version: 201703
 colvars:   - Multiple replicas: enabled (replica number 1 of 1)
 colvars:   - Lepton custom functions: available
 colvars:   - Tcl interpreter: available
+colvars:   - Volumetric map CVs: available both from NAMD and Colvars
 colvars: Redefining the Tcl "cv" command to the new script interface.
 colvars: ----------------------------------------------------------------------
 colvars: Reading new configuration from file "test.in":
@@ -297,11 +298,11 @@ colvars: Re-initialized atom group for variable "dihedral":0/1. 1 atoms: total m
 colvars: Re-initialized atom group for variable "dihedral":0/2. 1 atoms: total mass = 12.011, total charge = 0.07.
 colvars: Re-initialized atom group for variable "dihedral":0/3. 1 atoms: total mass = 12.011, total charge = 0.07.
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 98 steps, error: 9.52709e-07
+colvars:   Integrated in 98 steps, error: 8.9621e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 6.51442e-07
+colvars:   Integrated in 1 steps, error: 6.29778e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 99 steps, error: 9.9882e-07
+colvars:   Integrated in 108 steps, error: 8.95201e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 7.00889e-07
+colvars:   Integrated in 1 steps, error: 6.45153e-07
 colvars: Saving collective variables state to "test.colvars.state".

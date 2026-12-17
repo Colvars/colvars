@@ -7,6 +7,7 @@ colvars:   - C++ language version: 201703
 colvars:   - Multiple replicas: enabled (replica number 1 of 1)
 colvars:   - Lepton custom functions: available
 colvars:   - Tcl interpreter: available
+colvars:   - Volumetric map CVs: available both from NAMD and Colvars
 colvars: Redefining the Tcl "cv" command to the new script interface.
 colvars: ----------------------------------------------------------------------
 colvars: Reading new configuration from file "test.in":
@@ -314,19 +315,19 @@ colvars: Re-initialized atom group for variable "dihedral":0/2. 1 atoms: total m
 colvars: Re-initialized atom group for variable "dihedral":0/3. 1 atoms: total mass = 12.011, total charge = 0.07.
 colvars:   Initializing extended coordinate to colvar value.
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 97 steps, error: 9.14893e-07
+colvars:   Integrated in 97 steps, error: 9.80588e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 97 steps, error: 9.14893e-07
+colvars:   Integrated in 97 steps, error: 9.80588e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 6.2633e-07
+colvars:   Integrated in 1 steps, error: 6.83276e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 6.2633e-07
+colvars:   Integrated in 1 steps, error: 6.83276e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 99 steps, error: 7.75713e-07
+colvars:   Integrated in 107 steps, error: 9.48312e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 98 steps, error: 9.06861e-07
+colvars:   Integrated in 107 steps, error: 8.33952e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 5.39732e-07
+colvars:   Integrated in 1 steps, error: 6.27786e-07
 colvars:   Laplacian computation will be precomputed; precomputing will use 4.38616e-05 GB of memory.
-colvars:   Integrated in 1 steps, error: 5.7796e-07
+colvars:   Integrated in 1 steps, error: 6.34387e-07
 colvars: Saving collective variables state to "test.colvars.state".
