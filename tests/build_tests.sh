@@ -359,6 +359,8 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         "gspathcv-coordnum" \
         "gspathcv-coordnum-nodebug" \
         "aspathcv-coordnum" \
+        "gzpathcv-coordnum" \
+        "azpathcv-coordnum" \
         ; do
         create_test_dir ${colvar}_harmonic-fixed
         write_colvars_config ${colvar} harmonic-fixed
