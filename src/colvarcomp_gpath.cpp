@@ -610,6 +610,9 @@ int colvar::CVBasedPath::init(std::string const &conf)
 
 void colvar::CVBasedPath::computeDistanceToReferenceFrames(std::vector<cvm::real>& result) {
     for (size_t i_cv = 0; i_cv < cv.size(); ++i_cv) {
+        // Nested CVCs are not told when gradients are needed, and some (e.g. coordNum)
+        // would silently skip them: pass the flag on before computing the value
+        if (is_enabled(f_cvc_gradient)) cv[i_cv]->enable(f_cvc_gradient);
         cv[i_cv]->calc_value();
     }
     for (size_t i_frame = 0; i_frame < ref_cv.size(); ++i_frame) {

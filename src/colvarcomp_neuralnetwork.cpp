@@ -155,6 +155,9 @@ colvar::neuralNetwork::~neuralNetwork() {
 void colvar::neuralNetwork::calc_value() {
     x.reset();
     for (size_t i_cv = 0; i_cv < cv.size(); ++i_cv) {
+        // Nested CVCs are not told when gradients are needed, and some (e.g. coordNum)
+        // would silently skip them: pass the flag on before computing the value
+        if (is_enabled(f_cvc_gradient)) cv[i_cv]->enable(f_cvc_gradient);
         cv[i_cv]->calc_value();
         const colvarvalue& current_cv_value = cv[i_cv]->value();
         // for current nn implementation we have to assume taht types are always scaler
