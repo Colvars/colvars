@@ -34,6 +34,9 @@ struct ArithmeticPathImpl: public ArithmeticPathCV::ArithmeticPathBase<cvm::real
     template <typename T>
     void updateCVDistanceToReferenceFrames(T* obj) {
         for (size_t i_cv = 0; i_cv < obj->cv.size(); ++i_cv) {
+            // Nested CVCs are not told when gradients are needed, and some (e.g. coordNum)
+            // would silently skip them: pass the flag on before computing the value
+            if (obj->is_enabled(colvardeps::f_cvc_gradient)) obj->cv[i_cv]->enable(colvardeps::f_cvc_gradient);
             obj->cv[i_cv]->calc_value();
         }
         for (size_t i_frame = 0; i_frame < obj->ref_cv.size(); ++i_frame) {

@@ -1,0 +1,37 @@
+colvar {
+
+    name one
+
+    outputAppliedForce on
+
+    # Same as gspathcv-coordnum, but gradients are only requested later by the bias
+    gspathCV {
+        pathFile coordnum_path.txt
+        linearCombination {
+            name Q0
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group1 }
+                group2 { indexGroup group2 }
+            }
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group1 }
+                group2 { indexGroup group3 }
+            }
+        }
+        linearCombination {
+            name Q1
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group2 }
+                group2 { indexGroup group3 }
+            }
+            coordNum {
+                cutoff 8.0
+                group1 { indexGroup group3 }
+                group2 { indexGroup group4 }
+            }
+        }
+    }
+}
