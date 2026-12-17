@@ -1,0 +1,26 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+smp off
+indexFile ../Common/da.ndx
+colvar {
+  name one
+  width 0.5
+  lowerBoundary 0.0
+  upperBoundary 20.0
+  extendedLagrangian on
+  extendedFluctuation 0.5
+  extendedTimeConstant 20
+  extendedLangevinDamping 0
+  extendedTemp 300
+  outputAppliedForce on
+  distance {
+    group1 { indexGroup group1 }
+    group2 { indexGroup group2 }
+  }
+}
+abf {
+  name abf1
+  colvars one
+  fullSamples 2
+  writeCZARwindowFile on
+}
