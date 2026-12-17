@@ -27,6 +27,8 @@ All tests prefixed by `000_` re-use the same NAMD input scripts `Common/test.nam
 
 Tests numbered sequentially starting from `001` use specific NAMD scripts.
 
+Tests containing a file named `replicas` are run with that number of NAMD replicas (`+replicas`).  They require an MPI or netlrts build of NAMD, and are skipped with multicore builds.
+
 Any input files that are meant to be reused in multiple tests should be located in `Common`.
 
 ### Known issues
