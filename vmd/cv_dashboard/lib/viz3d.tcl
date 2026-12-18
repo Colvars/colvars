@@ -145,6 +145,26 @@ proc ::CVDash::Viz::_style {} {
     }
 }
 
+# Selection texts for atom indices, with ranges ("index 3 to 8 12"). VMD
+# crashes on the text of a representation above 8 kB: the atoms of large
+# scattered groups are shared between several.
+proc ::CVDash::Viz::_index_selections {ids {maxlen 4000}} {
+    set out {}
+    set t ""
+    set first ""; set last ""
+    foreach i [concat [lsort -integer -unique $ids] {{}}] {
+        if {$first ne "" && $i ne "" && $i == $last + 1} { set last $i; continue }
+        if {$first ne ""} {
+            append t " $first"
+            if {$last != $first} { append t " to $last" }
+            if {[string length $t] > $maxlen} { lappend out "index$t"; set t "" }
+        }
+        set first $i; set last $i
+    }
+    if {$t ne ""} { lappend out "index$t" }
+    return $out
+}
+
 proc ::CVDash::Viz::_addrep {m style colorid sel material} {
     variable reps
     mol representation {*}$style
@@ -195,7 +215,7 @@ proc ::CVDash::Viz::_update_reps {} {
                 set g [lmap i $g {expr {$i >= 0 ? $i : [continue]}}]
                 if {![llength $g]} { incr gi; continue }
                 set col [expr {$O(atom_colors) eq "colvar" ? [::CVDash::color_id $k] : [::CVDash::color_id [expr {$gcount}]]}]
-                _addrep $m [_style] $col "($restrict) and (index $g)" $O(material)
+                foreach sel [_index_selections $g] { _addrep $m [_style] $col "($restrict) and ($sel)" $O(material) }
                 incr gi; incr gcount
             }
         }
