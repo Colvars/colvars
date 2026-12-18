@@ -25,6 +25,7 @@
 #include "colvarbias.h"
 #include "colvars_memstream.h"
 #include "colvarcomp_torchann.h"
+#include "colvarcomp_steinhardt.h"
 #include "colvarcomp_coordnums.h"
 #include "colvar_gpu_support.h"
 
@@ -955,6 +956,7 @@ void colvar::define_component_types()
   add_component_type<spin_angle>("spin angle", "spinAngle");
   add_component_type<rmsd>("RMSD", "rmsd");
   add_component_type<gyration>("radius of gyration", "gyration");
+  add_component_type<steinhardtQ>("global Steinhardt bond-order parameter Q_l", "steinhardtQ");
   add_component_type<inertia>("moment of inertia", "inertia");
   add_component_type<inertia_z>("moment of inertia around an axis", "inertiaZ");
   add_component_type<eigenvector>("eigenvector", "eigenvector");

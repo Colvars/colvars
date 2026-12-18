@@ -20,6 +20,7 @@ COLVARSPLUGINOBJSRAW = \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_gpath.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_protein.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_rotations.o \
+	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_steinhardt.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_volmaps.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_combination.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_neuralnetwork.o \

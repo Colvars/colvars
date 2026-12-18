@@ -1,0 +1,28 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+
+    name one
+
+    outputAppliedForce on
+
+    width 0.01
+
+    steinhardtQ {
+        debugGradients on
+        atoms {
+            indexGroup heavy_atoms
+        }
+        degree 6
+        cutoff 4.0
+        exponent 12
+    }
+}
+
+harmonic {
+    colvars        one
+    centers        0.1
+    forceConstant  0.001
+}

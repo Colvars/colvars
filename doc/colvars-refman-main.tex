@@ -1445,6 +1445,7 @@ The following components implement functions with a scalar value (i.e.{} a real 
 \item \refkey{coordNum}{colvar|coordNum}: coordination number between atoms in two groups;
 \item \refkey{groupCoord}{colvar|groupCoord}: coordination number between the centers of two groups of atoms;
 \item \refkey{selfCoordNum}{colvar|selfCoordNum}: coordination number of atoms within a group;
+\item \refkey{steinhardtQ}{colvar|steinhardtQ}: global Steinhardt bond-order parameter $Q_l$ of a group of atoms;
 \item \refkey{hBond}{colvar|hBond}: hydrogen bond between two atoms;
 \item \refkey{rmsd}{colvar|rmsd}: root mean square deviation (RMSD) from a set of
   reference coordinates;
@@ -2078,6 +2079,70 @@ cutoff) to $N_{\mathtt{group1}} \times (N_{\mathtt{group1}} - 1) / 2$ (all
 distances within the cutoff).  For performance reasons,
 \texttt{group1} should be of limited size, because the cost of the
 loop over all pairs grows as $N_{\mathtt{group1}}^2$.
+
+
+
+\cvsubsubsec{\texttt{steinhardtQ}: global bond-order parameter of a group of atoms.}{sec:cvc_steinhardtQ}
+\labelkey{colvar|steinhardtQ}
+
+The \texttt{steinhardtQ~\{...\}} block defines the global bond-order parameter $Q_l$
+of Steinhardt, Nelson and Ronchetti for a group of atoms.  Every pair of atoms in the
+group is a ``bond'' $\mathbf{r}_{ij} = \mathbf{x}_{j}-\mathbf{x}_{i}$, weighted by a
+smooth switching function of its length:
+\begin{equation}
+  \label{eq:cvc_steinhardtQ}
+  Q_l \; = \; \left[ \frac{4\pi}{2l+1} \sum_{m=-l}^{l} \left| \bar{q}_{lm} \right|^{2} \right]^{1/2},
+  \qquad
+  \bar{q}_{lm} \; = \; \frac{\sum_{i<j} w(r_{ij})\, Y_{lm}(\hat{\mathbf{r}}_{ij})}{\sum_{i<j} w(r_{ij})},
+  \qquad
+  w(r) \; = \; \frac{1}{1 + (r/d_{0})^{n}}
+\end{equation}
+where $Y_{lm}$ are spherical harmonics.  The switching function $w(r)$ equals the one
+of \texttt{selfCoordNum} with \texttt{expNumer} $= n$ and \texttt{expDenom} $= 2n$,
+without its removable singularity at $r = d_0$; with these settings, \texttt{selfCoordNum}
+returns the denominator $\sum_{i<j} w(r_{ij})$.
+
+This component returns a dimensionless number between 0 and 1, which is invariant under
+translations and rotations of the group and under permutations of its atoms.  Typical
+uses are crystal nucleation and the structural transitions of clusters, \emph{e.g.}
+$Q_4$ and $Q_6$ discriminate between face-centered cubic and icosahedral packing
+($Q_4 = 0$ exactly for any arrangement with icosahedral symmetry).  Gradients are exact
+and analytical; no inverse gradients are available, so this component cannot be used
+with algorithms that require total forces, but it can be used with extended-Lagrangian
+methods.  The cost grows as $N^2$ with the number of atoms $N$, because all pairs are
+summed: \texttt{atoms} should be of limited size.
+
+\begin{cvcoptions}
+\item %
+  \dupkey{atoms}{\texttt{steinhardtQ}}{colvar|rmsd|atoms}{\texttt{rmsd} component}
+\item %
+  \labelkey{colvar|steinhardtQ|degree}
+  \key
+    {degree}{%
+    \texttt{steinhardtQ}}{%
+    Degree $l$ of the spherical harmonics}{%
+    positive integer between 1 and 16}{%
+    This keyword is required.  Commonly used values are 4 and 6.}
+\item %
+  \labelkey{colvar|steinhardtQ|cutoff}
+  \key
+    {cutoff}{%
+    \texttt{steinhardtQ}}{%
+    Bond switching distance $d_0$ (\lengthunit)}{%
+    positive decimal}{%
+    This keyword is required.  The weight of a pair is $1/2$ at $r = d_0$; a common
+    choice is a distance between the first and second minima of the radial distribution
+    function.}
+\item %
+  \labelkey{colvar|steinhardtQ|exponent}
+  \keydef
+    {exponent}{%
+    \texttt{steinhardtQ}}{%
+    Exponent $n$ of the switching function}{%
+    positive even integer}{%
+    12}{%
+    Larger values give a sharper switching function.}
+\end{cvcoptions}
 
 
 
