@@ -40,7 +40,7 @@ set selection_map {
 }
 
 set files [list llm_reference.txt]
-if { [::cv_dashboard::llm_lepton_available] eq "1" } {
+if { [::CVDash::LLM::llm_lepton_available] eq "1" } {
   lappend files llm_reference_lepton.txt
 } else {
   puts "Lepton not available: customFunction examples skipped"
@@ -59,7 +59,7 @@ foreach pass { colvar bias } {
     }
     regexp {\n\s*name\s+(\S+)} $block match name
     set ::dialogs [list]
-    ::cv_dashboard::apply_config [string map $selection_map $block]
+    if { [catch { cvdash config [string map $selection_map $block] } err] } { lappend ::dialogs $err }
     set defined [expr { $is_colvar ? [cv list] : [cv list biases] }]
     check "example $pass $name" [list [expr { $name in $defined }] $::dialogs] [list 1 {}]
   }
@@ -71,14 +71,13 @@ check_close "phi of residue 5" [dict get $values phi5] -65.12 0.01
 check_close "end-to-end distance" [dict get $values d_grid] 14.77 0.01
 
 # Reference positions comment
-set cfg [::cv_dashboard::substitute_atomselects "  # reference positions: frame last\n  refPositionsFile x.xyz\n"]
-check "frame last" [string trim [lindex [split $cfg "\n"] 1]] "refPositionsFile Colvars_ref_mol0_frame1.xyz"
+lassign [::CVDash::Config::update_selections "  # reference positions: frame last\n  refPositionsFile x.xyz\n" $::CVDash::Core::molid] cfg
+check "frame last" [string trim [lindex [split $cfg "\n"] 1]] "refPositionsFile [file join [pwd] Colvars_ref_mol0_frame1.xyz]"
 set f [open Colvars_ref_mol0_frame1.xyz]
 check "XYZ file has all atoms" [gets $f] 104
 close $f
-set ::dialogs [list]
-set cfg [::cv_dashboard::substitute_atomselects "  # reference positions: frame 7\n  refPositionsFile x.xyz\n"]
+lassign [::CVDash::Config::update_selections "  # reference positions: frame 7\n  refPositionsFile x.xyz\n" $::CVDash::Core::molid] cfg warnings
 check "missing frame: line kept" [string trim [lindex [split $cfg "\n"] 1]] "refPositionsFile x.xyz"
-check_match "missing frame: warning" "*frame \"7\"*2 frames*" $::dialogs
+check_match "missing frame: warning" "*frame \"7\"*2 frames*" $warnings
 
 finish
