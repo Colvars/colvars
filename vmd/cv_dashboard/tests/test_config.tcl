@@ -89,5 +89,17 @@ check "try: a bad one gives the error" {[string match "*x2*" [::CVDash::Core::tr
 check "try: nothing changed" {[list [cvdash text] [cvdash list colvars] [cvdash list biases] $::CVDash::Core::serial] eq $before}
 animate goto 0; set a [cvdash value g2]; animate goto 7; set b [cvdash value g2]
 check "try: the colvars used by the test stay active" {$a != $b}
+# selections of representations: ranges, and never too long for VMD
+check "index selections: ranges" {[::CVDash::Viz::_index_selections {9 3 4 5 5 7}] eq {{index 3 to 5 7 9}}}
+set ids {}; for {set i 1} {$i < [molinfo $m get numatoms]} {incr i 2} { lappend ids $i }
+set sels [::CVDash::Viz::_index_selections $ids]
+set n 0; foreach s $sels { set a [atomselect $m $s]; incr n [$a num]; $a delete }
+check "index selections: scattered atoms ([llength $sels] parts)" {$n == [llength $ids] && [::tcl::mathfunc::max {*}[lmap s $sels {string length $s}]] < 5000}
+set nrep [molinfo $m get numreps]
+::CVDash::Core::apply "colvar \{\n name scattered\n gyration \{\n atoms \{\n [::CVDash::Config::ids_line [lmap i $ids {expr {$i + 1}}]]\n \}\n \}\n\}"
+::CVDash::Viz::set_targets scattered {} {}
+::CVDash::Viz::show atoms 1; after 300; update
+check "a large group is shown without crashing VMD" {[molinfo $m get numreps] == $nrep + [llength $sels]}
+
 done
 quit
