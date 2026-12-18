@@ -10,7 +10,6 @@
 # (Sourced: VMD's -e reads a file line by line, and in a window it did not
 # get through this one read that way.)
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
-package require cvdash
 ::CVDash::_load_tk
 source [file join $::root tests prof.tcl]
 set rep [open [file join $::out profile_gui.txt] w]

@@ -1,7 +1,7 @@
 # Colvars Dashboard - the optional compiled backend (see cvdash_native.cpp).
 #   cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build native/build
-# writes cvdash/native/cvdash_native-<os>-<machine>.<ext>, which the
+# writes native/cvdash_native-<os>-<machine>.<ext>, which the
 # dashboard loads when it is there (cvdash info: native 1). Tcl 8.6 headers
 # and its stubs library are needed (TCL_INCLUDE_PATH, TCL_STUB_LIBRARY, or
 # found: Homebrew's tcl-tk@8, the system's tcl8.6-dev).
@@ -49,5 +49,5 @@ set_target_properties(cvdash_native PROPERTIES
     PREFIX ""
     OUTPUT_NAME "cvdash_native-${CVDASH_PLATFORM}"
     SUFFIX "${_ext}"
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../cvdash/native")
-message(STATUS "cvdash_native: ${CMAKE_CURRENT_SOURCE_DIR}/../cvdash/native/cvdash_native-${CVDASH_PLATFORM}${_ext}")
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+message(STATUS "cvdash_native: ${CMAKE_CURRENT_SOURCE_DIR}/cvdash_native-${CVDASH_PLATFORM}${_ext}")

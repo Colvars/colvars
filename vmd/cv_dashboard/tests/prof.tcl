@@ -5,7 +5,7 @@
 # measured once and subtracted from the self times it adds to.
 #
 #   source tests/prof.tcl
-#   prof::instrument             ;# after package require cvdash (and _load_tk)
+#   prof::instrument             ;# after cv_dashboard.tcl is sourced (and _load_tk)
 #   prof::reset
 #   ... work ...
 #   prof::report ?file? ?top?

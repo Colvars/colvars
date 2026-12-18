@@ -386,7 +386,7 @@ proc ::CVDash::Stats::_dot {a b} {
     vecdot $a $b
 }
 
-# The compiled backend: cvdash/native/cvdash_native-<os>-<machine>.<ext>,
+# The compiled backend: native/cvdash_native-<os>-<machine>.<ext>,
 # built from native/ (see its CMakeLists.txt). Used when it loads and gives
 # the sums of the Tcl code on a test series; CVDASH_NATIVE=0 turns it off.
 # native_note: why it is not used ("" when it is).
