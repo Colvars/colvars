@@ -24,7 +24,7 @@ namespace eval ::CVDash::Movie {
     variable nbatch 0
 }
 
-# The ffmpeg executable, or "": the path set in Settings (kept in the
+# The ffmpeg executable, or "": the path chosen in the movie dialog (kept in the
 # preferences), FFMPEG_BIN, PATH, then the usual places on macOS, Linux and
 # Windows.
 proc ::CVDash::Movie::ffmpeg {} {
@@ -59,8 +59,8 @@ proc ::CVDash::Movie::ffmpeg_version {path} {
 
 proc ::CVDash::Movie::no_ffmpeg {} {
     return "ffmpeg was not found. Movies need it: install it (https://ffmpeg.org/download.html; macOS:\
-        brew install ffmpeg; Linux: your package manager; Windows: winget install ffmpeg) and set its path\
-        in Analysis ▸ Settings, or in the FFMPEG_BIN environment variable"
+        brew install ffmpeg; Linux: your package manager; Windows: winget install ffmpeg) and choose it\
+        in File ▸ Export movie, or set the FFMPEG_BIN environment variable"
 }
 
 # Indices of the analysed frames the movie shows: VMD frames first..last

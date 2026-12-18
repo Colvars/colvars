@@ -2,7 +2,7 @@
 # Colvars Dashboard - the Plot options panel (right) and showing or
 # hiding the side panels
 #
-# The panel shows every setting of the current plot tab, and the settings
+# The panel shows the frames computed, every setting of the current plot tab, and the settings
 # shared by all plots. While it is shown, the short option row above the
 # plots is hidden, so that each setting has one place.
 #
@@ -16,7 +16,7 @@ namespace eval ::CVDash::GUI {
             {combo tl_avg "Running mean" {0 Off 5 "5 frames" 11 "11 frames" 25 "25 frames" 51 "51 frames" 101 "101 frames"}}
             {check tl_restraints "Restraint centres and walls"}
             {check tl_unwrap "Unwrap periodic colvars"}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
         dist {
             {combo dist_show "Show" {density "Probability density" counts "Frames per bin" pmf "Free energy (−kT ln P)"}}
@@ -25,7 +25,7 @@ namespace eval ::CVDash::GUI {
             {check dist_cum "Cumulative distribution"}
             {check dist_mean "Mean"}
             {check dist_restraints "Restraint centres and walls"}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
         pair {
             {combo pair_show "Show" {points "Points (colour: time)" density "Density" fe "Free energy (−kT ln P)"}}
@@ -36,17 +36,17 @@ namespace eval ::CVDash::GUI {
             {check pair_path "Path in time"}
             {check pair_swap "Swap the axes"}
             {check pair_restraints "Restraint centres and walls"}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
         energy {
             {check en_total "Total energy"}
             {combo x_axis "Time axis" {frame "Frames" time "Time (ps)"}}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
         forces {
             {combo fo_show "Show" {colvars "On the colvars" atoms "On the atoms (RMS, largest)"}}
             {combo x_axis "Time axis" {frame "Frames" time "Time (ps)"}}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
         corr {
             {combo corr_show "Show" {matrix "Correlation matrix" acf "Autocorrelation and τ"}}
@@ -54,7 +54,7 @@ namespace eval ::CVDash::GUI {
             {check corr_values "Values in the cells" -when {$S(corr_show) eq "matrix"}}
             {entry corr_maxlag "Longest lag (frames)" "The autocorrelations up to this lag; empty: automatic" -when {$S(corr_show) eq "acf"}}
             {combo x_axis "Lag axis" {frame "Frames" time "Time (ps)"} -when {$S(corr_show) eq "acf"}}
-            {frames win "Frames"}
+            {frames win "Frames shown"}
         }
     }
     variable optwhen {}
@@ -68,7 +68,7 @@ namespace eval ::CVDash::GUI {
     }
     variable opttips {
         tl_mode "All the selected series on one axis, or each on its own; Automatic: each on its own when their units differ"
-        x_axis "Frame numbers, or time: set the time per frame in Setup ▸ Series"
+        x_axis "Frame numbers, or time: set the time per frame above"
         tl_avg "A running mean over this many analysed frames, drawn over the series"
         tl_restraints "The centres of harmonic restraints (dashed) and the walls of harmonic walls (dotted, the side beyond them shaded) on the colvars shown"
         tl_unwrap "Dihedrals and other periodic colvars without the jumps of a full turn"
@@ -98,6 +98,8 @@ proc ::CVDash::GUI::_build_opts {} {
     pack $h.close -side right
     pack $h.title -side left -fill x -expand 1
     ::CVDash::Tip::add $h.close "Hide the plot options ($::CVDash::GUI::modlabel+Shift+O)"
+    _build_series $O
+    pack $O.series_sec -pady {0 8}
     set B [ttk::frame $O.body -style CvdHolder.TFrame]
     pack $B -side top -fill x
     foreach {key title} $tabs {

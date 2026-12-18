@@ -49,14 +49,14 @@ update
 check "window opens" {[winfo exists .cvdash] && $w eq ".cvdash"}
 wait_series
 check "the series are computed on opening" {[::CVDash::Core::has_data] && [llength [::CVDash::Core::frames]] == 100}
-check "the colvar table lists the colvars" {[.cvdash.pw.left.nb.vars.cvs.tf.t children {}] eq {c:d1 c:ang c:phi c:dv}}
-check "a vector has its components" {[.cvdash.pw.left.nb.vars.cvs.tf.t children c:dv] eq {k:dv:1 k:dv:2 k:dv:3}}
-check "the bias table" {[.cvdash.pw.left.nb.vars.bias.tf.t children {}] eq {b:h1 b:harmonicwalls1}}
+check "the colvar table lists the colvars" {[.cvdash.pw.left.cvs.tf.t children {}] eq {c:d1 c:ang c:phi c:dv}}
+check "a vector has its components" {[.cvdash.pw.left.cvs.tf.t children c:dv] eq {k:dv:1 k:dv:2 k:dv:3}}
+check "the bias table" {[.cvdash.pw.left.nb.bias.tf.t children {}] eq {b:h1 b:harmonicwalls1}}
 animate goto 12
 update; after 200; update
-set now [.cvdash.pw.left.nb.vars.cvs.tf.t set c:d1 now]
+set now [.cvdash.pw.left.cvs.tf.t set c:d1 now]
 check "the Now column follows the frame" {[near $now [measure bond {4 199} molid $m frame 12] 1e-3]}
-check "Mean and SD are shown" {[.cvdash.pw.left.nb.vars.cvs.tf.t set c:d1 mean] ne "" && [.cvdash.pw.left.nb.vars.cvs.tf.t set k:dv:2 sd] ne ""}
+check "Mean and SD are shown" {[.cvdash.pw.left.cvs.tf.t set c:d1 mean] ne "" && [.cvdash.pw.left.cvs.tf.t set k:dv:2 sd] ne ""}
 
 #--- every plot and its options
 ::CVDash::GUI::select_colvars {d1 ang}
@@ -233,7 +233,7 @@ check "3D: hide all" {[molinfo $m get numreps] == $nreps && [llength $::CVDash::
 update
 # the atoms along the gradient: one colvar, one component; put back after
 set s [atomselect $m all]; set xyz0 [$s get {x y z}]
-.cvdash.pw.left.nb.vars.cvs.tf.t selection set c:dv
+.cvdash.pw.left.cvs.tf.t selection set c:dv
 ::CVDash::GUI::animate_gradient
 check "gradient animation: a vector: one component is asked for" {[string match "Select one component of dv*" $::CVDash::GUI::S(status)]}
 ::CVDash::GUI::select_columns {dv[1] dv[2]}
@@ -248,7 +248,7 @@ check "gradient animation: done, the atoms are back" {[clock milliseconds] - $t0
 $s delete
 # a message and a long explanation in an empty plot do not overlap
 toplevel .emptyplot; pack [canvas .emptyplot.c -width 300 -height 300]; update
-::CVDash::Plot::empty .emptyplot.c "No colvars" [string repeat "Define colvars in the Variables tab. " 8]
+::CVDash::Plot::empty .emptyplot.c "No colvars" [string repeat "Define colvars with the buttons below the table. " 8]
 lassign [.emptyplot.c find all] e1 e2
 check "empty plot: the title is above the text" {[lindex [.emptyplot.c bbox $e1] 3] <= [lindex [.emptyplot.c bbox $e2] 1]}
 destroy .emptyplot
@@ -372,7 +372,7 @@ check "session: the window back" {$::CVDash::GUI::S(dist_show) eq "pmf" && [::CV
 #--- series from a script: the window keeps their frames and time per frame
 cvdash -step 2 -dt 2.5 -quiet 1
 wait_series
-check "series from a script: their step and time per frame in Setup" {$::CVDash::GUI::S(step) == 2 && $::CVDash::GUI::S(dt) == 2.5}
+check "series from a script: their step and time per frame in Options" {$::CVDash::GUI::S(step) == 2 && $::CVDash::GUI::S(dt) == 2.5}
 ::CVDash::GUI::set_appearance $::CVDash::GUI::S(ui_font) $::CVDash::GUI::S(ui_window)
 check "   still after the window is rebuilt" {[::CVDash::Core::dt] == 2.5}
 cvdash -step 1 -dt 0 -quiet 1
@@ -423,6 +423,36 @@ foreach {font theme} {16 flat 9 host 12 auto} {
     lassign [::CVDash::GUI::needed_size] nw nh
     check "appearance $font pt, $theme: the window holds its widgets" {[winfo width .cvdash] >= $nw - 2 && [winfo height .cvdash] >= $nh - 2}
 }
+# the 3D controls that apply to the colvars and the selection
+set L .cvdash.pw.left
+proc shown {x} { expr {[winfo manager $x] ne ""} }
+proc nap {ms} { after $ms {set ::napped 1}; vwait ::napped }
+::CVDash::GUI::viz_off
+::CVDash::GUI::select_colvars {}; nap 200
+check "3D: atoms and gradients always, the rest not" {[shown $L.show.atoms] && [shown $L.show.grads] && ![shown $L.show.rot] && ![shown $L.show.volmaps] && ![shown $L.show2.anim] && ![shown $L.show2.off]}
+::CVDash::GUI::select_colvars d1; nap 200
+check "3D: animation with one scalar" {[shown $L.show2.anim]}
+::CVDash::GUI::select_colvars dv; nap 200
+check "3D: not with a vector" {![shown $L.show2.anim]}
+::CVDash::GUI::select_columns {dv[2]}; nap 200
+check "3D: with one component" {[shown $L.show2.anim]}
+cvdash view atoms on; nap 200
+check "3D: Hide all when something is shown" {[shown $L.show2.off]}
+$L.show2.off invoke; nap 200
+check "3D: hidden" {![shown $L.show2.off] && !$::CVDash::Viz::O(atoms)}
+cvdash config "colvar \{\n name ori\n orientation \{\n  atoms \{ atomNumbers 1 2 3 4 5 \}\n  refPositions (0,0,0) (1,0,0) (0,1,0) (0,0,1) (1,1,0)\n \}\n\}"
+nap 300
+check "3D: rotations with a quaternion colvar" {[shown $L.show.rot] && [shown $L.nb.v3d.rot_f] && ![shown $L.nb.v3d.volmaps_f]}
+::CVDash::Core::delete ori; ::CVDash::GUI::config_changed 0; nap 200
+check "3D: and not after it" {![shown $L.show.rot] && ![shown $L.nb.v3d.rot_f]}
+# settings: Cancel restores, OK applies the units
+::CVDash::GUI::settings_dialog; update
+set key0 $::CVDash::LLM::llm_key
+set ::CVDash::LLM::llm_key changed
+::CVDash::GUI::_settings_cancel
+check "settings: Cancel restores the assistant's" {$::CVDash::LLM::llm_key eq $key0 && ![winfo exists .cvdash.settings]}
+check "status bar: frame and units" {[string match "Frame *real*" $::CVDash::GUI::S(context)]}
+check "the window fits in 800 pixels" {[lindex [::CVDash::GUI::needed_size] 1] <= 770}
 set ::CVDash::GUI::S(show_opts) 1
 ::CVDash::GUI::panels_changed
 update

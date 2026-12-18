@@ -1,10 +1,10 @@
 #
 # Colvars Dashboard - main window
 #
-# A menubar and a toolbar on top; on the left, a notebook with the
-# variables (the colvars and biases, with their values), the setup (the
-# frames of the series, the module) and the 3D view; on the right, the
-# plots, and a panel with the settings of the current plot. The series are
+# A menubar and a toolbar on top; on the left, the table of the colvars,
+# always visible, with what creates, edits and shows them in 3D, then tabs
+# for the rest (3D options, biases); on the right, the plots, and a panel
+# with the frames computed and the settings of the current plot. The series are
 # computed in the background, a few frames at a time: the window and VMD
 # stay usable, and Cancel keeps the previous series.
 #
@@ -15,7 +15,7 @@ namespace eval ::CVDash::GUI {
     array set S {
         molid -1 molname "" first 0 last -1 step 1 dt 0 auto_compute 1 track_frame 1 vmd_keys 0
         busy 0 status "Ready." readout "" progress 0 pct "" tab timeline
-        summary "" series_summary "" totals "" version "" units real units_label ""
+        summary "" series_summary "" totals "" version "" units real context ""
         x_axis frame tl_mode auto tl_avg 0 tl_restraints 1 tl_unwrap 0
         dist_show density dist_bins auto dist_T 300 dist_cum 0 dist_mean 1 dist_restraints 1
         pair_show points pair_cmap viridis pair_bins 40 pair_T 300 pair_fecap "" pair_path 0 pair_swap 0 pair_restraints 1
@@ -40,7 +40,6 @@ namespace eval ::CVDash::GUI {
     variable cvtree ""
     variable btree ""
     variable molcombo ""
-    variable implist ""
     variable leftnb ""
     variable redraw_after ""
     variable refresh_after ""
@@ -130,6 +129,9 @@ proc ::CVDash::GUI::show {} {
     }
     ttk::frame $w.sb -padding {8 0}
     ttk::label $w.sb.l -textvariable ::CVDash::GUI::S(status) -style CvdMuted.TLabel
+    ttk::label $w.sb.r -textvariable ::CVDash::GUI::S(context) -style CvdMuted.TLabel
+    ::CVDash::Tip::add $w.sb.r "VMD's frame, and the units of the configuration (Edit ▸ Settings)"
+    pack $w.sb.r -side right -fill y -padx {12 0}
     pack $w.sb.l -side left -fill y
     pack propagate $w.sb 0
     pack $w.sb -side bottom -fill x
@@ -153,6 +155,7 @@ proc ::CVDash::GUI::show {} {
     refresh_molecules
     _install_traces
     _vmd_keys
+    ::CVDash::LLM::llm_init
     config_changed 0
     series_changed
     set g $::CVDash::Session::pending_gui
@@ -322,6 +325,7 @@ proc ::CVDash::GUI::act {name} {
         save_config    save_config
         edit_all       {edit all}
         edit           {edit selected}
+        edit_cvs       {edit selected_colvars}
         new_cv         {edit new colvar}
         new_bias       {edit new bias}
         export         export_dialog
@@ -402,6 +406,8 @@ proc ::CVDash::GUI::_build_menu {} {
     $M.edit add command -label "Colvars of VMD's labels (bonds, angles, dihedrals)" -command {::CVDash::GUI::auto labels}
     $M.edit add separator
     $M.edit add command -label "Delete every colvar and bias…" -command ::CVDash::GUI::reset_module
+    $M.edit add separator
+    _menu_add $M.edit command "Settings…" -icon settings -command {::CVDash::GUI::act settings}
 
     menu $M.view -tearoff 0
     $M add cascade -label View -menu $M.view
@@ -429,8 +435,6 @@ proc ::CVDash::GUI::_build_menu {} {
         -command ::CVDash::GUI::save_prefs
     $M.ana add checkbutton -label "Follow VMD's frame" -variable ::CVDash::GUI::S(track_frame) \
         -command ::CVDash::GUI::_track_changed
-    $M.ana add separator
-    _menu_add $M.ana command "Settings…" -icon settings -command {::CVDash::GUI::act settings}
 
     menu $M.v3d -tearoff 0
     $M add cascade -label 3D -menu $M.v3d
@@ -485,20 +489,17 @@ proc ::CVDash::GUI::_build_toolbar {} {
     set k $modlabel
     _tb_toggle $f left panel_left Panel ::CVDash::GUI::S(show_left) "Show or hide the left panel ($k+Shift+L)"
     _tb_sep $f s0
-    _tb_button $f open   open    Open    "Open session… ($k+O)\nthe configuration, the series and the window as they were" {::CVDash::GUI::act open_session}
-    _tb_button $f save   save    Save    "Save session ($k+S)" {::CVDash::GUI::act save_session}
-    _tb_sep $f s1
     _tb_button $f cload  config_open "Load config" "Load a Colvars configuration file… ($k+L)" {::CVDash::GUI::act load_config}
     _tb_button $f csave  config_save "Save config" "Save the Colvars configuration…\nas a file NAMD, GROMACS, LAMMPS … read" {::CVDash::GUI::act save_config}
-    _tb_button $f newcv  new_cv  "New colvar" "New colvar… ($k+N)\nfrom a template, in the editor" {::CVDash::GUI::act new_cv}
-    _tb_button $f newb   new_bias "New bias" "New bias…\na harmonic restraint on the selected colvars, or any template" {::CVDash::GUI::act new_bias}
-    _tb_button $f edit   edit    Edit    "Edit the selected colvars and biases… (Return)\nnothing selected: the whole configuration" {::CVDash::GUI::act edit}
+    _tb_sep $f s1
+    _tb_button $f open   open    "Open session" "Open session… ($k+O)\nthe configuration, the series and the window as they were" {::CVDash::GUI::act open_session}
+    _tb_button $f save   save    "Save session" "Save session ($k+S)" {::CVDash::GUI::act save_session}
     _tb_sep $f s2
     _tb_button $f export export  Export  "Export results… ($k+E)\nthe configuration, the series and statistics (CSV), colvars.traj" {::CVDash::GUI::act export}
     _tb_button $f figure figure  Figures "Create figures… ($k+P)\nPDF, PNG, TIFF or EPS of the plots and the 3D view, and a sheet of them" {::CVDash::GUI::act figures}
     _tb_button $f movie  movie   Movie   "Export movie…\nthe plots and the 3D view following the trajectory (WebM, MP4, PNG frames)" {::CVDash::GUI::act movie}
     _tb_sep $f s3
-    _tb_button $f compute analyze Compute "Compute the series ($k+R)\nevery colvar and bias over the frames of Setup" {::CVDash::GUI::act compute}
+    _tb_button $f compute analyze Compute "Compute the series ($k+R)\nevery colvar and bias over the frames set in Options" {::CVDash::GUI::act compute}
     _tb_button $f cancel  cancel  Cancel  "Cancel (the previous series are kept)" {::CVDash::GUI::act cancel}
     $f.cancel state disabled
     canvas $f.prog -width 22 -height 22 -highlightthickness 0 -borderwidth 0
@@ -573,12 +574,14 @@ proc ::CVDash::GUI::plot_shape {} {
 
 proc ::CVDash::GUI::_build_left {} {
     variable w; variable leftnb
-    set L [ttk::frame $w.pw.left -padding {0 0 4 0}]
+    set L [ttk::frame $w.pw.left -padding {0 2 4 0}]
     $w.pw add $L -weight 0
+    _build_colvars $L
+    _build_show3d $L
     set nb [ttk::notebook $L.nb]
     set leftnb $nb
-    pack $nb -side top -fill both -expand 1
-    foreach {key title icon} {vars Variables pane_vars setup Setup pane_setup v3d "3D view" pane_3d ai AI pane_ai} {
+    pack $nb -side top -fill x -pady {8 0}
+    foreach {key title icon} {v3d "3D options" pane_3d bias Biases v3d_forces} {
         set f [ttk::frame $nb.$key -padding {6 6 6 4}]
         set img [::CVDash::Icons::get $icon 16]
         if {$img ne ""} {
@@ -587,10 +590,12 @@ proc ::CVDash::GUI::_build_left {} {
             $nb add $f -text $title
         }
     }
-    _build_vars $nb.vars
-    _build_setup $nb.setup
     _build_3d $nb.v3d
-    ::CVDash::LLM::createAssistantTab $nb.ai
+    _build_biases $nb.bias
+    # the 3D view may also be changed by the menus and by scripts (cvdash view)
+    trace remove variable ::CVDash::Viz::O write ::CVDash::GUI::_relevant_later
+    trace add variable ::CVDash::Viz::O write ::CVDash::GUI::_relevant_later
+    _relevant
 }
 
 # A titled group: a title label above an untitled labelframe, both in the
@@ -615,6 +620,20 @@ proc ::CVDash::GUI::_row {box r label widget {tip ""}} {
     if {$tip ne ""} { ::CVDash::Tip::add $box.l$r $tip; ::CVDash::Tip::add $widget $tip }
 }
 
+# A button with an icon and its name, in a row of buttons that share the width.
+proc ::CVDash::GUI::_row_button {path icon text tip cmd} {
+    ttk::button $path -text $text -takefocus 0 -command $cmd
+    set img [expr {$icon eq "" ? "" : [::CVDash::Icons::get $icon 16]}]
+    if {$img ne ""} {
+        $path configure -compound left -image [list $img disabled [::CVDash::Icons::dim $icon 16]]
+    }
+    # no minimum width: the row's buttons share the room
+    $path configure -width 0
+    pack $path -side left -padx {0 4} -fill x -expand 1
+    ::CVDash::Tip::add $path $tip
+    return $path
+}
+
 # A small button in a section's title row.
 proc ::CVDash::GUI::_head_button {path name icon text tip cmd} {
     set h ${path}_head
@@ -628,13 +647,13 @@ proc ::CVDash::GUI::_head_button {path name icon text tip cmd} {
     return $h.$name
 }
 
-proc ::CVDash::GUI::_build_vars {P} {
-    variable molcombo; variable cvtree; variable btree
-    set V ::CVDash::GUI::S
+# The molecule, the table of the colvars, and what creates and edits them.
+proc ::CVDash::GUI::_build_colvars {P} {
+    variable molcombo; variable cvtree
     set top [ttk::frame $P.top]
     pack $top -side top -fill x
     ttk::label $top.l -text "Molecule"
-    ttk::combobox $top.mol -textvariable ${V}(molname) -state readonly -width 22 \
+    ttk::combobox $top.mol -textvariable ::CVDash::GUI::S(molname) -state readonly -width 22 \
         -postcommand ::CVDash::GUI::refresh_molecules
     set molcombo $top.mol
     bind $top.mol <<ComboboxSelected>> ::CVDash::GUI::_mol_chosen
@@ -642,16 +661,11 @@ proc ::CVDash::GUI::_build_vars {P} {
     pack $top.mol -side left -fill x -expand 1
     ::CVDash::Tip::add $top.mol "The molecule the Colvars module works on. Choosing another moves the configuration to it\n(the atoms of its VMD_selection comments are written again there)."
 
-    set C [_section $P.cvs "Colvars" -padding {0 0}]
-    pack ${C}_sec -side top -fill both -expand 1 -pady {6 0}
-    _head_button $C del delete Delete "Delete the selected colvars (and their biases)" ::CVDash::GUI::delete_selected
-    _head_button $C dup duplicate Duplicate "Duplicate the selected colvars" ::CVDash::GUI::duplicate_selected
-    _head_button $C edit edit Edit "Edit the selected colvars (Return, double-click)" {::CVDash::GUI::act edit}
-    set nb [_head_button $C new new_cv "New ▾" "New colvar: from a template, or automatically" {}]
-    $nb configure -command [list ::CVDash::GUI::_new_menu $nb colvar]
+    set C [ttk::frame $P.cvs]
+    pack $C -side top -fill both -expand 1 -pady {6 0}
     set T [ttk::frame $C.tf]
     pack $T -side top -fill both -expand 1
-    set cvtree [ttk::treeview $T.t -columns {now mean sd} -show {tree headings} -selectmode extended -height 9]
+    set cvtree [ttk::treeview $T.t -columns {now mean sd} -show {tree headings} -selectmode extended -height 4]
     $cvtree heading #0 -text "Colvar"
     foreach {c t} {now "Now" mean "Mean" sd "SD"} {
         $cvtree heading $c -text $t
@@ -664,21 +678,101 @@ proc ::CVDash::GUI::_build_vars {P} {
     pack $cvtree -side left -fill both -expand 1
     bind $cvtree <a> ::CVDash::GUI::animate_gradient
     bind $cvtree <<TreeviewSelect>> ::CVDash::GUI::_on_select
-    bind $cvtree <Double-1> {if {[%W identify region %x %y] in {tree cell}} { ::CVDash::GUI::act edit }}
-    bind $cvtree <Return> {::CVDash::GUI::act edit}
+    bind $cvtree <Double-1> {if {[%W identify region %x %y] in {tree cell}} { ::CVDash::GUI::act edit_cvs }}
+    bind $cvtree <Return> {::CVDash::GUI::act edit_cvs}
     bind $cvtree <Button-3> {::CVDash::GUI::_tree_menu colvar %W %x %y %X %Y}
     if {[tk windowingsystem] eq "aqua"} { bind $cvtree <Button-2> {::CVDash::GUI::_tree_menu colvar %W %x %y %X %Y} }
     _tree_keys $cvtree
 
-    set B [_section $P.bias "Biases" -padding {0 0}]
-    pack ${B}_sec -side top -fill x -pady {6 0}
-    _head_button $B del delete Delete "Delete the selected biases" ::CVDash::GUI::delete_selected_biases
-    _head_button $B edit edit Edit "Edit the selected biases" {::CVDash::GUI::edit selected_biases}
-    set nb [_head_button $B new new_bias "New ▾" "New bias: a restraint on the selected colvars, or a template" {}]
-    $nb configure -command [list ::CVDash::GUI::_new_menu $nb bias]
-    set T [ttk::frame $B.tf]
+    set b [ttk::frame $P.act]
+    pack $b -side top -fill x -pady {6 0}
+    _row_button $b.new new_cv "New ▾" "New colvar: in the editor, from a template, or automatically" \
+        [list ::CVDash::GUI::_new_menu $b.new colvar]
+    _row_button $b.edit edit "Edit" "Edit the selected colvars (Return, double-click)" {::CVDash::GUI::act edit_cvs}
+    _row_button $b.dup duplicate "Duplicate" "Duplicate the selected colvars" ::CVDash::GUI::duplicate_selected
+    _row_button $b.del delete "Delete" "Delete the selected colvars (and their biases), or imported series" ::CVDash::GUI::delete_selected
+    set b [ttk::frame $P.add]
+    pack $b -side top -fill x -pady {4 0}
+    ttk::label $b.l -text "Add from"
+    pack $b.l -side left -padx {0 6}
+    _row_button $b.prot "" "Protein/NA" \
+        "RMSD from frame 0, radius of gyration, orientation, rotation angle and dipole\nof the protein's Cα (the nucleic acids' P and C4') atoms" {::CVDash::GUI::auto protein}
+    _row_button $b.lab "" "VMD labels" \
+        "A distance, angle or dihedral colvar for each bond, angle and dihedral label\n(Mouse ▸ Label in VMD's window: keys 2, 3, 4)" {::CVDash::GUI::auto labels}
+    _row_button $b.traj "" "colvars.traj…" \
+        "Columns of colvars.traj files written by a simulation, matched to the frames:\nthey are listed with the colvars and shown in the plots" {::CVDash::GUI::act import_traj}
+    foreach x {act.del add.traj} { pack configure $P.$x -padx 0 }
+}
+
+# What the 3D view shows of the selected colvars: the atoms and gradients;
+# the rest appears where it applies (_relevant).
+proc ::CVDash::GUI::_build_show3d {P} {
+    set f [ttk::frame $P.show]
+    pack $f -side top -fill x -pady {8 0}
+    ttk::label $f.l -text "Show in 3D"
+    pack $f.l -side left -padx {0 8}
+    foreach {k text icon tip} {
+        atoms   Atoms     v3d_atoms  "The atoms of the selected colvars"
+        grads   Gradients v3d_grads  "Arrows: the gradients of the selected colvars"
+        rot     Rotation  v3d_rot    "The rotation of the selected quaternion colvars"
+        volmaps Volmaps   v3d_volmap "Isosurfaces of the volumetric maps of the selected colvars"
+    } {
+        ttk::checkbutton $f.$k -text $text -variable ::CVDash::Viz::O($k) -command ::CVDash::GUI::viz_changed
+        set img [::CVDash::Icons::get $icon 16]
+        if {$img ne ""} { $f.$k configure -image $img -compound left }
+        ::CVDash::Tip::add $f.$k $tip
+        pack $f.$k -side left -padx {0 8}
+    }
+    set b [ttk::frame $P.show2]
+    pack $b -side top -fill x -pady {2 0}
+    ttk::button $b.anim -text "Animate gradient" -command ::CVDash::GUI::animate_gradient
+    ::CVDash::Tip::add $b.anim "Move the atoms of the selected colvar back and forth along its gradient for two seconds (A)"
+    ttk::button $b.off -text "Hide all" -command ::CVDash::GUI::viz_off
+    ::CVDash::Tip::add $b.off "Hide everything the dashboard shows in 3D"
+    # the row keeps its height when it is empty: the table does not jump
+    ttk::frame $b.strut -width 1 -height [winfo reqheight $b.anim]
+    pack $b.strut -side right
+}
+
+proc ::CVDash::GUI::_relevant_later {args} {
+    variable relevant_after
+    if {[info exists relevant_after]} { after cancel $relevant_after }
+    set relevant_after [after idle ::CVDash::GUI::_relevant]
+}
+
+# Show the 3D controls that apply now: rotations and volumetric maps when a
+# colvar has them, the animation with one scalar selected, Hide all when
+# something is shown.
+proc ::CVDash::GUI::_relevant {} {
+    variable w; variable leftnb
+    set L $w.pw.left
+    if {![winfo exists $L.show2] || ![winfo exists $leftnb.v3d.mat]} return
+    set rot 0; set vol 0
+    foreach c [::CVDash::Core::colvars] {
+        if {[catch {::CVDash::Core::colvar_info $c} ci]} continue
+        if {[dict get $ci quaternion]} { set rot 1 }
+        if {[llength [dict get $ci volmaps]]} { set vol 1 }
+    }
+    set resized 0
+    foreach {k on} [list rot $rot volmaps $vol] {
+        if {$on == ([winfo manager $L.show.$k] ne "")} continue
+        set resized 1
+        if {$on} { pack $L.show.$k -side left -padx {0 8} } else { pack forget $L.show.$k }
+        foreach x [list $leftnb.v3d.${k}_l $leftnb.v3d.${k}_f] { if {$on} { grid $x } else { grid remove $x } }
+    }
+    foreach {x on} [list anim [expr {[_gradient_target] ne ""}] off [::CVDash::Viz::enabled]] {
+        if {$on == ([winfo manager $L.show2.$x] ne "")} continue
+        if {!$on} { pack forget $L.show2.$x; continue }
+        if {$x eq "anim"} { pack $L.show2.anim -side left -padx {0 6} } else { pack $L.show2.off -side right }
+    }
+    if {$resized && [winfo ismapped $w]} { _minsize {*}[needed_size] }
+}
+
+proc ::CVDash::GUI::_build_biases {P} {
+    variable btree
+    set T [ttk::frame $P.tf]
     pack $T -side top -fill both -expand 1
-    set btree [ttk::treeview $T.t -columns {type energy cvs} -show {tree headings} -selectmode extended -height 4]
+    set btree [ttk::treeview $T.t -columns {type energy cvs} -show {tree headings} -selectmode extended -height 3]
     $btree heading #0 -text "Bias"
     foreach {c t} {type "Type" energy "Energy" cvs "Colvars"} {
         $btree heading $c -text $t
@@ -694,7 +788,16 @@ proc ::CVDash::GUI::_build_vars {P} {
     bind $btree <Button-3> {::CVDash::GUI::_tree_menu bias %W %x %y %X %Y}
     if {[tk windowingsystem] eq "aqua"} { bind $btree <Button-2> {::CVDash::GUI::_tree_menu bias %W %x %y %X %Y} }
     _tree_keys $btree
-    ttk::label $P.tot -textvariable ${V}(totals) -style CvdRead.TLabel -wraplength 300 -justify left
+    set b [ttk::frame $P.act]
+    pack $b -side top -fill x -pady {6 0}
+    _row_button $b.new new_bias "New ▾" "New bias: a restraint on the selected colvars, or a template" \
+        [list ::CVDash::GUI::_new_menu $b.new bias]
+    _row_button $b.edit edit "Edit" "Edit the selected biases (Return, double-click)" {::CVDash::GUI::edit selected_biases}
+    _row_button $b.del delete "Delete" "Delete the selected biases" ::CVDash::GUI::delete_selected_biases
+    ttk::checkbutton $b.forces -text "Show forces" -variable ::CVDash::Viz::O(forces) -command ::CVDash::GUI::viz_changed
+    ::CVDash::Tip::add $b.forces "Arrows: the forces the selected biases apply to the atoms, scaled as the gradients"
+    pack $b.forces -side left
+    ttk::label $P.tot -textvariable ::CVDash::GUI::S(totals) -style CvdRead.TLabel -wraplength 330 -justify left
     pack $P.tot -side top -fill x -pady {4 0}
 }
 
@@ -713,32 +816,31 @@ proc ::CVDash::GUI::_tree_keys {t} {
 # and would otherwise ask for ever more).
 proc ::CVDash::GUI::_tree_columns {} {
     variable cvtree; variable btree
-    set f [expr {$::CVDash::Fonts::size / 12.0}]
     set rh [expr {[font metrics CvdUI -linespace] + 6}]
+    set num [expr {[font measure CvdUI "-1.23e-05"] + 8}]
+    set name [expr {[font measure CvdUI "protein_orientation_angle"] + 40}]
     if {[winfo exists $cvtree]} {
-        $cvtree column #0 -width [expr {int(118 * $f)}] -minwidth [expr {int(80 * $f)}]
-        foreach {c wd} {now 64 mean 60 sd 52} {
-            $cvtree column $c -width [expr {int(round($wd * $f))}] -minwidth [expr {int(round($wd * $f * 0.8))}]
-        }
+        $cvtree column #0 -width $name -minwidth [expr {$name / 2}]
+        foreach c {now mean sd} { $cvtree column $c -width $num -minwidth $num }
         set T [winfo parent $cvtree]
         pack propagate $T 0
-        $T configure -width [expr {int(308 * $f) + 16}] -height [expr {10 * $rh + 8}]
+        $T configure -width [expr {$name + 3 * $num + 20}] -height [expr {8 * $rh + 8}]
     }
     if {[winfo exists $btree]} {
-        $btree column #0 -width [expr {int(112 * $f)}] -minwidth [expr {int(70 * $f)}]
-        foreach {c wd} {type 76 energy 58 cvs 62} {
-            $btree column $c -width [expr {int(round($wd * $f))}] -minwidth [expr {int(round($wd * $f * 0.7))}]
-        }
+        $btree column #0 -width [expr {$name / 2}] -minwidth [expr {$name / 3}]
+        $btree column type -width [expr {[font measure CvdUI "harmonicwalls"] + 12}] -minwidth [expr {$name / 3}]
+        $btree column energy -width $num -minwidth $num
+        $btree column cvs -width [expr {$name * 2 / 3}] -minwidth [expr {$name / 3}]
         set T [winfo parent $btree]
         pack propagate $T 0
-        $T configure -width [expr {int(308 * $f) + 16}] -height [expr {5 * $rh + 8}]
+        $T configure -width [expr {$name + 3 * $num}] -height [expr {4 * $rh + 8}]
     }
 }
 
-proc ::CVDash::GUI::_build_setup {P} {
-    variable implist; variable units_names
+# The frames the series are computed for (Options panel, all plots).
+proc ::CVDash::GUI::_build_series {P} {
     set V ::CVDash::GUI::S
-    set A [_section $P.series "Series" -padding {6 4}]
+    set A [_section $P.series "Frames computed" -padding {6 4}]
     pack ${A}_sec -side top -fill x
     set fr [ttk::frame $A.fr]
     ttk::spinbox $fr.first -from 0 -to 1e9 -increment 1 -width 5 -textvariable ${V}(first)
@@ -756,54 +858,14 @@ proc ::CVDash::GUI::_build_setup {P} {
     bind $tf.dt <Return> ::CVDash::GUI::_dt_changed
     bind $tf.dt <FocusOut> ::CVDash::GUI::_dt_changed
     _row $A 1 "Time" $tf "The time between two trajectory frames, for time axes in ps"
-    ttk::checkbutton $A.auto -text "Compute when the configuration changes" -variable ${V}(auto_compute) -command ::CVDash::GUI::save_prefs
+    ttk::checkbutton $A.auto -text "Compute after each change" -variable ${V}(auto_compute) -command ::CVDash::GUI::save_prefs
     grid $A.auto -row 2 -column 0 -columnspan 2 -sticky w -pady 1
     ttk::checkbutton $A.track -text "Follow VMD's frame" -variable ${V}(track_frame) -command ::CVDash::GUI::_track_changed
     grid $A.track -row 3 -column 0 -columnspan 2 -sticky w -pady 1
     ::CVDash::Tip::add $A.track "The values of the tables, the plots' markers and the 3D view follow the frame VMD shows"
-    set b [ttk::frame $A.b]
-    ttk::button $b.go -text "Compute" -command {::CVDash::GUI::act compute}
-    pack $b.go -side left
-    grid $b -row 4 -column 0 -columnspan 2 -sticky w -pady {4 2}
-    ttk::label $A.sum -textvariable ${V}(series_summary) -style CvdMuted.TLabel -wraplength 270 -justify left
-    grid $A.sum -row 5 -column 0 -columnspan 2 -sticky w
+    ttk::label $A.sum -textvariable ${V}(series_summary) -style CvdMuted.TLabel -wraplength 230 -justify left
+    grid $A.sum -row 4 -column 0 -columnspan 2 -sticky w
     grid columnconfigure $A 1 -weight 1
-
-    set M [_section $P.mod "Colvars module" -padding {6 4}]
-    pack ${M}_sec -side top -fill x -pady {6 0}
-    _combo $M.units ${V}(units) $units_names ::CVDash::GUI::_units_chosen
-    _row $M 0 "Units" $M.units "The unit system of the configuration: lengths and energies (and so force constants).\nNAMD and VMD use real; GROMACS gromacs; LAMMPS any of them."
-    set b [ttk::frame $M.b]
-    ttk::button $b.load -text "Load…" -command {::CVDash::GUI::act load_config}
-    ttk::button $b.save -text "Save…" -command {::CVDash::GUI::act save_config}
-    ttk::button $b.edit -text "Edit all…" -command {::CVDash::GUI::act edit_all}
-    pack $b.load $b.save $b.edit -side left -padx {0 4}
-    grid $b -row 1 -column 0 -columnspan 2 -sticky w -pady {4 2}
-    ::CVDash::Tip::add $b.load "Read a Colvars configuration file (colvars.in, .colvars …): its colvars and biases are added"
-    ::CVDash::Tip::add $b.save "Write the configuration, with its comments, for NAMD, GROMACS, LAMMPS or VMD"
-    ttk::label $M.ver -textvariable ${V}(version_label) -style CvdMuted.TLabel -wraplength 270 -justify left
-    grid $M.ver -row 2 -column 0 -columnspan 2 -sticky w
-    grid columnconfigure $M 1 -weight 1
-
-    set N [_section $P.auto "New colvars" -padding {6 4}]
-    pack ${N}_sec -side top -fill x -pady {6 0}
-    ttk::button $N.prot -text "Protein and nucleic acids" -command {::CVDash::GUI::auto protein}
-    ttk::button $N.lab -text "VMD's labels" -command {::CVDash::GUI::auto labels}
-    grid $N.prot $N.lab -row 0 -sticky w -padx {0 4} -pady 1
-    ::CVDash::Tip::add $N.prot "RMSD from frame 0, radius of gyration, orientation, rotation angle and dipole\nof the protein's Cα (the nucleic acids' P and C4') atoms"
-    ::CVDash::Tip::add $N.lab "A distance, angle or dihedral colvar for each bond, angle and dihedral label\n(Mouse ▸ Label in VMD's window: keys 2, 3, 4)"
-
-    set I [_section $P.imp "Imported series" -padding {6 4}]
-    pack ${I}_sec -side top -fill x -pady {6 0}
-    set implist [listbox $I.list -height 3 -exportselection 0 -activestyle none -borderwidth 1 -relief solid -highlightthickness 0]
-    grid $I.list -row 0 -column 0 -columnspan 2 -sticky ew
-    set b [ttk::frame $I.b]
-    ttk::button $b.add -text "Import colvars.traj…" -command {::CVDash::GUI::act import_traj}
-    ttk::button $b.rm -text "Remove" -command ::CVDash::GUI::remove_import
-    pack $b.add $b.rm -side left -padx {0 4}
-    grid $b -row 1 -column 0 -columnspan 2 -sticky w -pady {4 0}
-    ::CVDash::Tip::add $b.add "Columns of colvars.traj files written by a simulation, matched to the frames:\nthey are listed with the colvars and shown in the plots"
-    grid columnconfigure $I 0 -weight 1
 }
 
 proc ::CVDash::GUI::_combo {path var mapping {cmd ""}} {
@@ -830,97 +892,55 @@ proc ::CVDash::GUI::_combo_set {path var mapping cmd} {
 
 proc ::CVDash::GUI::_build_3d {P} {
     set V ::CVDash::Viz::O
-    set sections {
-        atoms  "Atoms"            v3d_atoms
-        grads  "Gradients"        v3d_grads
-        forces "Bias forces"      v3d_forces
-        rot    "Rotations"        v3d_rot
-        vol    "Volumetric maps"  v3d_volmap
-    }
-    foreach {key title icon} $sections {
-        set X [_section $P.$key $title -padding {6 3}]
-        set img [::CVDash::Icons::get $icon 16]
-        if {$img ne ""} { $P.${key}_title configure -image $img -compound left }
-        pack ${X}_sec -side top -fill x -pady {0 5}
-    }
-    set X $P.atoms
-    ttk::checkbutton $X.on -text "The atoms of the selected colvars" -variable ${V}(atoms) -command ::CVDash::GUI::viz_changed
-    grid $X.on -row 0 -column 0 -columnspan 2 -sticky w
-    _combo $X.st ${V}(atom_style) $::CVDash::Viz::styles ::CVDash::GUI::viz_changed
-    _row $X 1 "Style" $X.st
-    set f [ttk::frame $X.f]
-    ttk::spinbox $f.r -from 0.1 -to 5 -increment 0.1 -width 4 -textvariable ${V}(atom_radius) -command ::CVDash::GUI::viz_changed
-    _combo $f.c ${V}(atom_colors) {group "a colour per group" colvar "the colvar's colour"} ::CVDash::GUI::viz_changed
-    pack $f.r $f.c -side left -padx {0 4}
-    _row $X 2 "Size" $f "Radius of the spheres (Å), and their colours: each atom group its own, or the colvar's (as in the plots)"
-    ttk::entry $X.re -textvariable ${V}(restrict) -width 16
-    foreach ev {<Return> <FocusOut>} { bind $X.re $ev ::CVDash::GUI::viz_changed }
-    _row $X 3 "Only in" $X.re "Show only the atoms in this selection (for example: not hydrogen)"
-    grid columnconfigure $X 1 -weight 1
-
-    set X $P.grads
-    ttk::checkbutton $X.on -text "Arrows of the selected colvars' gradients" -variable ${V}(grads) -command ::CVDash::GUI::viz_changed
-    grid $X.on -row 0 -column 0 -columnspan 2 -sticky w
-    set f [ttk::frame $X.f]
-    ttk::radiobutton $f.n -text "longest" -value norm -variable ${V}(grad_mode) -command ::CVDash::GUI::viz_changed
+    set changed ::CVDash::GUI::viz_changed
+    set f [ttk::frame $P.st]
+    _combo $f.s ${V}(atom_style) $::CVDash::Viz::styles $changed
+    ttk::spinbox $f.r -from 0.1 -to 5 -increment 0.1 -width 4 -textvariable ${V}(atom_radius) -command $changed
+    pack $f.s -side left -fill x -expand 1 -padx {0 4}
+    pack $f.r -side left
+    ::CVDash::Tip::add $f.r "Radius of the spheres (Å)"
+    _row $P 0 "Atoms" $f "How the atoms are drawn, and the radius of the spheres (Å)"
+    _combo $P.col ${V}(atom_colors) {group "a colour per group" colvar "the colvar's colour"} $changed
+    _row $P 1 "Colours" $P.col "Each atom group its own colour, or the colvar's (as in the plots)"
+    ttk::entry $P.re -textvariable ${V}(restrict) -width 16
+    foreach ev {<Return> <FocusOut>} { bind $P.re $ev $changed }
+    _row $P 2 "Only in" $P.re "Show only the atoms in this selection (for example: not hydrogen)"
+    set f [ttk::frame $P.ar]
+    ttk::radiobutton $f.n -text "longest" -value norm -variable ${V}(grad_mode) -command $changed
     ttk::entry $f.ne -textvariable ${V}(grad_norm) -width 4
     ttk::label $f.u -text "Å"
-    ttk::radiobutton $f.s -text "×" -value scale -variable ${V}(grad_mode) -command ::CVDash::GUI::viz_changed
+    ttk::radiobutton $f.s -text "×" -value scale -variable ${V}(grad_mode) -command $changed
     ttk::entry $f.se -textvariable ${V}(grad_scale) -width 4
-    pack $f.n $f.ne $f.u $f.s $f.se -side left -padx {0 3}
-    foreach e [list $f.ne $f.se] { foreach ev {<Return> <FocusOut>} { bind $e $ev ::CVDash::GUI::viz_changed } }
-    _row $X 1 "Arrows" $f "The longest arrow this long (Å), or every vector scaled by a factor\n(gradients: Å per width of the colvar; forces: Å per energy/Å)"
-    set g [ttk::frame $X.g]
-    ttk::spinbox $g.r -from 0.05 -to 2 -increment 0.05 -width 4 -textvariable ${V}(arrow_radius) -command ::CVDash::GUI::viz_changed
-    ttk::button $g.anim -text "Move along it" -command ::CVDash::GUI::animate_gradient
-    pack $g.r -side left
-    pack $g.anim -side left -padx {8 0}
-    _row $X 2 "Radius" $g
-    ::CVDash::Tip::add $g.anim "Move the atoms of the selected colvar back and forth along its gradient for two seconds"
-    grid columnconfigure $X 1 -weight 1
-
-    set X $P.forces
-    ttk::checkbutton $X.on -text "Arrows of the selected biases' forces" -variable ${V}(forces) -command ::CVDash::GUI::viz_changed
-    grid $X.on -row 0 -column 0 -columnspan 2 -sticky w
-    ::CVDash::Tip::add $X.on "The forces each bias applies to the atoms (select biases in the Variables tab);\nthe arrows are scaled as the gradients"
-
-    set X $P.rot
-    ttk::checkbutton $X.on -text "Rotation of the selected quaternion colvars" -variable ${V}(rot) -command ::CVDash::GUI::viz_changed
-    grid $X.on -row 0 -column 0 -columnspan 2 -sticky w
-    set f [ttk::frame $X.f]
-    ttk::spinbox $f.s -from 0.1 -to 10 -increment 0.1 -width 4 -textvariable ${V}(rot_scale) -command ::CVDash::GUI::viz_changed
+    ttk::label $f.lr -text "radius"
+    ttk::spinbox $f.r -from 0.05 -to 2 -increment 0.05 -width 4 -textvariable ${V}(arrow_radius) -command $changed
+    pack $f.n $f.ne $f.u $f.s $f.se $f.lr $f.r -side left -padx {0 3}
+    foreach e [list $f.ne $f.se] { foreach ev {<Return> <FocusOut>} { bind $e $ev $changed } }
+    _row $P 3 "Arrows" $f "Gradients and forces: the longest arrow this long (Å), or every vector scaled by a factor\n(gradients: Å per width of the colvar; forces: Å per energy/Å)"
+    ttk::combobox $P.mat -state readonly -width 12 -values [material list] -textvariable ${V}(material)
+    bind $P.mat <<ComboboxSelected>> $changed
+    _row $P 4 "Material" $P.mat
+    # rows shown only when a colvar has a rotation or a map (_relevant)
+    set f [ttk::frame $P.rot_f]
+    ttk::spinbox $f.s -from 0.1 -to 10 -increment 0.1 -width 4 -textvariable ${V}(rot_scale) -command $changed
     ttk::combobox $f.c -state readonly -width 8 -values [colorinfo colors] -textvariable ${V}(rot_color)
-    bind $f.c <<ComboboxSelected>> ::CVDash::GUI::viz_changed
-    _combo $f.at ${V}(rot_at) {centre "at the atoms" origin "at the origin"} ::CVDash::GUI::viz_changed
+    bind $f.c <<ComboboxSelected>> $changed
+    _combo $f.at ${V}(rot_at) {centre "at the atoms" origin "at the origin"} $changed
     pack $f.s $f.c $f.at -side left -padx {0 4}
-    _row $X 1 "Size" $f
-    grid columnconfigure $X 1 -weight 1
-
-    set X $P.vol
-    ttk::checkbutton $X.on -text "Isosurfaces of the maps of the selected colvars" -variable ${V}(volmaps) -command ::CVDash::GUI::viz_changed
-    grid $X.on -row 0 -column 0 -columnspan 2 -sticky w
-    set f [ttk::frame $X.f]
-    ttk::spinbox $f.l -from 0 -to 1 -increment 0.05 -width 4 -textvariable ${V}(vol_level) -command ::CVDash::GUI::viz_changed
+    ttk::label $P.rot_l -text "Rotation"
+    ::CVDash::Tip::add $P.rot_l "Size, colour and place of the rotation's axis and arms"
+    grid $P.rot_l $P.rot_f -row 5 -sticky w -padx {0 6} -pady 1
+    set f [ttk::frame $P.volmaps_f]
+    ttk::spinbox $f.l -from 0 -to 1 -increment 0.05 -width 4 -textvariable ${V}(vol_level) -command $changed
     ttk::label $f.u -text "of the range; images"
     pack $f.l $f.u -side left -padx {0 3}
     foreach a {x y z} {
-        ttk::checkbutton $f.$a -text $a -variable ${V}(vol_$a) -command ::CVDash::GUI::viz_changed
+        ttk::checkbutton $f.$a -text $a -variable ${V}(vol_$a) -command $changed
         pack $f.$a -side left
     }
-    _row $X 1 "Level" $f "The contour level as a fraction of the map's range, and periodic images along x, y, z"
-    grid columnconfigure $X 1 -weight 1
-
-    set f [ttk::frame $P.mat]
-    pack $f -side top -fill x
-    ttk::label $f.l -text "Material"
-    ttk::combobox $f.c -state readonly -width 12 -values [material list] -textvariable ${V}(material)
-    bind $f.c <<ComboboxSelected>> ::CVDash::GUI::viz_changed
-    ttk::button $f.off -text "Hide all" -command ::CVDash::GUI::viz_off
-    pack $f.l $f.c -side left -padx {0 6}
-    pack $f.off -side right
-    ttk::label $P.note -style CvdMuted.TLabel -wraplength 270 -justify left \
-        -text "The 3D view shows the colvars and biases selected in the Variables tab, and follows the trajectory. The dashboard deletes only its own graphics and representations."
-    pack $P.note -side top -fill x -pady {8 0}
+    ttk::label $P.volmaps_l -text "Volmaps"
+    ::CVDash::Tip::add $P.volmaps_l "The contour level as a fraction of the map's range, and periodic images along x, y, z"
+    grid $P.volmaps_l $P.volmaps_f -row 6 -sticky w -padx {0 6} -pady 1
+    grid columnconfigure $P 1 -weight 1
 }
 
 #---------------------------------------------------------------------------
@@ -1034,8 +1054,8 @@ proc ::CVDash::GUI::_show_hint {key} {
     set S(readout) [dict get {
         timeline "click = go to that frame · scroll = zoom · drag = move · double-click = all frames · ← → move the frame"
         dist     "click = go to the frame with that value · the red marks: the current values"
-        pair     "click = go to the nearest frame · select two colvars (or components) in the Variables tab"
-        energy   "the biases selected in the Variables tab (or all), and their total · click = go to that frame"
+        pair     "click = go to the nearest frame · select two colvars (or components) in the table"
+        energy   "the biases selected in the Biases tab (or all), and their total · click = go to that frame"
         forces   "the force the biases apply to the selected colvars, or to the atoms · click = go to that frame"
         corr     "click a cell = the two colvars in the 2D plot · Plot options ▸ Show: autocorrelations"
     } $key]
@@ -1229,7 +1249,7 @@ proc ::CVDash::GUI::_fmt {v} {
 # Rebuild the tables: the colvars (vectors with their components, then the
 # imported columns) and the biases; the selection is kept.
 proc ::CVDash::GUI::populate {} {
-    variable cvtree; variable btree; variable implist
+    variable cvtree; variable btree
     if {![winfo exists $cvtree]} return
     set sel [$cvtree selection]
     set bsel [$btree selection]
@@ -1282,12 +1302,7 @@ proc ::CVDash::GUI::populate {} {
     if {[llength $keep]} { $cvtree selection set $keep }
     set keep [lmap it $bsel {expr {[$btree exists $it] ? $it : [continue]}}]
     if {[llength $keep]} { $btree selection set $keep }
-    if {[winfo exists $implist]} {
-        $implist delete 0 end
-        foreach e [::CVDash::Core::imports] {
-            $implist insert end "[dict get $e tag]: [llength [dict get $e names]] columns, every [dict get $e stride] rows"
-        }
-    }
+    _relevant
     update_stats
     update_now
 }
@@ -1339,6 +1354,7 @@ proc ::CVDash::GUI::update_now {} {
     if {![winfo exists $cvtree]} return
     if {[catch {::CVDash::Core::now} now]} {
         set S(totals) "The module could not be updated: $now"
+        status $S(totals)
         return
     }
     dict for {c v} [dict get $now colvars] {
@@ -1367,16 +1383,15 @@ proc ::CVDash::GUI::update_now {} {
     set t ""
     if {[llength [::CVDash::Core::biases]]} {
         set eu [::CVDash::Core::unit_of energy]
-        set t "Frame $f: bias energy [_fmt [dict get $now energy]] $eu"
+        set t "Bias energy [_fmt [dict get $now energy]] $eu"
         set fr [dict get $now forces]
         if {[llength $fr] == 3} {
             lassign $fr rms mx id
             append t "; atomic forces RMS [_fmt $rms], largest [_fmt $mx] (atom index $id) $eu/[::CVDash::Core::unit_of length]"
         }
-    } elseif {$f >= 0} {
-        set t "Frame $f."
     }
     set S(totals) $t
+    set S(context) "[expr {$f >= 0 ? "Frame $f  ·  " : ""}][dict get $::CVDash::GUI::units_names [::CVDash::Core::units]]"
 }
 
 # The selection: colvars, series columns, biases.
@@ -1482,6 +1497,7 @@ proc ::CVDash::GUI::_selection_changed {} {
         status "[llength $cvs] colvars selected."
     }
     ::CVDash::Viz::set_targets $cvs [selected_biases] [_selected_comps]
+    _relevant
     redraw
 }
 
@@ -1588,7 +1604,7 @@ proc ::CVDash::GUI::config_changed {{recompute 1}} {
 proc ::CVDash::GUI::series_changed {} {
     variable w; variable S
     if {![winfo exists $w]} return
-    # the frames and time per frame of the series in Setup (they may come
+    # the frames and time per frame of the series in Options (they may come
     # from a script: cvdash -dt 2.0), so that the window keeps them
     if {[::CVDash::Core::has_data]} {
         foreach k {first last step dt} { set S($k) [dict get $::CVDash::Core::analysis $k] }
@@ -1761,6 +1777,11 @@ proc ::CVDash::GUI::edit {what args} {
             if {![llength $names]} { ::CVDash::Editor::open all; return }
             ::CVDash::Editor::open objects $names
         }
+        selected_colvars {
+            set names [selected_colvars]
+            if {![llength $names]} { status "Select colvars in the table first (the whole configuration: Edit ▸ Edit the whole configuration)."; return }
+            ::CVDash::Editor::open objects $names
+        }
         selected_biases {
             set names [selected_biases]
             if {![llength $names]} { status "Select biases in the table first."; return }
@@ -1805,7 +1826,11 @@ proc ::CVDash::GUI::_confirm {msg {detail ""}} {
 }
 
 proc ::CVDash::GUI::delete_selected {} {
+    variable cvtree
     set names [selected_colvars]
+    set imported [lmap it [$cvtree selection] {expr {[string match i:* $it] ? [string range $it 2 end] : [continue]}}]
+    foreach tag $imported { remove_import $tag }
+    if {[llength $imported] && ![llength $names]} return
     if {![llength $names]} { status "Select colvars in the table first."; return }
     set deps {}
     foreach c $names { foreach b [::CVDash::Core::biases_of $c] { if {$b ni $deps} { lappend deps $b } } }
@@ -1999,9 +2024,9 @@ proc ::CVDash::GUI::viz_changed {} {
     if {![::CVDash::_finite $::CVDash::Viz::O(vol_level)]} { set ::CVDash::Viz::O(vol_level) 0.5 }
     ::CVDash::Viz::set_targets [selected_colvars] [selected_biases] [_selected_comps]
     if {($::CVDash::Viz::O(atoms) || $::CVDash::Viz::O(grads) || $::CVDash::Viz::O(rot) || $::CVDash::Viz::O(volmaps)) && ![llength [selected_colvars]]} {
-        status "Select colvars in the Variables tab: the 3D view shows the selected ones."
+        status "Select colvars in the table: the 3D view shows the selected ones."
     } elseif {$::CVDash::Viz::O(forces) && ![llength [selected_biases]]} {
-        status "Select biases in the Variables tab: their forces are shown."
+        status "Select biases in the Biases tab: their forces are shown."
     }
 }
 
@@ -2017,38 +2042,56 @@ proc ::CVDash::GUI::focus {} {
     if {[catch {::CVDash::Viz::focus $cvs} err]} { status $err }
 }
 
-proc ::CVDash::GUI::animate_gradient {} {
+# The scalar the gradient animation applies to: {colvar component}, or "" when
+# the selection is not one scalar colvar or one component. why: the reason.
+proc ::CVDash::GUI::_gradient_target {{why_var ""}} {
+    if {$why_var ne ""} { upvar 1 $why_var why }
     set cvs [selected_colvars]
-    if {[llength $cvs] != 1} { status "Select one colvar (or one component of a vector colvar)."; return }
+    set why "Select one colvar (or one component of a vector colvar)."
+    if {[llength $cvs] != 1} { return "" }
     set c [lindex $cvs 0]
     set cs [_selected_comps]
     set comps [expr {[dict exists $cs $c] ? [dict get $cs $c] : {}}]
-    set comp 0
-    if {[llength $comps] == 1} {
-        set comp [lindex $comps 0]
-    } elseif {[llength $comps] || (![catch {cv colvar $c value} v] && [llength $v] > 1)} {
-        status "Select one component of $c."
-        return
-    }
-    if {[catch {::CVDash::Viz::animate_gradient [lindex $cvs 0] $comp} err]} { status "The gradient cannot be shown: $err" }
+    if {[llength $comps] == 1} { return [list $c [lindex $comps 0]] }
+    if {[catch {::CVDash::Core::colvar_info $c} ci]} { set why "$c was not built."; return "" }
+    if {[llength $comps] || [dict get $ci dim] > 1} { set why "Select one component of $c."; return "" }
+    list $c 0
+}
+
+proc ::CVDash::GUI::animate_gradient {} {
+    set target [_gradient_target why]
+    if {$target eq ""} { status $why; return }
+    if {[catch {::CVDash::Viz::animate_gradient {*}$target} err]} { status "The gradient cannot be shown: $err" }
 }
 
 #---------------------------------------------------------------------------
 # Dialogs
 #---------------------------------------------------------------------------
 
-proc ::CVDash::GUI::settings_dialog {} {
-    variable w; variable S; variable E; variable window_names
+# Units, appearance, and the provider of the AI assistant. OK applies,
+# Cancel leaves everything as it was.
+proc ::CVDash::GUI::settings_dialog {{parent ""}} {
+    variable w; variable S; variable E; variable window_names; variable units_names
     set d $w.settings
     if {[winfo exists $d]} { raise $d; return }
-    array set E [list font $S(ui_font) win $S(ui_window) theme $S(ui_theme) ffmpeg $S(ffmpeg_path)]
+    array set E [list font $S(ui_font) win $S(ui_window) theme $S(ui_theme) units [::CVDash::Core::units]]
+    set E(llm) [::CVDash::LLM::llm_settings_get]
     toplevel $d
     wm title $d "Colvars Dashboard settings"
-    wm transient $d $w
+    wm transient $d [expr {$parent eq "" ? $w : $parent}]
+    wm protocol $d WM_DELETE_WINDOW ::CVDash::GUI::_settings_cancel
     set f [ttk::frame $d.f -padding 12]
     pack $f -fill both -expand 1
-    set A [_section $f.app "Appearance" -padding {8 6}]
-    pack ${A}_sec -side top -fill x
+    set l [ttk::frame $f.l]
+    set U [_section $l.units "Colvars units" -padding {8 6}]
+    pack ${U}_sec -side top -fill x
+    _combo $U.units ::CVDash::GUI::E(units) $units_names {#}
+    _row $U 0 "Units" $U.units "The unit system of the configuration: lengths and energies (and so force constants).\nNAMD and VMD use real; GROMACS gromacs; LAMMPS any of them."
+    ttk::label $U.ver -textvariable ::CVDash::GUI::S(version_label) -style CvdMuted.TLabel -wraplength 270 -justify left
+    grid $U.ver -row 1 -column 0 -columnspan 2 -sticky w
+    grid columnconfigure $U 1 -weight 1
+    set A [_section $l.app "Appearance" -padding {8 6}]
+    pack ${A}_sec -side top -fill x -pady {10 0}
     ttk::spinbox $A.font -from 8 -to 24 -increment 1 -width 4 -textvariable ::CVDash::GUI::E(font)
     _row $A 0 "Text size (pt)" $A.font
     grid configure $A.font -sticky w
@@ -2061,41 +2104,32 @@ proc ::CVDash::GUI::settings_dialog {} {
     _combo $A.th ::CVDash::GUI::E(theme) $tn {#}
     _row $A 2 "Theme" $A.th
     grid columnconfigure $A 1 -weight 1
-    set X [_section $f.prog "Programs" -padding {8 6}]
-    pack ${X}_sec -side top -fill x -pady {10 0}
-    set xf [ttk::frame $X.ff]
-    ttk::entry $xf.e -textvariable ::CVDash::GUI::E(ffmpeg) -width 30
-    ttk::button $xf.b -text "Browse…" -command [list ::CVDash::GUI::_browse_ffmpeg $d]
-    pack $xf.e -side left -fill x -expand 1
-    pack $xf.b -side left -padx {4 0}
-    set found [::CVDash::Movie::ffmpeg]
-    _row $X 0 "ffmpeg" $xf "For movies. Empty: found automatically ([expr {$found eq "" ? "not found" : $found}])"
-    set gs [::CVDash::Figures::ghostscript]
-    ttk::label $X.gs -text [expr {$gs eq "" ? "Ghostscript: not found (figures: EPS only; no movies of plots)" : "Ghostscript: $gs"}] -style CvdMuted.TLabel
-    grid $X.gs -row 1 -column 0 -columnspan 2 -sticky w
-    grid columnconfigure $X 1 -weight 1
+    set ai [ttk::frame $f.ai]
+    ::CVDash::LLM::createAssistantTab $ai
+    grid $l $ai -row 0 -sticky new
+    grid configure $ai -padx {14 0}
     set b [ttk::frame $f.b]
-    pack $b -side top -fill x -pady {12 0}
+    grid $b -row 1 -column 0 -columnspan 2 -sticky ew -pady {12 0}
     ttk::button $b.ok -text "OK" -command ::CVDash::GUI::_settings_apply
-    ttk::button $b.cancel -text "Cancel" -command [list destroy $d]
+    ttk::button $b.cancel -text "Cancel" -command ::CVDash::GUI::_settings_cancel
     pack $b.cancel $b.ok -side right -padx {6 0}
     ::CVDash::Theme::style_tree $d
-    bind $d <Return> ::CVDash::GUI::_settings_apply
-    bind $d <Escape> [list destroy $d]
+    # (Return in the fields of the AI assistant checks the connection)
+    foreach x [list $A.font $A.win $A.th $U.units $b.ok] { bind $x <Return> ::CVDash::GUI::_settings_apply }
+    bind $d <Escape> ::CVDash::GUI::_settings_cancel
 }
-proc ::CVDash::GUI::_browse_ffmpeg {parent} {
-    variable E
-    set f [tk_getOpenFile -parent $parent -title "The ffmpeg program"]
-    if {$f ne ""} { set E(ffmpeg) $f }
+proc ::CVDash::GUI::_settings_cancel {} {
+    variable E; variable w
+    ::CVDash::LLM::llm_settings_set $E(llm)
+    destroy $w.settings
 }
 proc ::CVDash::GUI::_settings_apply {} {
     variable E; variable S; variable w
     set d $w.settings
-    set ff [string trim $E(ffmpeg)]
-    if {$ff ne "" && [catch {::CVDash::Movie::ffmpeg_version $ff} err]} { _error "ffmpeg: $err" $d; return }
-    set S(ffmpeg_path) $ff
     if {[catch {set_appearance $E(font) $E(win) $E(theme)} err]} { _error $err $d; return }
+    set units $E(units)
     destroy $d
+    if {$units ne [::CVDash::Core::units]} { set S(units) $units; _units_chosen }
 }
 
 # Open a web page in the system's browser.
@@ -2129,13 +2163,13 @@ proc ::CVDash::GUI::help {} {
         h "What it does\n" \
         {} "The Colvars Dashboard edits the collective variables (colvars) and biases of VMD's Colvars module, and shows their values: at the current frame in the tables, over the trajectory in the plots, and on the structure in the 3D view. The module computes everything; the dashboard never interprets the configuration itself.\n" \
         h "Define colvars\n" \
-        {} "Variables ▸ Colvars ▸ New (or $m+N): a template in the editor, colvars of the protein, or of VMD's labels (bonds, angles and dihedrals picked with Mouse ▸ Label). The editor inserts atoms from a selection, a representation or labels, with an option to keep them up to date. Apply is all or nothing: if the module refuses the text, its error is shown and the previous configuration is kept. Files: File ▸ Load / Save Colvars configuration.\n" \
+        {} "New ▾ below the table of the colvars (or $m+N): a template in the editor; Add from: colvars of the protein or nucleic acids, or of VMD's labels (bonds, angles and dihedrals picked with Mouse ▸ Label). The editor inserts atoms from a selection, a representation or labels, with an option to keep them up to date. Apply is all or nothing: if the module refuses the text, its error is shown and the previous configuration is kept. Files: Load config and Save config. The units are in Edit ▸ Settings.\n" \
         h "Biases\n" \
-        {} "Variables ▸ Biases ▸ New: a harmonic restraint centred on the selected colvars' current values, or any template (walls, metadynamics, ABF …). Their energies are in the table and the Bias energy plot; the forces they apply, in the Forces plot and as arrows in 3D.\n" \
+        {} "Biases tab ▸ New ▾: a harmonic restraint centred on the selected colvars' current values, or any template (walls, metadynamics, ABF …). Their energies are in the table and the Bias energy plot; the forces they apply, in the Forces plot and as arrows in 3D.\n" \
         h "Series and plots\n" \
-        {} "Setup ▸ Series: the frames to compute. The series are computed in the background whenever the configuration changes (or with Compute, $m+R). Time series: the selected colvars over time, with restraint centres (dashed) and walls (dotted); scroll to zoom, drag to move, double-click for all frames. Distribution: histograms, or free energy −kT ln P. 2D: two colvars against each other (points by time, density or free energy). Bias energy, Forces, and Correlation (the matrix of every pair; autocorrelations with the correlation time τ and the effective number of samples). Clicking a plot moves VMD to that frame; the arrow keys step through frames.\n" \
+        {} "The plots show the colvars selected in the table (or all). Options ▸ Frames computed: the frames, and the time between them. The series are computed in the background whenever the configuration changes (or with Compute, $m+R). Time series: the selected colvars over time, with restraint centres (dashed) and walls (dotted); scroll to zoom, drag to move, double-click for all frames. Distribution: histograms, or free energy −kT ln P. 2D: two colvars against each other (points by time, density or free energy). Bias energy, Forces, and Correlation (the matrix of every pair; autocorrelations with the correlation time τ and the effective number of samples). Clicking a plot moves VMD to that frame; the arrow keys step through frames.\n" \
         h "3D view\n" \
-        {} "The atom groups of the selected colvars, their gradients as arrows, the forces of the selected biases, the rotation of quaternion colvars, and the isosurfaces of volumetric maps. The drawing follows the trajectory. Move along the gradient shakes the atoms along it. Focus centres the view on the selection.\n" \
+        {} "Show in 3D, below the table: the atom groups of the selected colvars, their gradients as arrows, the forces of the selected biases, the rotation of quaternion colvars, and the isosurfaces of volumetric maps. The drawing follows the trajectory. Animate gradient moves the atoms along it. Sizes and colours are in the 3D options tab. Focus centres the view on the selection.\n" \
         h "Files\n" \
         {} "Sessions (File ▸ Save session) keep the configuration, the series and the window. Export writes the configuration, the series and statistics (CSV), histograms, a colvars.traj file and metadata. Figures and movies of the plots and the 3D view need Ghostscript and ffmpeg. Import colvars.traj files shows a simulation's own output next to the colvars.\n" \
         h "Keys\n" \
