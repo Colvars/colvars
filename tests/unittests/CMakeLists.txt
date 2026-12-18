@@ -21,6 +21,20 @@ foreach(CMD
   add_dependencies(${CMD} link_files)
 endforeach()
 
+# Two copies of the FK bias, with k-d trees from 32 kernels up and without them
+foreach(FK_COPY tree scan)
+  add_library(fk_kdtree_${FK_COPY} OBJECT fk_kdtree_run.cpp)
+  target_include_directories(fk_kdtree_${FK_COPY} PRIVATE ${COLVARS_SOURCE_DIR}/src ${COLVARS_STUBS_DIR})
+  target_link_libraries(fk_kdtree_${FK_COPY} PRIVATE colvars)
+  target_compile_definitions(fk_kdtree_${FK_COPY} PRIVATE
+    colvarbias_fk=colvarbias_fk_${FK_COPY} FK_RUN=fk_run_${FK_COPY})
+endforeach()
+target_compile_definitions(fk_kdtree_tree PRIVATE FK_KDTREE_MIN_KERNELS=32)
+target_compile_definitions(fk_kdtree_scan PRIVATE FK_KDTREE_MIN_KERNELS=1000000000)
+add_executable(fk_kdtree fk_kdtree.cpp $<TARGET_OBJECTS:fk_kdtree_tree> $<TARGET_OBJECTS:fk_kdtree_scan>)
+target_link_libraries(fk_kdtree PRIVATE colvars colvars_stubs)
+add_test(NAME fk_kdtree COMMAND fk_kdtree)
+
 if(COLVARS_TCL)
   add_executable(embedded_tcl embedded_tcl.cpp)
   target_link_libraries(embedded_tcl PRIVATE colvars)
