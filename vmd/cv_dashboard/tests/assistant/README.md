@@ -1,6 +1,6 @@
-# Colvars Dashboard tests
+# Tests of the AI assistant of the Dashboard
 
-These tests cover the AI assistant of the Dashboard (`cv_dashboard_llm.tcl`) and the
+These tests cover the AI assistant of the Dashboard (`lib/llm.tcl`, `lib/llm_gui.tcl`) and the
 editor features it relies on. They are not installed with the plugin.
 
 ## Without VMD
@@ -14,7 +14,6 @@ runs, in a plain Tcl shell (Tcl 8.6):
 - `test_llm_api.tcl`: requests and responses for the three API formats (Anthropic,
   OpenAI-compatible, native Ollama), model lists, Ollama context window size, detection of
   truncated input, choice of the API key.
-- `test_config_names.tcl`: names of the colvars and biases defined in a configuration.
 - `test_llm_transport.tcl`: requests to a mock server (`mock_llm_server.py`, needs
   `python3`), through `curl` and through Tcl's `http` package (used without `curl`):
   replies, errors, timeout, cancellation, model lists, Ollama context window, warning
