@@ -659,7 +659,7 @@ proc ::CVDash::GUI::_build_vars {P} {
     bind $top.mol <<ComboboxSelected>> ::CVDash::GUI::_mol_chosen
     pack $top.l -side left -padx {0 6}
     pack $top.mol -side left -fill x -expand 1
-    ::CVDash::Tip::add $top.mol "The molecule the Colvars module works on. Choosing another moves the configuration to it\n(its auto-updating selections are made again there)."
+    ::CVDash::Tip::add $top.mol "The molecule the Colvars module works on. Choosing another moves the configuration to it\n(the atoms of its VMD_selection comments are written again there)."
 
     set C [_section $P.cvs "Colvars" -padding {0 0}]
     pack ${C}_sec -side top -fill both -expand 1 -pady {6 0}
