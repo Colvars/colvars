@@ -161,6 +161,47 @@ update
 set k [::CVDash::Core::frame_to_sample [molinfo $m get frame]]
 lassign [cvdash series d1] - dv
 check "distribution click: a frame with a small value" {[lindex $dv $k] <= [::CVDash::Stats::quantile [lsort -real $dv] 0.1]}
+# (the series plotted first, with periodic values as on the axis)
+proc dist_rank {} {
+    lassign [::CVDash::Plots::_dist_order $::c] ks vs
+    lsearch -exact $ks [::CVDash::Core::frame_to_sample [molinfo $::m get frame]]
+}
+focus -force $c; update
+event generate $c <Home>; update
+check "distribution keys: Home, the lowest value" {[dist_rank] == 0}
+set seen {}; set vals {}
+for {set i 0} {$i < 100} {incr i} {
+    set f [molinfo $m get frame]
+    lappend seen $f
+    set v [lindex [::CVDash::Core::values [lindex $::CVDash::Plots::hit($c,dist) 0 0]] [::CVDash::Core::frame_to_sample $f]]
+    lassign $::CVDash::Plots::hit($c,dist) - lo hi - - - per period
+    if {$per} { set v [::CVDash::Stats::wrap $v $period [expr {($lo + $hi) / 2.0}]] }
+    lappend vals $v
+    event generate $c <Right>; update
+}
+check "distribution keys: Right, every frame in the order of the values" \
+    {[llength [lsort -unique $seen]] == 100 && $vals eq [lsort -real $vals] && $seen ne [lsort -integer $seen]}
+check "distribution keys: stops at the highest value" {[molinfo $m get frame] == [lindex $seen end]}
+event generate $c <Shift-Left>; update
+check "distribution keys: Shift+Left, 10 values down" {[dist_rank] == 89}
+event generate $c <End>; update
+check "distribution keys: End, the highest value" {[dist_rank] == 99}
+# a range of frames that does not contain the current one
+set ::CVDash::GUI::S(win_from) 20; set ::CVDash::GUI::S(win_to) 60
+animate goto 80
+::CVDash::GUI::redraw; update
+set v80 [lindex [::CVDash::Core::values [lindex $::CVDash::Plots::hit($c,dist) 0 0]] 80]
+lassign $::CVDash::Plots::hit($c,dist) - lo hi - - - per period
+if {$per} { set v80 [::CVDash::Stats::wrap $v80 $period [expr {($lo + $hi) / 2.0}]] }
+lassign [::CVDash::Plots::_dist_order $c] ks vs
+set below [llength [lmap v $vs {expr {$v <= $v80 ? $v : [continue]}}]]
+event generate $c <Right>; update
+check "distribution keys: from a frame outside the range, the next value" {[dist_rank] == min($below, [llength $ks] - 1)}
+animate goto 80; update
+event generate $c <Left>; update
+check "distribution keys: from a frame outside the range, the value before" {[dist_rank] == max($below - 1, 0)}
+set ::CVDash::GUI::S(win_from) ""; set ::CVDash::GUI::S(win_to) ""
+::CVDash::GUI::redraw; update
 ::CVDash::GUI::select_colvars {d1 ang}
 ::CVDash::GUI::show_tab pair
 update

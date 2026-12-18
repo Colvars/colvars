@@ -19,7 +19,7 @@ replace those of the previous versions; the menu item and the `cv_dashboard` com
 
 The editor can generate configurations from a plain-language description, using
 a large language model (Anthropic, OpenAI, Google AI Studio, Mistral, DeepSeek, any OpenAI-compatible server, or a local
-model through Ollama or llama.cpp). Choose the provider and model in the settings (Edit ▸ Settings, or the button in the editor's AI tab); type the API key there, or set
+model through Ollama or llama.cpp). Choose the provider and model in the settings (Settings in the toolbar, or in the editor's AI tab); type the API key there, or set
 it in the provider's environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`). Online providers require the `curl` program; local
 servers (`http://` addresses) also work without it.
 When the Dashboard starts, the first provider that answers is selected: a local Ollama or llama.cpp

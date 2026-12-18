@@ -511,6 +511,7 @@ proc ::CVDash::GUI::_build_toolbar {} {
     _tb_sep $f s5
     _tb_button $f focus  focus   Focus   "Focus the 3D view on the selected colvars' atoms" {::CVDash::GUI::act focus}
     _tb_sep $f s6
+    _tb_button $f settings settings Settings "Settings…\nunits, appearance, AI model" {::CVDash::GUI::act settings}
     _tb_button $f help   help    Help    "Quick guide" {::CVDash::GUI::act help}
     _tb_toggle $f opts panel_right Options ::CVDash::GUI::S(show_opts) "Show or hide the plot options ($k+Shift+O)"
     pack $f.opts -side right
@@ -983,7 +984,7 @@ proc ::CVDash::GUI::_build_right {} {
             bind $f.c <Button-4> [list ::CVDash::GUI::_wheel $key %W %x %y 120]
             bind $f.c <Button-5> [list ::CVDash::GUI::_wheel $key %W %x %y -120]
         }
-        _frame_keys $f.c
+        _frame_keys $f.c [expr {$key eq "dist" ? "step_value" : "step_frame"}]
         _build_tab_opts $key $o
     }
     bind $nb <<NotebookTabChanged>> ::CVDash::GUI::_tab_changed
@@ -995,16 +996,16 @@ proc ::CVDash::GUI::_build_right {} {
 }
 
 # Keys that move VMD's frame (on the plots): arrows (Shift: 10, Ctrl or
-# Cmd: 50), Home, End.
-proc ::CVDash::GUI::_frame_keys {c} {
+# Cmd: 50), Home, End. step: step_frame, or step_value (distribution).
+proc ::CVDash::GUI::_frame_keys {c {step step_frame}} {
     variable mod
     foreach {k d} {Left -1 Right 1} {
-        bind $c <$k> [list ::CVDash::GUI::step_frame $d]
-        bind $c <Shift-$k> [list ::CVDash::GUI::step_frame [expr {10 * $d}]]
-        bind $c <$mod-$k> [list ::CVDash::GUI::step_frame [expr {50 * $d}]]
+        bind $c <$k> [list ::CVDash::GUI::$step $d]
+        bind $c <Shift-$k> [list ::CVDash::GUI::$step [expr {10 * $d}]]
+        bind $c <$mod-$k> [list ::CVDash::GUI::$step [expr {50 * $d}]]
     }
-    bind $c <Home> {::CVDash::GUI::step_frame start}
-    bind $c <End> {::CVDash::GUI::step_frame end}
+    bind $c <Home> [list ::CVDash::GUI::$step start]
+    bind $c <End> [list ::CVDash::GUI::$step end]
     bind $c <a> ::CVDash::GUI::animate_gradient
 }
 
@@ -1042,6 +1043,14 @@ proc ::CVDash::GUI::step_frame {d} {
     animate goto $f
 }
 
+# The same on the distribution: through the frames in the order of their
+# values of the first colvar shown.
+proc ::CVDash::GUI::step_value {d} {
+    variable w
+    set f [::CVDash::Plots::step_dist $w.pw.right.nb.dist.c $d]
+    if {$f >= 0} { goto_frame $f }
+}
+
 # Only the selected plot tab shows its name; the others show their icon.
 proc ::CVDash::GUI::_tab_labels {} {
     variable w; variable tabs
@@ -1058,7 +1067,7 @@ proc ::CVDash::GUI::_show_hint {key} {
     variable S
     set S(readout) [dict get {
         timeline "click = go to that frame · scroll = zoom · drag = move · double-click = all frames · ← → move the frame"
-        dist     "click = go to the frame with that value · the red marks: the current values"
+        dist     "click = the frame with that value · ← → = next lower or higher value · red: current values"
         pair     "click = go to the nearest frame · select two colvars (or components) in the table"
         energy   "the biases selected in the Biases tab (or all), and their total · click = go to that frame"
         forces   "the force the biases apply to the selected colvars, or to the atoms · click = go to that frame"
@@ -2172,7 +2181,7 @@ proc ::CVDash::GUI::help {} {
         h "Biases\n" \
         {} "Biases tab ▸ New ▾: a harmonic restraint centred on the selected colvars' current values, or any template (walls, metadynamics, ABF …). Their energies are in the table and the Bias energy plot; the forces they apply, in the Forces plot and as arrows in 3D.\n" \
         h "Series and plots\n" \
-        {} "The plots show the colvars selected in the table (or all). Options ▸ Frames computed: the frames, and the time between them. The series are computed in the background whenever the configuration changes (or with Compute, $m+R). Time series: the selected colvars over time, with restraint centres (dashed) and walls (dotted); scroll to zoom, drag to move, double-click for all frames. Distribution: histograms, or free energy −kT ln P. 2D: two colvars against each other (points by time, density or free energy). Bias energy, Forces, and Correlation (the matrix of every pair; autocorrelations with the correlation time τ and the effective number of samples). Clicking a plot moves VMD to that frame; the arrow keys step through frames.\n" \
+        {} "The plots show the colvars selected in the table (or all). Options ▸ Frames computed: the frames, and the time between them. The series are computed in the background whenever the configuration changes (or with Compute, $m+R). Time series: the selected colvars over time, with restraint centres (dashed) and walls (dotted); scroll to zoom, drag to move, double-click for all frames. Distribution: histograms, or free energy −kT ln P. 2D: two colvars against each other (points by time, density or free energy). Bias energy, Forces, and Correlation (the matrix of every pair; autocorrelations with the correlation time τ and the effective number of samples). Clicking a plot moves VMD to that frame; the arrow keys step through frames (on the distribution, in the order of the values of the first colvar).\n" \
         h "3D view\n" \
         {} "Show in 3D, below the table: the atom groups of the selected colvars, their gradients as arrows, the forces of the selected biases, the rotation of quaternion colvars, and the isosurfaces of volumetric maps. The drawing follows the trajectory. Animate colvar moves the atoms along the gradient. Sizes and colours are in the 3D options tab. Focus centres the view on the selection.\n" \
         h "Files\n" \
