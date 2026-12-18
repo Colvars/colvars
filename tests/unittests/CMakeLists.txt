@@ -9,6 +9,7 @@ foreach(CMD
     read_xyz_traj
     parse_error
     fatal_error
+    restraint_init_errors
     empty_group_ref_positions
     reflection
     ui_estimator
