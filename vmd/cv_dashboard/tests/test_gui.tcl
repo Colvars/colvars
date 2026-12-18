@@ -445,6 +445,29 @@ nap 300
 check "3D: rotations with a quaternion colvar" {[shown $L.show.rot] && [shown $L.nb.v3d.rot_f] && ![shown $L.nb.v3d.volmaps_f]}
 ::CVDash::Core::delete ori; ::CVDash::GUI::config_changed 0; nap 200
 check "3D: and not after it" {![shown $L.show.rot] && ![shown $L.nb.v3d.rot_f]}
+# running mean: a second line for each series, on one axis or on several
+::CVDash::GUI::show_tab timeline
+::CVDash::GUI::select_colvars {d1 ang}; nap 200
+foreach mode {overlay stacked} {
+    set ::CVDash::GUI::S(tl_mode) $mode
+    foreach a {0 11} { set ::CVDash::GUI::S(tl_avg) $a; ::CVDash::GUI::redraw; set nl($a) [llength [[canvas_of timeline] find withtag series]] }
+    check "running mean: $mode" {$nl(0) == 2 && $nl(11) == 4}
+}
+set ::CVDash::GUI::S(tl_mode) auto; set ::CVDash::GUI::S(tl_avg) 0
+# double-click: a colvar is edited, the empty part of the table makes a new one
+set T $L.cvs.tf.t
+proc dbl {x y} { foreach i {1 2} { event generate $::T <ButtonPress-1> -x $x -y $y; event generate $::T <ButtonRelease-1> -x $x -y $y }; update }
+wm deiconify .cvdash; update
+destroy .cvdash.editor; nap 400
+foreach it [$T children {}] { $T item $it -open 0 }
+$T see c:d1; update
+lassign [$T bbox c:d1] bx by bw bh
+dbl [expr {$bx + 60}] [expr {$by + $bh / 2}]
+check "double-click on a colvar: edited" {[winfo exists .cvdash.editor] && $::CVDash::Editor::mode ne "new"}
+destroy .cvdash.editor; nap 600
+dbl 60 [expr {[winfo height $T] - 5}]
+check "double-click on the empty part: new colvar ([$T identify region 60 [expr {[winfo height $T] - 5}]])" {[winfo exists .cvdash.editor] && $::CVDash::Editor::mode eq "new"}
+destroy .cvdash.editor
 # settings: Cancel restores, OK applies the units
 ::CVDash::GUI::settings_dialog; update
 set key0 $::CVDash::LLM::llm_key

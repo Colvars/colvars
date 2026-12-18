@@ -30,8 +30,8 @@ The Dashboard follows the principles of Diego Gomes's plugins DihedralView and D
   on errors; the dashboard deletes only its own graphics and
   representations; the view of every molecule is kept when the module reads
   its configuration again; the biases' `apply_force` is restored after the
-  forces of one bias are drawn; atom coordinates are restored after *Move
-  along the gradient*.
+  forces of one bias are drawn; atom coordinates are restored after *Animate
+  colvar*.
 - **Responsive.** The series are computed, and export runs, about 50 ms at
   a time; the tables and plot markers that follow the trajectory are
   refreshed at most every 120 ms. The autocorrelation behind τ is computed,
