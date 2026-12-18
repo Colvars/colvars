@@ -451,19 +451,13 @@ proc ::CVDash::Plots::_timeline_overlay {c ids items k0 k1} {
     lassign [::CVDash::Plot::area $c] x0 y0 x1 y1
     foreach r $marks { _restraint_line $c $r $ids "" [expr {[llength $ids] == 1}] }
     set w [lw]
-    set avg [S tl_avg]
     set k 0
     foreach id $ids {
         lassign [style_of $id $k] col dash
         set m [::CVDash::Core::meta $id]
         set per [expr {[dict get $m periodic] && ![S tl_unwrap]}]
         set ys [dict get $data $id]
-        if {[string is integer -strict $avg] && $avg > 1 && !$per} {
-            _series_line $c $xs $ys [::CVDash::Cmap::tint $col 0.6] $dash 1 0 360 series
-            _series_line $c $xs [::CVDash::Stats::running_mean $ys $avg] $col $dash [expr {$w * 1.5}] 0 360 series
-        } else {
-            _series_line $c $xs $ys $col $dash $w $per [expr {[dict exists $m period] ? [dict get $m period] : 360}] series
-        }
+        _series_mean $c $c $xs $ys $col $dash $w $per [expr {[dict exists $m period] ? [dict get $m period] : 360}]
         incr k
     }
     legend $c $items
@@ -560,7 +554,7 @@ proc ::CVDash::Plots::_timeline_stacked {c ids items k0 k1} {
         if {[S tl_restraints]} { foreach r [restraints $id] { _restraint_line $c [concat $r $id] $ids $sub } }
         set m [::CVDash::Core::meta $id]
         set per [expr {[dict get $m periodic] && ![S tl_unwrap]}]
-        _series_line_in $c $sub $xs $ys $col $dash $w $per [expr {[dict exists $m period] ? [dict get $m period] : 360}]
+        _series_mean $c $sub $xs $ys $col $dash $w $per [expr {[dict exists $m period] ? [dict get $m period] : 360}]
         set u [unit_of $id]
         $c create text [expr {$x0 + 5}] [expr {$y0 + 3}] -anchor nw -text "[label_of $id][expr {$u ne "" ? " ($u)" : ""}]" \
             -font CvdSmall -fill $col -tags label
@@ -583,6 +577,17 @@ proc ::CVDash::Plots::_timeline_stacked {c ids items k0 k1} {
     legend $c $items
     set hit($c,time) $areas
     set hit($c,timeline) [list $ids $k0 $k1 stacked]
+}
+# A series in the plot or strip `key`; with a running mean, the mean over the
+# series in a lighter colour (not for wrapped periodic series).
+proc ::CVDash::Plots::_series_mean {c key xs ys col dash width periodic period} {
+    set avg [S tl_avg]
+    if {[string is integer -strict $avg] && $avg > 1 && !$periodic} {
+        _series_line_in $c $key $xs $ys [::CVDash::Cmap::tint $col 0.6] $dash 1 0 $period
+        _series_line_in $c $key $xs [::CVDash::Stats::running_mean $ys $avg] $col $dash [expr {$width * 1.5}] 0 $period
+        return
+    }
+    _series_line_in $c $key $xs $ys $col $dash $width $periodic $period
 }
 proc ::CVDash::Plots::_series_line_in {c key xs ys col dash width periodic period} {
     if {$periodic} {

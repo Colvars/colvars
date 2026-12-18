@@ -166,7 +166,7 @@ Here are the steps for a quick first tour of the Dashboard:
 
 Alternately, use the automatic colvars: the ``Add from'' buttons below the table.
 
-Now, double-clicking on a colvar in the table opens it in the editor, where you can modify it to reflect interesting geometric properties of the system.
+Now, double-clicking on a colvar in the table opens it in the editor (double-clicking on the empty part of the table creates a new one), where you can modify it to reflect interesting geometric properties of the system.
 The power of the collective variables approach lies in the variety of geometric functions (``components'') and their combinations.
 The editor window provides a number of helpers to make it easy and quick to define the most relevant variables.
 See section \ref{sec:dashboard_config_editor} for details.
@@ -360,7 +360,7 @@ Controls for rotations and volumetric maps appear when a colvar uses them, and t
   They are drawn as arrows, rescaled either so that the longest has the specified length in \AA, or by a specified factor divided by the colvar's \texttt{width} parameter (1 by default, see~\ref{sec:colvar_grid_params}).
   This use of \texttt{width} makes it easier to compare the gradients of collective variables that are not commensurate.
   The scaling factor has the unit $\text{\AA} * L / (cv / width)$, where $L$ is the current length unit, and $cv$ represents the natural unit of the collective variable.
-  \item \emph{Animate gradient} (or the A key) animates the atoms of one colvar, back and forth along its gradient.
+  \item \emph{Animate colvar} (or the A key) animates the atoms of one colvar, back and forth along its gradient.
   This shows the motion that the variable describes more clearly than arrows do.
   For a vector variable, select one of its components in the table.
   The coordinates are restored at the end of the animation.

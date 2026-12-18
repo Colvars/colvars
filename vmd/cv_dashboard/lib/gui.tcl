@@ -445,7 +445,7 @@ proc ::CVDash::GUI::_build_menu {} {
     }
     $M.v3d add command -label "Hide all" -command ::CVDash::GUI::viz_off
     $M.v3d add separator
-    $M.v3d add command -label "Move the atoms along the gradient" -accelerator A -command ::CVDash::GUI::animate_gradient
+    $M.v3d add command -label "Animate the selected colvar" -accelerator A -command ::CVDash::GUI::animate_gradient
     $M.v3d add checkbutton -label "Use the dashboard's keys in VMD's 3D window (arrows, Home, End, A)" \
         -variable ::CVDash::GUI::S(vmd_keys) -command ::CVDash::GUI::_vmd_keys_changed
     _menu_add $M.v3d command "Focus on the selected colvars" -icon focus -command {::CVDash::GUI::act focus}
@@ -678,7 +678,12 @@ proc ::CVDash::GUI::_build_colvars {P} {
     pack $cvtree -side left -fill both -expand 1
     bind $cvtree <a> ::CVDash::GUI::animate_gradient
     bind $cvtree <<TreeviewSelect>> ::CVDash::GUI::_on_select
-    bind $cvtree <Double-1> {if {[%W identify region %x %y] in {tree cell}} { ::CVDash::GUI::act edit_cvs }}
+    bind $cvtree <Double-1> {
+        # (the empty part is also in the region "tree" or "cell")
+        if {[%W identify region %x %y] ni {heading separator}} {
+            ::CVDash::GUI::act [expr {[%W identify row %x %y] eq "" ? "new_cv" : "edit_cvs"}]
+        }
+    }
     bind $cvtree <Return> {::CVDash::GUI::act edit_cvs}
     bind $cvtree <Button-3> {::CVDash::GUI::_tree_menu colvar %W %x %y %X %Y}
     if {[tk windowingsystem] eq "aqua"} { bind $cvtree <Button-2> {::CVDash::GUI::_tree_menu colvar %W %x %y %X %Y} }
@@ -686,7 +691,7 @@ proc ::CVDash::GUI::_build_colvars {P} {
 
     set b [ttk::frame $P.act]
     pack $b -side top -fill x -pady {6 0}
-    _row_button $b.new new_cv "New ▾" "New colvar: in the editor, from a template, or automatically" \
+    _row_button $b.new new_cv "New ▾" "New colvar: in the editor (or double-click below the last colvar), from a template, or automatically" \
         [list ::CVDash::GUI::_new_menu $b.new colvar]
     _row_button $b.edit edit "Edit" "Edit the selected colvars (Return, double-click)" {::CVDash::GUI::act edit_cvs}
     _row_button $b.dup duplicate "Duplicate" "Duplicate the selected colvars" ::CVDash::GUI::duplicate_selected
@@ -725,7 +730,7 @@ proc ::CVDash::GUI::_build_show3d {P} {
     }
     set b [ttk::frame $P.show2]
     pack $b -side top -fill x -pady {2 0}
-    ttk::button $b.anim -text "Animate gradient" -command ::CVDash::GUI::animate_gradient
+    ttk::button $b.anim -text "Animate colvar" -command ::CVDash::GUI::animate_gradient
     ::CVDash::Tip::add $b.anim "Move the atoms of the selected colvar back and forth along its gradient for two seconds (A)"
     ttk::button $b.off -text "Hide all" -command ::CVDash::GUI::viz_off
     ::CVDash::Tip::add $b.off "Hide everything the dashboard shows in 3D"
@@ -955,7 +960,7 @@ proc ::CVDash::GUI::_build_right {} {
     pack $nb -side top -fill both -expand 1
     foreach {key title} $tabs {
         set f [ttk::frame $nb.$key]
-        set img [::CVDash::Icons::get tab_$key 16]
+        set img [::CVDash::Icons::get tab_$key 24]
         if {$img ne ""} {
             $nb add $f -text $title -image $img -compound left
         } else {
@@ -1521,7 +1526,7 @@ proc ::CVDash::GUI::_tree_menu {kind t x y X Y} {
             $m add command -label "Focus in 3D" -command {::CVDash::GUI::act focus}
             $m add checkbutton -label "Show its atoms" -variable ::CVDash::Viz::O(atoms) -command ::CVDash::GUI::viz_changed
             $m add checkbutton -label "Show its gradient" -variable ::CVDash::Viz::O(grads) -command ::CVDash::GUI::viz_changed
-            $m add command -label "Move the atoms along its gradient" -command ::CVDash::GUI::animate_gradient
+            $m add command -label "Animate it (along its gradient)" -command ::CVDash::GUI::animate_gradient
             $m add separator
             $m add command -label "Copy its configuration" -command ::CVDash::GUI::copy_selected
             $m add command -label "Print its values to the console" -command ::CVDash::GUI::print_selected
@@ -2169,11 +2174,11 @@ proc ::CVDash::GUI::help {} {
         h "Series and plots\n" \
         {} "The plots show the colvars selected in the table (or all). Options ▸ Frames computed: the frames, and the time between them. The series are computed in the background whenever the configuration changes (or with Compute, $m+R). Time series: the selected colvars over time, with restraint centres (dashed) and walls (dotted); scroll to zoom, drag to move, double-click for all frames. Distribution: histograms, or free energy −kT ln P. 2D: two colvars against each other (points by time, density or free energy). Bias energy, Forces, and Correlation (the matrix of every pair; autocorrelations with the correlation time τ and the effective number of samples). Clicking a plot moves VMD to that frame; the arrow keys step through frames.\n" \
         h "3D view\n" \
-        {} "Show in 3D, below the table: the atom groups of the selected colvars, their gradients as arrows, the forces of the selected biases, the rotation of quaternion colvars, and the isosurfaces of volumetric maps. The drawing follows the trajectory. Animate gradient moves the atoms along it. Sizes and colours are in the 3D options tab. Focus centres the view on the selection.\n" \
+        {} "Show in 3D, below the table: the atom groups of the selected colvars, their gradients as arrows, the forces of the selected biases, the rotation of quaternion colvars, and the isosurfaces of volumetric maps. The drawing follows the trajectory. Animate colvar moves the atoms along the gradient. Sizes and colours are in the 3D options tab. Focus centres the view on the selection.\n" \
         h "Files\n" \
         {} "Sessions (File ▸ Save session) keep the configuration, the series and the window. Export writes the configuration, the series and statistics (CSV), histograms, a colvars.traj file and metadata. Figures and movies of the plots and the 3D view need Ghostscript and ffmpeg. Import colvars.traj files shows a simulation's own output next to the colvars.\n" \
         h "Keys\n" \
-        {} "In the tables: Return edit, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. $m+1 … $m+6 the plots, F5 refresh.\n" \
+        {} "In the tables: Return or double-click edit, double-click in the empty part of the colvar table: new colvar, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. $m+1 … $m+6 the plots, F5 refresh.\n" \
         h "Scripting\n" \
         code "cvdash config \$text   ;# or: cvdash load colvars.in\ncvdash -first 0 -last -1 -step 1\ncvdash stats d1\ncvdash view atoms on; cvdash view targets {d1}\ncvdash export results -prefix run1\ncvdash session save my.cvdash\ncvdash figures figs -sheet 1\n" \
         ] {

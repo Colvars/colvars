@@ -896,7 +896,7 @@ proc ::CVDash::LLM::llm_apply_preset { combo } {
 
 # P: the page of the main window
 proc ::CVDash::LLM::createAssistantTab { P } {
-  set tab [::CVDash::GUI::_section $P.box "Language model of the AI assistant" -padding {6 4}]
+  set tab [::CVDash::GUI::_section $P.box "AI model" -padding {6 4}]
   set ::CVDash::LLM::llm_tab $tab
   pack ${tab}_sec -side top -fill x
 
