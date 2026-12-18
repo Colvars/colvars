@@ -300,7 +300,7 @@ To avoid relying on atom numbers invented by the model, the assistant is instruc
 Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
 The assistant is told whether this build of Colvars supports custom functions (\texttt{customFunction}, which requires the Lepton library), so that it only suggests them when they can be used.
 
-The model is configured in the settings of the Dashboard (``Settings'' in the Edit menu, or in the assistant's panel).
+The model is configured in the settings of the Dashboard (``Settings'' in the toolbar or the Edit menu, or in the assistant's panel).
 Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), Mistral, DeepSeek, a local Ollama server (native Ollama API), and a local llama.cpp server (\texttt{llama-server}, OpenAI-compatible API, \texttt{http://localhost:8080}).
 When the Dashboard starts, it queries in the background, with short time limits, the local Ollama (\texttt{http://localhost:11434}) and llama.cpp servers, and the online providers whose API key is set in their own environment variable (see below).
 The first of these that answers with at least one model is selected, in this order of preference: Ollama, llama.cpp, Anthropic, OpenAI, Google AI Studio, Mistral, DeepSeek.
@@ -342,6 +342,7 @@ Scrolling zooms along the time axis, dragging moves the plot, and a double click
 
 \paragraph{Distribution} displays a histogram of the selected variables over the trajectory, or the corresponding free energy $-kT \ln P$, and optionally the cumulative distribution.
 Clicking in the plot jumps to the frame with the nearest value of the colvar.
+In this plot, the arrow keys, Home and End go through the frames sorted by the value of the colvar (the first one, if several are shown), instead of their order in the trajectory.
 
 \paragraph{2D plots} are useful to identify correlation between variables: they show two scalar variables (or scalar components of vector variables) against each other, as one point per frame, as a density, or as a free energy.
 The current frame is indicated by a ring; clicking jumps to the nearest frame.

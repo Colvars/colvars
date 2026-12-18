@@ -625,7 +625,8 @@ proc ::CVDash::Plots::drag_timeline {c phase x y shift} { _drag_time $c $phase $
 #---------------------------------------------------------------------------
 
 proc ::CVDash::Plots::draw_dist {c} {
-    variable hit
+    variable hit; variable dist_order
+    unset -nocomplain dist_order($c)
     if {![_begin $c dist]} return
     set ids [selected_columns 6]
     if {![llength $ids]} { ::CVDash::Plot::empty $c "No colvars" "Define colvars with the buttons below the table."; return }
@@ -831,6 +832,54 @@ proc ::CVDash::Plots::click_dist {c x y add} {
         if {$best eq "" || $d < $best} { set best $d; set bk $k }
     }
     if {$bk >= 0} { ::CVDash::GUI::goto_frame [lindex [::CVDash::Core::frames] $bk] }
+}
+
+# The plotted frames in the order of their values of the first series, as
+# on the axis (kept until the plot is drawn again): {samples values}.
+proc ::CVDash::Plots::_dist_order {c} {
+    variable hit; variable dist_order
+    if {[info exists dist_order($c)]} { return $dist_order($c) }
+    lassign $hit($c,dist) ids lo hi nb w curves per period k0 k1
+    set all [::CVDash::Core::values [lindex $ids 0]]
+    set pairs {}
+    for {set k $k0} {$k <= $k1} {incr k} {
+        set v [lindex $all $k]
+        if {$v eq ""} continue
+        if {$per} { set v [::CVDash::Stats::wrap $v $period [expr {($lo + $hi) / 2.0}]] }
+        lappend pairs [list $k $v]
+    }
+    set pairs [lsort -real -index 1 $pairs]
+    set dist_order($c) [list [lmap p $pairs {lindex $p 0}] [lmap p $pairs {lindex $p 1}]]
+}
+
+# The frame d places after the current one in that order (d: an integer,
+# start or end), or -1 without a plot.
+proc ::CVDash::Plots::step_dist {c d} {
+    variable hit
+    if {![info exists hit($c,dist)]} { return -1 }
+    lassign [_dist_order $c] ks vs
+    set n [llength $ks]
+    if {$n == 0} { return -1 }
+    switch -- $d {
+        start { set r 0 }
+        end   { set r [expr {$n - 1}] }
+        default {
+            set k [::CVDash::Core::frame_to_sample [now_frame]]
+            set r [lsearch -exact -integer $ks $k]
+            if {$r < 0} {
+                # a frame that is not plotted: from where its value would be
+                lassign $hit($c,dist) ids lo hi nb w curves per period
+                set v [lindex [::CVDash::Core::values [lindex $ids 0]] $k]
+                if {$v ne ""} {
+                    if {$per} { set v [::CVDash::Stats::wrap $v $period [expr {($lo + $hi) / 2.0}]] }
+                    set r [lsearch -real -bisect $vs $v]
+                }
+                if {$d < 0} { incr r }
+            }
+            set r [expr {max(0, min($n - 1, $r + $d))}]
+        }
+    }
+    lindex [::CVDash::Core::frames] [lindex $ks $r]
 }
 
 #---------------------------------------------------------------------------
