@@ -10,6 +10,10 @@
 #include <list>
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <iostream>
 #include <iomanip>
 
@@ -327,11 +331,14 @@ int colvar::init(std::string const &conf)
 
   error_code |= init_grid_parameters(conf);
 
-  // Detect if we have a single component that is an alchemical lambda
-  if (is_enabled(f_cv_single_cvc) && cvcs[0]->function_type() == "alchLambda") {
-    enable(f_cv_external);
-
-    static_cast<colvar::alch_lambda *>(cvcs[0].get())->init_alchemy(time_step_factor);
+  // Detect if we have a single component that is a parameter controlled by the engine
+  if (is_enabled(f_cv_single_cvc)) {
+    auto *param = dynamic_cast<colvar::external_parameter *>(cvcs[0].get());
+    if (param) {
+      enable(f_cv_external);
+      error_code |= param->init_driven(*this);
+      if (error_code != COLVARS_OK) return error_code;
+    }
   }
 
   // If using scripted biases, any colvar may receive bias forces
@@ -783,8 +790,20 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
       ext_sigma = 0.0;
     }
 
-    get_keyval_feature(this, conf, "reflectingLowerBoundary", f_cv_reflecting_lower_boundary, false);
-    get_keyval_feature(this, conf, "reflectingUpperBoundary", f_cv_reflecting_upper_boundary, false);
+    auto const *param = is_enabled(f_cv_external) ?
+      dynamic_cast<colvar::external_parameter const *>(cvcs[0].get()) : nullptr;
+    bool const reflect_required = param && param->requires_reflecting_boundaries();
+    bool reflect_lower = reflect_required;
+    bool reflect_upper = reflect_required;
+    get_keyval(conf, "reflectingLowerBoundary", reflect_lower, reflect_lower);
+    get_keyval(conf, "reflectingUpperBoundary", reflect_upper, reflect_upper);
+    if (reflect_required && !(reflect_lower && reflect_upper)) {
+      return cvmodule->error("Error: " + param->get_param_name() +
+                             " requires reflectingLowerBoundary and reflectingUpperBoundary "
+                             "to be enabled.\n", COLVARS_INPUT_ERROR);
+    }
+    if (reflect_lower) enable(f_cv_reflecting_lower_boundary);
+    if (reflect_upper) enable(f_cv_reflecting_upper_boundary);
   }
 
   return COLVARS_OK;
@@ -829,10 +848,17 @@ int colvar::init_output_flags(std::string const &conf)
 template <typename def_class_name>
 void colvar::add_component_type(char const *def_description, char const *def_config_key)
 {
+  add_component_type(def_description, def_config_key, [](colvarmodule *cvmodule_in) {
+    return new def_class_name(cvmodule_in);
+  });
+}
+
+
+void colvar::add_component_type(char const *def_description, char const *def_config_key,
+                                std::function<cvc *(colvarmodule *)> const &create)
+{
   if (global_cvc_map.count(def_config_key) == 0) {
-    global_cvc_map[def_config_key] = [](colvarmodule *cvmodule_in) {
-      return new def_class_name(cvmodule_in);
-    };
+    global_cvc_map[def_config_key] = create;
     global_cvc_desc_map[def_config_key] = std::string(def_description);
   }
 }
@@ -932,7 +958,19 @@ void colvar::define_component_types()
   add_component_type<inertia>("moment of inertia", "inertia");
   add_component_type<inertia_z>("moment of inertia around an axis", "inertiaZ");
   add_component_type<eigenvector>("eigenvector", "eigenvector");
-  add_component_type<alch_lambda>("alchemical coupling parameter", "alchLambda");
+  add_component_type<external_parameter>("parameter controlled by the engine", "externalParameter");
+  // Shortcuts for externalParameter with a given parameter, e.g. "alchLambda {}"
+  for (auto const &p : std::vector<std::pair<char const *, char const *>>{
+         {"alchLambda", "alchemical coupling parameter"},
+         {"alchLambdaElec", "alchemical coupling parameter for electrostatics"},
+         {"alchLambdaVdw", "alchemical coupling parameter for van der Waals interactions"},
+         {"alchLambdaBond", "alchemical coupling parameter for bonded interactions"},
+         {"temperatureScaling", "temperature scaling factor"}}) {
+    char const *name = p.first;
+    add_component_type(p.second, name, [name](colvarmodule *cvmodule_in) {
+      return new external_parameter(cvmodule_in, name);
+    });
+  }
   add_component_type<alch_Flambda>("force on alchemical coupling parameter", "alchFLambda");
   add_component_type<aspath>("arithmetic path collective variables (s)", "aspath");
   add_component_type<azpath>("arithmetic path collective variables (z)", "azpath");
@@ -1414,6 +1452,8 @@ int colvar::calc()
     error_code |= update_cvc_flags();
     if (error_code != COLVARS_OK) return error_code;
     error_code |= calc_cvcs();
+    // CPU components report failures through the module (calc_value() is void).
+    error_code |= cvmodule->get_error();
     if (error_code != COLVARS_OK) return error_code;
     error_code |= collect_cvc_data();
   }
@@ -2007,6 +2047,100 @@ cvm::real colvar::update_forces_energy()
 }
 
 
+namespace {
+// Floating-point classification may be folded to true under -ffast-math.
+// Inspect the IEEE binary64 exponent instead, without type-punning.  Supported
+// targets use the same byte order for double and uint64_t (including x86/ARM);
+// mixed-endian floating-point representations are not supported by this helper.
+bool reflection_is_finite(cvm::real value)
+{
+#if defined(__FLOAT_WORD_ORDER__) && defined(__BYTE_ORDER__)
+  static_assert(__FLOAT_WORD_ORDER__ == __BYTE_ORDER__,
+                "Reflection does not support mixed-endian floating point");
+#endif
+  static_assert(sizeof(cvm::real) == sizeof(std::uint64_t) &&
+                std::numeric_limits<cvm::real>::is_iec559 &&
+                std::numeric_limits<cvm::real>::radix == 2 &&
+                std::numeric_limits<cvm::real>::digits == 53 &&
+                std::numeric_limits<cvm::real>::max_exponent == 1024,
+                "Reflection requires IEEE 754 binary64 cvm::real");
+  std::uint64_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  // LLVM can recognize even memcpy + exponent masking as floating-point
+  // classification and fold it under finite-math assumptions.  Observe the
+  // representation through a volatile integer to prevent that transformation.
+  volatile std::uint64_t observed_bits = bits;
+  return (observed_bits & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
+}
+}
+
+int colvar::reflect_extended_coordinate(colvarvalue &position,
+                                        bool &reflected,
+                                        bool &odd_reflections)
+{
+  reflected = false;
+  odd_reflections = false;
+
+  const bool reflect_lower = is_enabled(f_cv_reflecting_lower_boundary);
+  const bool reflect_upper = is_enabled(f_cv_reflecting_upper_boundary);
+  if (!reflect_lower && !reflect_upper) return COLVARS_OK;
+
+  const cvm::real value = position.real_value;
+  if (!reflection_is_finite(value)) {
+    return cvmodule->error("Error: extended coordinate is non-finite and cannot be reflected.\n",
+                           COLVARS_INPUT_ERROR);
+  }
+
+  if (reflect_lower && reflect_upper) {
+    const cvm::real lower = lower_boundary.real_value;
+    const cvm::real upper = upper_boundary.real_value;
+    const cvm::real boundary_width = upper - lower;
+    const cvm::real reflection_period = 2.0 * boundary_width;
+    if (!reflection_is_finite(lower) || !reflection_is_finite(upper) ||
+        !(boundary_width > 0.0) || !reflection_is_finite(reflection_period)) {
+      return cvmodule->error("Error: reflecting boundaries do not define a finite, positive interval.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (value >= lower && value <= upper) return COLVARS_OK;
+
+    const cvm::real shifted_value = value - lower;
+    if (!reflection_is_finite(shifted_value)) {
+      return cvmodule->error("Error: extended coordinate overflow while applying reflecting boundaries.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    cvm::real folded_value = std::fmod(shifted_value, reflection_period);
+    if (folded_value < 0.0) folded_value += reflection_period;
+
+    if (folded_value == 0.0) {
+      odd_reflections = shifted_value > 0.0;
+    } else if (folded_value == boundary_width) {
+      odd_reflections = shifted_value < 0.0;
+    } else {
+      odd_reflections = folded_value > boundary_width;
+    }
+    position.real_value = folded_value > boundary_width ?
+      upper - (folded_value - boundary_width) : lower + folded_value;
+    reflected = true;
+    return COLVARS_OK;
+  }
+
+  if (reflect_lower && value < lower_boundary.real_value) {
+    position.real_value = 2.0 * lower_boundary.real_value - value;
+    reflected = true;
+    odd_reflections = true;
+  } else if (reflect_upper && value > upper_boundary.real_value) {
+    position.real_value = 2.0 * upper_boundary.real_value - value;
+    reflected = true;
+    odd_reflections = true;
+  }
+  if (!reflection_is_finite(position.real_value)) {
+    return cvmodule->error("Error: extended coordinate overflow while applying reflecting boundary.\n",
+                           COLVARS_INPUT_ERROR);
+  }
+  return COLVARS_OK;
+}
+
+
 void colvar::update_extended_Lagrangian()
 {
   if (cvm::debug()) {
@@ -2123,17 +2257,14 @@ void colvar::update_extended_Lagrangian()
   // [A] Second half step in position (10d)
   x_ext  += dt * v_ext / 2.0;
 
-  cvm::real delta = 0; // Length of overshoot past either reflecting boundary
-  if ((is_enabled(f_cv_reflecting_lower_boundary) && (delta = x_ext - lower_boundary) < 0) ||
-      (is_enabled(f_cv_reflecting_upper_boundary) && (delta = x_ext - upper_boundary) > 0)) {
-    // Reflect arrival position
-    x_ext -= 2.0 * delta;
-    // Bounce happened on average at t+1/2 -> reflect velocity at t+1/2
-    v_ext = -0.5 * (prev_v_ext + v_ext);
-    if ((is_enabled(f_cv_reflecting_lower_boundary) && (x_ext - lower_boundary) < 0.0) ||
-        (is_enabled(f_cv_reflecting_upper_boundary) && (x_ext - upper_boundary) > 0.0)) {
-      cvmodule->error("Error: extended coordinate value " + cvm::to_str(x_ext) + " is still outside boundaries after reflection.\n");
-    }
+  bool reflected = false;
+  bool odd_reflections = false;
+  if (reflect_extended_coordinate(x_ext, reflected, odd_reflections) != COLVARS_OK) return;
+  if (reflected) {
+    // A bounce happens on average at t+1/2; preserve the existing half-step
+    // velocity convention and use reflection parity for multiple crossings.
+    v_ext = 0.5 * (prev_v_ext + v_ext);
+    if (odd_reflections) v_ext = -1.0 * v_ext;
   }
 
   x_ext.apply_constraints();
@@ -2555,11 +2686,6 @@ int colvar::set_state_params(std::string const &conf)
              cvm::to_str(x)+"\n");
     x_restart = x;
     after_restart = true;
-    // Externally driven cv (e.g. alchemical lambda) is imposed by restart value
-    if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
-      // Request immediate sync of driven parameter to back-end code
-      cvcs[0]->set_value(x, true);
-    }
   }
 
   if (is_enabled(f_cv_extended_Lagrangian)) {
@@ -2573,6 +2699,23 @@ int colvar::set_state_params(std::string const &conf)
                                COLVARS_INPUT_ERROR);
     }
     x_reported = x_ext;
+    if (is_enabled(f_cv_external)) {
+      // The extended coordinate drives the parameter: reflect it into the
+      // boundaries (for older or hand-edited state files), then send it to the
+      // engine immediately
+      bool reflected = false;
+      bool odd_reflections = false;
+      int const reflection_error =
+        reflect_extended_coordinate(x_ext, reflected, odd_reflections);
+      error_code |= reflection_error;
+      if (reflection_error == COLVARS_OK) {
+        if (reflected && odd_reflections) v_ext = -1.0 * v_ext;
+        x = x_ext;
+        x_restart = x_ext;
+        x_reported = x_ext;
+        error_code |= cvcs[0]->set_value(x_ext, true);
+      }
+    }
   } else {
     x_reported = x;
   }

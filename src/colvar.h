@@ -360,6 +360,11 @@ public:
   /// \brief Integrate equations of motion of extended Lagrangian coordinate if needed
   void update_extended_Lagrangian();
 
+  /// Map a scalar extended coordinate into its reflecting boundaries
+  int reflect_extended_coordinate(colvarvalue &position,
+                                  bool &reflected,
+                                  bool &odd_reflections);
+
   /// \brief Communicate forces (previously calculated in
   /// colvar::update()) to the external degrees of freedom
   void communicate_forces();
@@ -622,7 +627,7 @@ public:
   class alpha_dihedrals;
   class alpha_angles;
   class dihedPC;
-  class alch_lambda;
+  class external_parameter;
   class alch_Flambda;
   class CartesianBasedPath;
   class aspath;
@@ -706,6 +711,10 @@ protected:
 
   /// A global mapping of cvc names to the cvc constructors
   static std::map<std::string, std::function<colvar::cvc *(colvarmodule *cvmodule_in)>> global_cvc_map;
+
+  /// Declare an available CVC type, created by the given function
+  void add_component_type(char const *description, char const *config_key,
+                          std::function<colvar::cvc *(colvarmodule *)> const &create);
 
   /// A global mapping of cvc names to the corresponding descriptions
   static std::map<std::string, std::string> global_cvc_desc_map;

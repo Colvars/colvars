@@ -5,11 +5,11 @@ configuration {
 
 colvar {
   name gpath_s_distanceVec
-  x  3.84564677858247e-02
+  x      0.03845646529732
 }
 
 colvar {
   name gpath_z_distanceVec
-  x  6.78131404448504e+02
+  x       678.13141711031
 }
 

@@ -163,13 +163,90 @@ public:
   /// \param molid Set this argument equal to the current VMD molid
   virtual int get_molid(int &molid);
 
+  /// \name Ensemble parameters controlled by the engine (e.g. alchemical lambda)
+  ///
+  /// Scalar parameters of the simulated ensemble that the engine owns, and that a
+  /// colvar may follow or drive (with extendedLagrangian). Each is identified by a
+  /// name; request_external_param() returns an index into the arrays below.
+  /// The default implementations support only the main alchemical lambda (name
+  /// "alchLambda"), through the get_alch_lambda() etc. functions that engines
+  /// already implement.
+  ///@{
+
+  /// \brief Request access to a parameter by name, returning its index (or a
+  /// negative number after raising an error if the engine does not support it);
+  /// different spellings of the same parameter share the same index
+  int request_external_param(std::string const &name);
+
+  /// Canonical names of all the parameters supported by this build of the engine
+  /// (some may not be usable in the current simulation)
+  virtual std::vector<std::string> get_available_external_params() const;
+
+  /// \brief Whether the parameter is supported and usable in the current
+  /// simulation; raises no error and requests nothing
+  bool is_external_param_usable(std::string const &name);
+
+  /// Release one reference to the parameter with this index
+  int clear_external_param(int index);
+
+  /// Release all parameters
+  int reset_external_params();
+
+  /// Number of parameters currently requested
+  inline size_t num_external_params() const
+  {
+    return external_params_names.size();
+  }
+
+  /// Name of the parameter with this index
+  inline std::string const &get_external_param_name(int index) const
+  {
+    return external_params_names[index];
+  }
+
+  /// Get the current value of a parameter from the engine
+  virtual int get_external_param_value(int index, cvm::real *value);
+
+  /// \brief Get the allowed range of a parameter; returns COLVARS_NOT_IMPLEMENTED
+  /// without raising an error if the parameter is unbounded
+  virtual int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper);
+
+  /// \brief Whether the engine clamps the parameter to the range given by
+  /// get_external_param_boundaries(): a colvar driving it must then be reflected
+  /// at exactly those boundaries
+  virtual bool external_param_clamped(int /* index */) const
+  {
+    return false;
+  }
+
+  /// \brief Declare that a colvar will drive this parameter, and request the
+  /// derivative of the energy every freq steps (also checks the engine's settings)
+  virtual int request_driven_external_param(int index, int freq);
+
+  /// Set a new value of a parameter, to be sent to the engine at the end of the step
+  void set_external_param_value(int index, cvm::real value);
+
+  /// Send a new value of a parameter to the engine immediately
+  virtual int send_external_param_value(int index, cvm::real value);
+
+  /// Send to the engine all values set since the last call
+  int send_cached_external_params();
+
+  /// Get the derivative of the potential energy with respect to the parameter
+  virtual int get_external_param_dE(int index, cvm::real *dE_dparam);
+
+  /// Apply a force on the energy derivative (the engine distributes it onto atoms)
+  virtual int apply_external_param_dE_force(int index, cvm::real force);
+
+  /// Get the second derivative of the potential energy with respect to the parameter
+  virtual int get_external_param_d2E(int index, cvm::real *d2E_dparam2);
+
+  ///@}
+
   /// Get value of alchemical lambda parameter from back-end (if available)
   virtual int get_alch_lambda(cvm::real* lambda);
 
-  /// Set value of alchemical lambda parameter to be sent to back-end at end of timestep
-  void set_alch_lambda(cvm::real lambda);
-
-  /// Send cached value of alchemical lambda parameter to back-end (if available)
+  /// Send value of alchemical lambda parameter (cached_alch_lambda) to back-end
   virtual int send_alch_lambda();
 
   /// Request energy computation every freq steps (necessary for NAMD3, not all back-ends)
@@ -1266,11 +1343,50 @@ public:
 
 protected:
 
-  /// Next value of lambda to be sent to back-end
+  /// Value of lambda to be sent to back-end by send_alch_lambda()
   cvm::real cached_alch_lambda;
 
-  /// Whether lambda has been set and needs to be updated in backend
-  bool cached_alch_lambda_changed;
+  /// \name Implementation of ensemble parameters, for use by derived proxies
+  ///@{
+
+  /// Identifiers for parameters supported by the base class (derived proxies
+  /// may use other values for their own parameters)
+  enum external_param_ids {
+    external_param_alch_lambda = 0
+  };
+
+  /// \brief Validate a parameter's name with the engine, and set its canonical
+  /// name and an engine-private numeric ID
+  /// \param query_only If true, only check that the parameter is supported and
+  /// usable in the current simulation: return a non-zero code without raising
+  /// an error if it is not, and have no other side effects
+  /// \returns COLVARS_OK if the parameter is supported, an error code otherwise
+  virtual int request_engine_external_param(std::string const &name,
+                                            std::string *canonical_name, int *engine_id,
+                                            bool query_only = false);
+
+  /// Numeric ID used by the engine for the parameter with this index
+  inline int get_external_param_id(int index) const
+  {
+    return external_params_ids[index];
+  }
+
+  ///@}
+
+  /// Canonical names of the ensemble parameters requested so far
+  std::vector<std::string> external_params_names;
+
+  /// Numeric IDs of the parameters used by the engine
+  std::vector<int> external_params_ids;
+
+  /// Number of objects using each parameter
+  std::vector<size_t> external_params_refcount;
+
+  /// Values set by Colvars, to be sent to the engine at the end of the step
+  std::vector<cvm::real> external_params_new_values;
+
+  /// Whether each parameter has a new value to be sent to the engine
+  std::vector<bool> external_params_changed;
 
   /// Boltzmann constant in internal Colvars units
   cvm::real boltzmann_;

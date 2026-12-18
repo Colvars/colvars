@@ -5,12 +5,12 @@ configuration {
 
 colvar {
   name apath_s_distanceVec
-  x  4.40631871650853e-02
+  x     0.044063184971899
 }
 
 colvar {
   name apath_z_distanceVec
-  x  5.75285861915558e+02
+  x       575.28587834877
 }
 
 restraint {

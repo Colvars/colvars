@@ -7,6 +7,7 @@
 // If you wish to distribute your changes, please submit them to the
 // Colvars repository at GitHub.
 
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -154,6 +155,16 @@ colvarmodule::colvarmodule(colvarproxy *proxy_in)
     } else {
       this->log("  - Multiple replicas: available, but not (yet) enabled\n");
     }
+  }
+
+  {
+    std::string params;
+    for (auto const &name : proxy->get_available_external_params()) {
+      params += (params.empty() ? "" : ", ") + name +
+        (proxy->is_external_param_usable(name) ? "" : " (not usable in this run)");
+    }
+    this->log("  - Ensemble parameters controlled by the engine: " +
+              (params.empty() ? std::string("none") : params) + "\n");
   }
 
 #if defined(LEPTON)
@@ -965,6 +976,7 @@ int colvarmodule::calc_impl()
   }
 
   error_code |= calc_colvars();
+  if (error_code != COLVARS_OK) return error_code; // Do not bias or integrate invalid values.
   error_code |= calc_biases();
   error_code |= update_colvar_forces();
 
@@ -1095,6 +1107,8 @@ int colvarmodule::calc_colvars()
     error_code |= proxy->smp_loop(variables_active_smp()->size(), [this](int i) {
         return this->calc_component_smp(i);
       });
+    error_code |= this->get_error();
+    if (error_code != COLVARS_OK) return error_code;
 
     this->increase_depth();
     for (cvi = variables_active()->begin(); cvi != variables_active()->end(); cvi++) {
@@ -1107,9 +1121,7 @@ int colvarmodule::calc_colvars()
     // calculate colvars one at a time
     for (cvi = variables_active()->begin(); cvi != variables_active()->end(); cvi++) {
       error_code |= (*cvi)->calc();
-      if (this->get_error()) {
-        return COLVARS_ERROR;
-      }
+      if (this->get_error()) break;
     }
     this->decrease_depth();
   }

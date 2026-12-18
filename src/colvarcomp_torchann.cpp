@@ -118,8 +118,12 @@ int colvar::torchANN::init(std::string const &conf) {
 
 void colvar::torchANN::calc_value() {
 
-  for (size_t i_cv = 0; i_cv < cv.size(); ++i_cv)
+  for (size_t i_cv = 0; i_cv < cv.size(); ++i_cv) {
+    // Nested CVCs are not told when gradients are needed, and some (e.g. coordNum)
+    // would silently skip them: pass the flag on before computing the value
+    if (is_enabled(f_cvc_gradient)) cv[i_cv]->enable(f_cvc_gradient);
     cv[i_cv]->calc_value();
+  }
 
   /*
   if (use_gpu)
