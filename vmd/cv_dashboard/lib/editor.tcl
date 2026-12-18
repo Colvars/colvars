@@ -266,7 +266,8 @@ proc ::CVDash::Editor::_build {} {
 
     # the message bar and the options
     set B [ttk::frame $w.bar -padding {10 4 10 8}]
-    pack $B -side bottom -fill x
+    # (before the panes, which would leave it no room in a small window)
+    pack $B -side bottom -fill x -before $w.main
     label $B.msg -textvariable ::CVDash::Editor::E(msg) -anchor w -justify left -wraplength 760 \
         -padx 8 -pady 4 -font CvdUI
     pack $B.msg -side top -fill x

@@ -88,7 +88,7 @@ proc ::CVDash::Plots::_begin {c key} {
     set hit($c,key) $key
     if {![::CVDash::Core::has_data] && ![llength [::CVDash::Core::imports]]} {
         if {![llength [::CVDash::Core::colvars]]} {
-            ::CVDash::Plot::empty $c "No colvars" "Define colvars in the Variables tab (New ▾: a template, VMD's labels, the protein), or load a Colvars configuration (File ▸ Load configuration)."
+            ::CVDash::Plot::empty $c "No colvars" "Define colvars with the buttons below the table (New ▾: a template; Add from: the protein, VMD's labels), or load a Colvars configuration (Load config)."
         } else {
             ::CVDash::Plot::empty $c "No series yet" "Press Compute (the green button) to compute the colvars and biases over the trajectory."
         }
@@ -120,7 +120,7 @@ proc ::CVDash::Plots::now_frame {} {
 proc ::CVDash::Plots::xaxis {} {
     set dt [::CVDash::Core::dt]
     if {[S x_axis] eq "time" && $dt > 0} { return [list time "Time (ps)" $dt] }
-    if {[S x_axis] eq "time" && $dt <= 0} { return [list frame "Frame (set a time per frame in Setup for ps)" 1] }
+    if {[S x_axis] eq "time" && $dt <= 0} { return [list frame "Frame (set a time per frame in Options for ps)" 1] }
     list frame "Frame" 1
 }
 proc ::CVDash::Plots::xv {f} {
@@ -393,7 +393,7 @@ proc ::CVDash::Plots::draw_timeline {c} {
     }
     set ids [selected_columns 12]
     if {![llength $ids]} {
-        ::CVDash::Plot::empty $c "No colvars" "Define colvars in the Variables tab."
+        ::CVDash::Plot::empty $c "No colvars" "Define colvars with the buttons below the table."
         return
     }
     lassign [frame_range] k0 k1
@@ -623,7 +623,7 @@ proc ::CVDash::Plots::draw_dist {c} {
     variable hit
     if {![_begin $c dist]} return
     set ids [selected_columns 6]
-    if {![llength $ids]} { ::CVDash::Plot::empty $c "No colvars" "Define colvars in the Variables tab."; return }
+    if {![llength $ids]} { ::CVDash::Plot::empty $c "No colvars" "Define colvars with the buttons below the table."; return }
     # one axis: the series with the unit of the first
     set u0 [unit_of [lindex $ids 0]]
     set skipped [lmap id $ids {expr {[unit_of $id] ne $u0 ? [label_of $id] : [continue]}}]
@@ -848,7 +848,7 @@ proc ::CVDash::Plots::draw_pair {c} {
     if {![_begin $c pair]} return
     set ids [_pair_ids]
     if {[llength $ids] < 2} {
-        ::CVDash::Plot::empty $c "Two colvars" "This plot shows two colvars (or components) against each other: select two in the Variables tab."
+        ::CVDash::Plot::empty $c "Two colvars" "This plot shows two colvars (or components) against each other: select two in the table."
         return
     }
     lassign $ids ix iy

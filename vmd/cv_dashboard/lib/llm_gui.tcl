@@ -5,7 +5,7 @@
 namespace eval ::CVDash::LLM {
   variable llm_f   .cvdash.editor.main.l.nb.ai   ;# assistant panel of the editor
   variable llm_text .cvdash.editor.main.r.t      ;# text of the editor
-  variable llm_tab .cvdash.pw.left.nb.ai.box     ;# settings in the main window
+  variable llm_tab .cvdash.settings.f.ai.box     ;# settings, in the Settings dialog
   variable llm_prompt_window .cvdash.prompt
 }
 
@@ -62,7 +62,11 @@ proc ::CVDash::LLM::llm_panel { f } {
   grid configure $f.cancel -columnspan 2
   grid $f.new -row 3 -column 0 -columnspan 2 -sticky ew -pady {4 0}
   grid $f.prompt -row 3 -column 2 -columnspan 2 -sticky ew -pady {4 0}
-  grid $f.status -row 4 -column 0 -columnspan 4 -sticky ew -pady {4 0}
+  ttk::button $f.settings -text "Settings…" \
+    -command {::CVDash::GUI::settings_dialog $::CVDash::Editor::w}
+  ::CVDash::Tip::add $f.settings "The provider, the model and the API key of the assistant"
+  grid $f.status -row 4 -column 0 -columnspan 2 -sticky ew -pady {4 0}
+  grid $f.settings -row 4 -column 2 -columnspan 2 -sticky new -pady {4 0}
   llm_update_hint $f
   grid columnconfigure $f {0 1 2} -weight 1 -uniform buttons
   grid rowconfigure $f 0 -weight 1
@@ -83,7 +87,7 @@ proc ::CVDash::LLM::llm_reset { { template "" } } {
   $llm_f.fix configure -state disabled
   llm_clear_log
   set model $::CVDash::LLM::llm_model
-  llm_status "Model: [expr { $model eq "" ? "none" : $model }] (chosen in the AI tab of the main window)"
+  llm_status "Model: [expr { $model eq "" ? "none" : $model }]"
 }
 
 
@@ -944,6 +948,17 @@ proc ::CVDash::LLM::createAssistantTab { P } {
     "The assistant is in the editor (New, Edit): it writes colvars and biases from a description. A summary of the molecule and the configuration are sent to the provider above. Check what it writes before applying it."
   pack $P.note -side top -anchor w -pady {8 0}
 
+  # What is known of the server, or a new query if the last one failed
+  if { $::CVDash::LLM::llm_models_state eq "ok" } {
+    llm_models_status_update
+  } elseif { $::CVDash::LLM::llm_models_chan eq "" } {
+    llm_list_models 0
+  }
+}
+
+
+# When the Dashboard opens: choose a provider that answers
+proc ::CVDash::LLM::llm_init {} {
   trace remove variable ::CVDash::LLM::llm_model write ::CVDash::LLM::llm_models_status_update
   trace add variable ::CVDash::LLM::llm_model write ::CVDash::LLM::llm_models_status_update
   foreach v { llm_url llm_key llm_format } {
@@ -951,4 +966,19 @@ proc ::CVDash::LLM::createAssistantTab { P } {
     trace add variable ::CVDash::LLM::$v write ::CVDash::LLM::llm_models_invalidate
   }
   llm_probe_providers
+}
+
+
+# The settings of the dialog, to restore them when it is cancelled
+proc ::CVDash::LLM::llm_settings_get {} {
+  set s [dict create]
+  foreach v { llm_preset llm_format llm_url llm_model llm_key llm_timeout llm_max_context } {
+    dict set s $v [set ::CVDash::LLM::$v]
+  }
+  return $s
+}
+proc ::CVDash::LLM::llm_settings_set { s } {
+  if { $s eq [llm_settings_get] } { return }
+  dict for { v x } $s { set ::CVDash::LLM::$v $x }
+  llm_models_refresh
 }

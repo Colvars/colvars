@@ -248,13 +248,7 @@ proc ::CVDash::GUI::import_traj {} {
     status "Imported $tag: [join [dict get $e names] {, }] (row = [dict get $e skip] + [dict get $e stride] × frame)."
 }
 
-proc ::CVDash::GUI::remove_import {{tag ""}} {
-    variable implist
-    if {$tag eq "" && [winfo exists $implist]} {
-        set k [$implist curselection]
-        if {$k eq ""} { status "Choose an imported series in the list."; return }
-        set tag [dict get [lindex [::CVDash::Core::imports] $k] tag]
-    }
+proc ::CVDash::GUI::remove_import {tag} {
     ::CVDash::Core::remove_import $tag
     series_changed
     status "Removed the imported series $tag."
@@ -526,6 +520,17 @@ proc ::CVDash::GUI::_movie_vars {} {
         [lmap k [dict keys $tabs] {expr {"mov_$k"}}]
 }
 
+# The ffmpeg program, asked for only when it was not found; kept in the preferences.
+proc ::CVDash::GUI::_choose_ffmpeg {d note} {
+    variable S
+    set f [tk_getOpenFile -parent $d -title "The ffmpeg program"]
+    if {$f eq ""} return
+    if {[catch {::CVDash::Movie::ffmpeg_version $f} err]} { _error "ffmpeg: $err" $d; return }
+    set S(ffmpeg_path) $f
+    save_prefs
+    destroy $note
+}
+
 proc ::CVDash::GUI::movie_dialog {} {
     variable w; variable S; variable tabs
     if {![::CVDash::Core::has_data]} { _error "Nothing to show: compute the series first."; return }
@@ -620,8 +625,8 @@ proc ::CVDash::GUI::movie_dialog {} {
     if {[::CVDash::Movie::ffmpeg] eq ""} {
         ttk::frame $o.noff
         ttk::label $o.noff.l -style CvdMuted.TLabel -wraplength 420 -justify left -text \
-            "ffmpeg was not found. Movies need it: install it (ffmpeg.org), then give its path in Settings."
-        ttk::button $o.noff.b -text "Settings…" -command ::CVDash::GUI::settings_dialog
+            "ffmpeg was not found. Movies need it: install it (ffmpeg.org), or choose the program if it is installed."
+        ttk::button $o.noff.b -text "Choose ffmpeg…" -command [list ::CVDash::GUI::_choose_ffmpeg $d $o.noff]
         pack $o.noff.l -side left
         pack $o.noff.b -side left -padx {8 0}
         grid $o.noff -row 6 -column 0 -columnspan 6 -sticky w -pady {4 0}

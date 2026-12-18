@@ -27,7 +27,7 @@
 # - List of available models: llm_list_models; llm_probe_providers (choice of a
 #   provider at startup, from the servers that list models)
 # - Test of the selected model: llm_test_model
-# - AI tab of the main window: createAssistantTab
+# - AI settings in the Settings dialog: createAssistantTab
 
 namespace eval ::CVDash::LLM {
   # Presets: name -> {format url model}
