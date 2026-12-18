@@ -23,7 +23,7 @@ template class colvar_grid_scalar_function<cvm::real>;
 template class colvar_grid_scalar_function<size_t>;
 
 colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in)
-  : colvar_grid<cvm::real>(cvmodule_in), samples(NULL)
+  : colvar_grid<cvm::real>(cvmodule_in), samples(NULL), weights(NULL)
 {}
 
 
@@ -32,15 +32,27 @@ colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in,
                                            std::shared_ptr<colvar_grid_count> samples_in,
                                            std::shared_ptr<const colvar_grid_params> params,
                                            std::string config)
-  : colvar_grid<cvm::real>(cvmodule_in, colvars, 0.0, colvars.size(), false, params ? params : samples_in, config), samples(samples_in)
+  : colvar_grid<cvm::real>(cvmodule_in, colvars, 0.0, colvars.size(), false, params ? params : samples_in, config), samples(samples_in), weights(NULL)
 {
   if (samples_in)
     samples_in->has_parent_data = true;
 }
 
+colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in,
+                                           std::vector<colvar *> &colvars,
+                                           std::shared_ptr<colvar_grid_scalar> weights_in,
+                                           std::shared_ptr<const colvar_grid_params> params,
+                                           std::string config)
+  : colvar_grid<cvm::real>(cvmodule_in, colvars, 0.0, colvars.size(), false, params ? params : weights_in, config), samples(NULL), weights(weights_in)
+{
+  if (weights_in)
+    weights_in->has_parent_data = true;
+}
+
+
 colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in, std::string const &filename, std::shared_ptr<colvar_grid_count> samples_in)
   : colvar_grid<cvm::real>(cvmodule_in, filename, 0),
-    samples(samples_in)
+    samples(samples_in), weights(NULL)
 {
   // The colvar_grid constructor stored the values as read (averages) without calling
   // value_input(), and doesn't know about samples: convert the averages to sums here
@@ -56,6 +68,28 @@ colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in, std::strin
     for (size_t i = 0; i < samples->data.size(); i++) {
       for (size_t a = 0; a < nd; a++) {
         data[i*nd+a] *= samples->data[i];
+      }
+    }
+  }
+}
+
+colvar_grid_gradient::colvar_grid_gradient(colvarmodule* cvmodule_in, std::string const &filename, std::shared_ptr<colvar_grid_scalar> weights_in)
+  : colvar_grid<cvm::real>(cvmodule_in, filename, 0),
+    samples(NULL), weights(weights_in)
+{
+  // The colvar_grid constructor stored the values as read (averages) without calling
+  // value_input(), and doesn't know about weights: convert the averages to sums here
+  if (weights && has_data) {
+    if (weights->data.size() * nd != data.size()) {
+      cvmodule->error("Error: the grid of weights (" + cvm::to_str(weights->data.size()) +
+                      " points) does not match the gradient grid read from \"" + filename +
+                      "\" (" + cvm::to_str(data.size() / nd) + " points).\n",
+                      COLVARS_INPUT_ERROR);
+      return;
+    }
+    for (size_t i = 0; i < weights->data.size(); i++) {
+      for (size_t a = 0; a < nd; a++) {
+        data[i*nd+a] *= weights->data[i];
       }
     }
   }
@@ -91,6 +125,10 @@ void colvar_grid_gradient::write_1D_integral(std::ostream &os)
       size_t const samples_here = samples->value(ix);
       if (samples_here)
         integral += (value(ix) / cvm::real(samples_here) - corr) * cv[0]->width;
+    } else if (weights) {
+      cvm::real const weights_here = weights->value(ix);
+      if (weights_here > 0.0)
+        integral += (value(ix) / weights_here - corr) * cv[0]->width;
     } else {
       integral += (value(ix) - corr) * cv[0]->width;
     }
