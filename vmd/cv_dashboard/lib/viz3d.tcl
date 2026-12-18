@@ -503,11 +503,12 @@ proc ::CVDash::Viz::animate_gradient {c {comp 0} {amplitude 1.5} {period 1000} {
         set dirs [lmap a $order {vecscale [expr {1.0 / $mx}] $V($a)}]
         set t0 [clock milliseconds]
         set dur [expr {$period * $cycles}]
+        # at most one image every 10 ms, the time of computing it included
         while {[set t [expr {[clock milliseconds] - $t0}]] < $dur} {
             set d [expr {$amplitude * sin(2 * acos(-1) * $t / double($period))}]
             $s set {x y z} [lmap p $xyz0 u $dirs {vecadd $p [vecscale $d $u]}]
+            after [expr {max(0, 10 - ([clock milliseconds] - $t0 - $t))}]
             display update
-            after 15
         }
     } finally {
         catch {$s set {x y z} $xyz0}

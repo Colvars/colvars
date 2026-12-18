@@ -2,7 +2,7 @@
 #   cd vmd/cv_dashboard; vmd -dispdev text -e tests/test_core.tcl < /dev/null
 # (VMD's -e does not set [info script], so paths are taken from the cwd or
 # from $CVDASH_ROOT.)
-set ::root [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}]
+set ::root [file normalize [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}]]
 # the Dashboard of this tree, not the one installed with VMD
 package forget cv_dashboard
 source -encoding utf-8 [file join $::root cv_dashboard.tcl]
@@ -12,9 +12,11 @@ if {![info exists ::env(CVDASH_TEST_PSF)] || ![info exists ::env(CVDASH_TEST_DCD
     puts "FAIL set CVDASH_TEST_PSF and CVDASH_TEST_DCD (see tests/README.md)"
     quit
 }
-set ::psf $::env(CVDASH_TEST_PSF); set ::dcd $::env(CVDASH_TEST_DCD)
-set ::out [expr {[info exists ::env(CVDASH_OUT)] ? $::env(CVDASH_OUT) : [file join [pwd] tests out]}]
+set ::psf [file normalize $::env(CVDASH_TEST_PSF)]; set ::dcd [file normalize $::env(CVDASH_TEST_DCD)]
+set ::out [file normalize [expr {[info exists ::env(CVDASH_OUT)] ? $::env(CVDASH_OUT) : [file join $::root tests out]}]]
 file mkdir $::out
+# (the files that the dashboard writes in the working folder)
+cd $::out
 set ::fails 0
 set ::checks 0
 # cond: an expression, evaluated in the caller (an error fails the check).

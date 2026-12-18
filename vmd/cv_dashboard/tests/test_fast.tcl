@@ -3,7 +3,7 @@
 # implementation, the sums shared by the table, the plot and export,
 # export in steps (cancelled, or stopped by a change), the colvars.traj
 # writer, and the 3D arrows (drawn, deleted, nothing left behind).
-#   cd VMD-CVDash; vmd -dispdev text -e tests/test_fast.tcl < /dev/null | grep -E "FAIL|RESULT"
+#   cd vmd/cv_dashboard; vmd -dispdev text -e tests/test_fast.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
 
 # The former implementation (direct sums, batches computed afresh).

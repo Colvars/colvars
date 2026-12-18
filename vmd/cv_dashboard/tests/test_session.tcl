@@ -1,6 +1,6 @@
 # Text mode: sessions (round trip, another molecule, hostile and corrupt
 # files, configurations that run code) and the imported series in them.
-#   cd VMD-CVDash; vmd -dispdev text -e tests/test_session.tcl < /dev/null | grep -E "FAIL|RESULT"
+#   cd vmd/cv_dashboard; vmd -dispdev text -e tests/test_session.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
 
 set m [load_system 29]

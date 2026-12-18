@@ -15,6 +15,7 @@ namespace eval ::CVDash::Prefs {
         show_opts    {0 {[string is boolean -strict $v]}}
         auto_compute {1 {[string is boolean -strict $v]}}
         track_frame  {1 {[string is boolean -strict $v]}}
+        vmd_keys     {0 {[string is boolean -strict $v]}}
         ffmpeg_path  {"" {[string length $v] < 4096 && [string first \n $v] < 0}}
     }
 }

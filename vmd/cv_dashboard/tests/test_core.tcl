@@ -1,7 +1,7 @@
 # Text mode: the configuration, its rollback, the series against VMD's own
 # measurements, statistics, colvars.traj files, automatic colvars, the 3D
 # overlay and export.
-#   cd VMD-CVDash; vmd -dispdev text -e tests/test_core.tcl < /dev/null | grep -E "FAIL|RESULT"
+#   cd vmd/cv_dashboard; vmd -dispdev text -e tests/test_core.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
 
 set m [load_system 49]

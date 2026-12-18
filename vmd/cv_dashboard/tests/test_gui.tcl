@@ -1,7 +1,7 @@
 # Windowed: the window, every plot and option, hover and click, the
 # tables, the editor (apply, refused text, rollback), the 3D view,
 # sessions, export, figures, a movie, appearance.
-#   cd VMD-CVDash; CVDASH_OUT=/tmp/cvd vmd -dispdev win -e tests/test_gui.tcl < /dev/null
+#   cd vmd/cv_dashboard; CVDASH_OUT=/tmp/cvd vmd -e tests/test_gui.tcl < /dev/null
 #   grep -E "FAIL|RESULT" /tmp/cvd/gui.log
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
 set ::logf [open [file join $::out gui.log] w]
@@ -231,6 +231,30 @@ check "3D: hide all" {[molinfo $m get numreps] == $nreps && [llength $::CVDash::
 ::CVDash::GUI::select_colvars {d1}
 ::CVDash::GUI::edit selected
 update
+# the atoms along the gradient: one colvar, one component; put back after
+set s [atomselect $m all]; set xyz0 [$s get {x y z}]
+.cvdash.pw.left.nb.vars.cvs.tf.t selection set c:dv
+::CVDash::GUI::animate_gradient
+check "gradient animation: a vector: one component is asked for" {[string match "Select one component of dv*" $::CVDash::GUI::S(status)]}
+::CVDash::GUI::select_columns {dv[1] dv[2]}
+::CVDash::GUI::status ""
+::CVDash::GUI::animate_gradient
+check "gradient animation: not with two components" {[string match "Select one component*" $::CVDash::GUI::S(status)]}
+::CVDash::GUI::select_colvars d1
+::CVDash::GUI::status ""
+set t0 [clock milliseconds]
+::CVDash::GUI::animate_gradient
+check "gradient animation: done, the atoms are back" {[clock milliseconds] - $t0 > 1900 && $::CVDash::GUI::S(status) eq "" && [$s get {x y z}] eq $xyz0}
+$s delete
+# the keys of the 3D window, as an option
+animate goto 4
+::CVDash::GUI::_vmd_key {step_frame 1}
+check "3D window keys: off" {[molinfo $m get frame] == 4}
+set ::CVDash::GUI::S(vmd_keys) 1; ::CVDash::GUI::_vmd_keys_changed
+::CVDash::GUI::_vmd_key {step_frame 1}
+check "3D window keys: on" {[molinfo $m get frame] == 5}
+set ::CVDash::GUI::S(vmd_keys) 0
+
 set t .cvdash.editor.main.r.t
 check "editor: the colvar's text with its comments" {[winfo exists $t] && [string match "*# between two alpha carbons*" [$t get 1.0 end]]}
 check "editor: highlighted" {[llength [$t tag ranges block]] > 0 && [llength [$t tag ranges comment]] > 0}

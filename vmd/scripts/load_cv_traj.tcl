@@ -1,5 +1,6 @@
 # Load cv trajectories
-# To be used as scripted colvars
+# To be used as scripted colvars (on which biases can act; to plot the data only, import the
+# files in the Colvars Dashboard)
 # Only one copy - no way to distinguish different molecules so far
 # Ideally the data should be associated to a given VMD molecule
 
@@ -86,14 +87,14 @@ proc load_cv_traj { filenames {molid "top"}} {
 
   # (3) Store trajectory data in persistent array
 
-  if { ![info exists ::cv_dashboard::colvar_trajectory($molid)] } {
-    set ::cv_dashboard::colvar_trajectory($molid) [dict create]
+  if { ![info exists ::colvar_trajectory($molid)] } {
+    set ::colvar_trajectory($molid) [dict create]
   }
 
   set cvs [lrange $title 2 end]
   foreach cv $cvs {
     # Overwrite any previous data for the same molid and cv
-    dict set ::cv_dashboard::colvar_trajectory($molid) $cv [list]
+    dict set ::colvar_trajectory($molid) $cv [list]
   }
 
   for {set f 0} {$f < $nf} {incr f} {
@@ -104,7 +105,7 @@ proc load_cv_traj { filenames {molid "top"}} {
     }
     for { set i 0 } { $i < [llength $cvs]} { incr i } {
       set cv [lindex $cvs $i]
-      dict lappend ::cv_dashboard::colvar_trajectory($molid) $cv [lindex $line [expr $i + 1]]
+      dict lappend ::colvar_trajectory($molid) $cv [lindex $line [expr $i + 1]]
     }
   }
 
@@ -120,7 +121,7 @@ proc load_cv_traj { filenames {molid "top"}} {
 
 proc create_traj_colvar { molid cv } {
 
-  set traj [dict get $::cv_dashboard::colvar_trajectory($molid) $cv]
+  set traj [dict get $::colvar_trajectory($molid) $cv]
   set dim [llength [lindex $traj 0]]
   set null [lrepeat $dim 0]
 
@@ -128,12 +129,12 @@ proc create_traj_colvar { molid cv } {
   proc calc_traj_$cv { x } "
     set f \[cv frame\]
     set molid \[cv molid\]
-    if { !\[info exists ::cv_dashboard::colvar_trajectory(\$molid)\] ||
-          !\[dict exists \$::cv_dashboard::colvar_trajectory(\$molid) $cv\]} {
+    if { !\[info exists ::colvar_trajectory(\$molid)\] ||
+          !\[dict exists \$::colvar_trajectory(\$molid) $cv\]} {
       return $null
     }
 
-    set traj \[dict get \$::cv_dashboard::colvar_trajectory(\$molid) $cv\]
+    set traj \[dict get \$::colvar_trajectory(\$molid) $cv\]
     if { \$f < \[llength \$traj\] } {
       return \[lindex \$traj \$f\]
     } else {
