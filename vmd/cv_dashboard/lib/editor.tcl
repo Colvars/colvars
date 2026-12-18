@@ -89,6 +89,8 @@ proc ::CVDash::Editor::open {what args} {
     _gutter
     wm deiconify $w
     raise $w
+    # (a starting template is not sent to the AI assistant)
+    ::CVDash::LLM::llm_reset [expr {$mode eq "new" ? $applied : ""}]
     ::focus $w.main.r.t
     if {$mode eq "new"} { _select_name }
 }
@@ -142,7 +144,7 @@ proc ::CVDash::Editor::_build {} {
     $w.main add $L -weight 0
     set nb [ttk::notebook $L.nb]
     pack $nb -fill both -expand 1
-    foreach {key title} {tpl Templates atoms Atoms help Help} {
+    foreach {key title} {tpl Templates atoms Atoms ai "AI" help Help} {
         ttk::frame $nb.$key -padding 6
         $nb add $nb.$key -text $title
     }
@@ -173,7 +175,7 @@ proc ::CVDash::Editor::_build {} {
     ttk::entry $A.sel -textvariable ::CVDash::Editor::E(seltext) -width 26
     bind $A.sel <Return> ::CVDash::Editor::insert_selection
     ttk::checkbutton $A.auto -text "Keep up to date" -variable ::CVDash::Editor::E(auto)
-    ::CVDash::Tip::add $A.auto "A comment names the selection: its atoms are written again when the\nconfiguration is applied or moved to another molecule"
+    ::CVDash::Tip::add $A.auto "A comment (# VMD_selection: …) names the selection: its atoms are written again when the\nconfiguration is applied or moved to another molecule"
     ttk::button $A.ins -text "Insert" -command ::CVDash::Editor::insert_selection
     ttk::label $A.l2 -text "A representation's atoms" -style CvdSection.TLabel
     ttk::combobox $A.rep -state readonly -width 26 -textvariable ::CVDash::Editor::E(rep) -postcommand ::CVDash::Editor::_reps
@@ -209,6 +211,8 @@ proc ::CVDash::Editor::_build {} {
         -text "Atom numbers of the Colvars module start at 1: atom index + 1 in VMD."
     grid $A.note -row 9 -column 0 -columnspan 2 -sticky w -pady {10 0}
     grid columnconfigure $A 0 -weight 1
+
+    ::CVDash::LLM::llm_panel $nb.ai
 
     set H $nb.help
     ttk::label $H.l -text "The Colvars manual (web)" -style CvdSection.TLabel
@@ -330,12 +334,31 @@ proc ::CVDash::Editor::apply {close_after} {
         _message error "The text is empty."
         return
     }
+    # placeholders left by the AI assistant must be replaced first
+    set missing [::CVDash::LLM::llm_placeholders $text]
+    if {[llength $missing]} {
+        _message error "Replace the placeholders before applying: <<[join $missing {>>, <<}]>>"
+        return
+    }
+    # existing objects that the text defines again, other than those opened
+    # in the editor, are replaced once confirmed
+    set rep $replace
+    if {$mode ne "all"} {
+        set redefined [_redefined $text]
+        if {[llength $redefined]} {
+            set a [tk_messageBox -parent $w -icon question -type okcancel -title "Colvars Dashboard" \
+                -message "The text defines existing objects again: [join $redefined {, }]. Replace them?" \
+                -detail "If the module refuses the text, they stay as they are."]
+            if {$a ne "ok"} return
+            lappend rep {*}$redefined
+        }
+    }
     $w configure -cursor watch
     update idletasks
     if {$mode eq "all"} {
         set err [catch {::CVDash::Core::apply_all $text} r]
     } else {
-        set err [catch {::CVDash::Core::apply $text $replace} r]
+        set err [catch {::CVDash::Core::apply $text $rep} r]
     }
     $w configure -cursor ""
     if {$err} {
@@ -350,9 +373,11 @@ proc ::CVDash::Editor::apply {close_after} {
         } else {
             _mark_error $r
         }
+        ::CVDash::LLM::llm_apply_failed $r
         ::CVDash::GUI::config_changed 0
         return
     }
+    ::CVDash::LLM::llm_applied
     set applied $text
     if {$mode ne "all"} {
         set mode objects
@@ -370,6 +395,22 @@ proc ::CVDash::Editor::apply {close_after} {
     } else {
         _message ok $msg
     }
+}
+
+# The colvars and biases that text defines and that exist already, other than
+# those opened in the editor.
+proc ::CVDash::Editor::_redefined {text} {
+    variable replace
+    # (text that cannot be split is refused, with the reason, when applied)
+    if {[catch {::CVDash::Config::split_config $text} parts]} { return {} }
+    ::CVDash::Core::sync
+    set have [dict create colvar [::CVDash::Core::colvars] bias [::CVDash::Core::biases] other {}]
+    set out {}
+    foreach b [lindex $parts 1] {
+        set n [dict get $b name]
+        if {$n ne "" && $n in [dict get $have [dict get $b kind]] && $n ni $replace && $n ni $out} { lappend out $n }
+    }
+    return $out
 }
 
 # Mark the line the module's error most likely points to: a quoted word

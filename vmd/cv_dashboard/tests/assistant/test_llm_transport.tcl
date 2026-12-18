@@ -27,7 +27,7 @@ trace add execution exit enter stop_server
 proc logged_requests {} {
   set f [open $::log]
   fconfigure $f -encoding utf-8
-  set requests [lmap line [split [string trim [read $f]] "\n"] { ::cv_dashboard::json_decode $line }]
+  set requests [lmap line [split [string trim [read $f]] "\n"] { ::CVDash::LLM::json_decode $line }]
   close $f
   return $requests
 }
@@ -37,30 +37,30 @@ proc callback { args } { set ::result $args }
 
 # Send a request and wait for the result
 proc send { format url { timeout 30 } { system "SYSTEM \"x\"" } } {
-  set ::cv_dashboard::llm_format $format
-  set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model test-model
-  set ::cv_dashboard::llm_timeout $timeout
+  set ::CVDash::LLM::llm_format $format
+  set ::CVDash::LLM::llm_url $url
+  set ::CVDash::LLM::llm_model test-model
+  set ::CVDash::LLM::llm_timeout $timeout
   unset -nocomplain ::result
-  ::cv_dashboard::llm_send $system [list [list user "request é ✓ \{\}"]] callback
+  ::CVDash::LLM::llm_send $system [list [list user "request é ✓ \{\}"]] callback
   if { ![info exists ::result] } { vwait ::result }
   return $::result
 }
 
 # Query a model list and wait for the result
-proc ::cv_dashboard::llm_models_done { interactive status result } {
+proc ::CVDash::LLM::llm_models_done { interactive status result } {
   set ::models [list $status $result]
 }
 proc list_models { format url } {
-  set ::cv_dashboard::llm_format $format
-  set ::cv_dashboard::llm_url $url
+  set ::CVDash::LLM::llm_format $format
+  set ::CVDash::LLM::llm_url $url
   unset -nocomplain ::models
-  ::cv_dashboard::llm_list_models 0
+  ::CVDash::LLM::llm_list_models 0
   if { ![info exists ::models] } { vwait ::models }
   return $::models
 }
 
-set ::cv_dashboard::llm_key SECRETKEY
+set ::CVDash::LLM::llm_key SECRETKEY
 
 # Hide curl to test the Tcl http transport
 rename auto_execok auto_execok_orig
@@ -71,7 +71,7 @@ proc auto_execok { name } {
 
 foreach transport { curl tcl } {
   set ::hide_curl [expr { $transport eq "tcl" }]
-  if { [::cv_dashboard::llm_transport $base/] ne $transport } {
+  if { [::CVDash::LLM::llm_transport $base/] ne $transport } {
     puts "skip $transport transport (not available)"
     continue
   }
@@ -83,7 +83,7 @@ foreach transport { curl tcl } {
   check "$t anthropic headers" [list [dict get $req headers x-api-key] [dict get $req headers anthropic-version]] \
     {SECRETKEY 2026-10-21}
   check "$t request text (UTF-8)" [dict get [lindex [dict get $req body messages] end] content] "request é ✓ \{\}"
-  check "$t no temporary file left" [array size ::cv_dashboard::llm_request_file] 0
+  check "$t no temporary file left" [array size ::CVDash::LLM::llm_request_file] 0
 
   check "$t openai reply" [send openai $base/v1/chat/completions] {ok hello}
   check "$t bearer key" [dict get [last_request] headers Authorization] "Bearer SECRETKEY"
@@ -98,25 +98,25 @@ foreach transport { curl tcl } {
   lassign [send openai $base/slow/v1/chat/completions 1] status text
   check_match "$t timeout" "error Could not reach*imed out*" "$status $text"
 
-  set ::cv_dashboard::llm_url $base/slow/v1/chat/completions
+  set ::CVDash::LLM::llm_url $base/slow/v1/chat/completions
   unset -nocomplain ::result
-  ::cv_dashboard::llm_send S [list [list user u]] callback
-  after 300 ::cv_dashboard::llm_cancel
+  ::CVDash::LLM::llm_send S [list [list user u]] callback
+  after 300 ::CVDash::LLM::llm_cancel
   vwait ::result
-  check "$t cancel" [list $::result $::cv_dashboard::llm_chan] {{error {Request cancelled.}} {}}
+  check "$t cancel" [list $::result $::CVDash::LLM::llm_chan] {{error {Request cancelled.}} {}}
 
   # Native Ollama format: context window from the model's maximum (/api/show)
-  set ::cv_dashboard::llm_max_context 16384
+  set ::CVDash::LLM::llm_max_context 16384
   check "$t ollama reply" [send ollama $base/ollama/api/chat] {ok OK}
   check "$t ollama num_ctx" [dict get [last_request] body options num_ctx] 8192
-  check "$t ollama model maximum" [lindex [array get ::cv_dashboard::llm_model_context] 1] 32768
-  array unset ::cv_dashboard::llm_model_context
+  check "$t ollama model maximum" [lindex [array get ::CVDash::LLM::llm_model_context] 1] 32768
+  array unset ::CVDash::LLM::llm_model_context
 
   # Truncated input: the server reports fewer tokens than sent
   send openai $base/trunc/v1/chat/completions 30 [string repeat "word " 2000]
-  check_match "$t truncation warning" "The model read only 10 tokens*" $::cv_dashboard::llm_input_warning
+  check_match "$t truncation warning" "The model read only 10 tokens*" $::CVDash::LLM::llm_input_warning
   send openai $base/v1/chat/completions
-  check "$t no truncation warning" $::cv_dashboard::llm_input_warning ""
+  check "$t no truncation warning" $::CVDash::LLM::llm_input_warning ""
 
   check "$t models: openai" [list_models openai $base/v1/chat/completions] {ok {model-a model-b}}
   check "$t models: anthropic" [list_models anthropic $base/anth/v1/messages] \
@@ -127,22 +127,22 @@ foreach transport { curl tcl } {
 }
 
 # Test of the selected model: status messages, cancellation, failure
-proc ::cv_dashboard::llm_test_status { msg } { lappend ::test_status $msg }
+proc ::CVDash::LLM::llm_test_status { msg } { lappend ::test_status $msg }
 proc tk_messageBox { args } { lappend ::test_dialogs [dict get $args -message]; return ok }
 proc test_model { url { cancel_after 0 } } {
   set ::test_status [list]
   set ::test_dialogs [list]
-  set ::cv_dashboard::llm_format openai
-  set ::cv_dashboard::llm_url $url
-  set ::cv_dashboard::llm_model test-model
-  set ::cv_dashboard::llm_timeout 30
-  ::cv_dashboard::llm_test_model
-  if { $cancel_after > 0 } { after $cancel_after ::cv_dashboard::llm_test_model }
+  set ::CVDash::LLM::llm_format openai
+  set ::CVDash::LLM::llm_url $url
+  set ::CVDash::LLM::llm_model test-model
+  set ::CVDash::LLM::llm_timeout 30
+  ::CVDash::LLM::llm_test_model
+  if { $cancel_after > 0 } { after $cancel_after ::CVDash::LLM::llm_test_model }
   proc wait_test {} {
-    if { $::cv_dashboard::llm_test_running } { after 50 wait_test } else { set ::test_done 1 }
+    if { $::CVDash::LLM::llm_test_running } { after 50 wait_test } else { set ::test_done 1 }
   }
   wait_test
-  if { $::cv_dashboard::llm_test_running } { vwait ::test_done }
+  if { $::CVDash::LLM::llm_test_running } { vwait ::test_done }
   return [lindex $::test_status end]
 }
 check_match "test: reply and time" "Test: test-model replied \"hello\" in *.* s" [test_model $base/v1/chat/completions]
@@ -152,21 +152,21 @@ check_match "test: cancelled" "Test cancelled after 0.* s" [test_model $base/slo
 check "test: no dialog when cancelled" $::test_dialogs {}
 check "test: failure" [test_model $base/err/v1/chat/completions] "Test failed: HTTP error 401: invalid x-api-key"
 check "test: dialog on failure" $::test_dialogs {{The test of test-model failed.}}
-set ::cv_dashboard::llm_chan busy
+set ::CVDash::LLM::llm_chan busy
 check "test: other request running" [test_model $base/v1/chat/completions] \
   "A request is already running: wait for it to complete."
-set ::cv_dashboard::llm_chan ""
+set ::CVDash::LLM::llm_chan ""
 
 # The model list is only requested again when the connection settings changed
-set ::cv_dashboard::llm_format openai
-set ::cv_dashboard::llm_url $base/v1/chat/completions
+set ::CVDash::LLM::llm_format openai
+set ::CVDash::LLM::llm_url $base/v1/chat/completions
 list_models openai $base/v1/chat/completions
 unset -nocomplain ::models
-::cv_dashboard::llm_models_refresh
+::CVDash::LLM::llm_models_refresh
 check "refresh: settings unchanged" [info exists ::models] 0
-set ::cv_dashboard::llm_url $base/anth/v1/messages
-set ::cv_dashboard::llm_format anthropic
-::cv_dashboard::llm_models_refresh
+set ::CVDash::LLM::llm_url $base/anth/v1/messages
+set ::CVDash::LLM::llm_format anthropic
+::CVDash::LLM::llm_models_refresh
 if { ![info exists ::models] } { vwait ::models }
 check "refresh: settings changed" $::models {ok {claude-opus-5-5 claude-sonnet-5-5}}
 
@@ -179,54 +179,54 @@ check_match "no curl: message" "*curl program was not found*http://*" [lindex $:
 foreach v { ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY MISTRAL_API_KEY DEEPSEEK_API_KEY } {
   unset -nocomplain env($v)
 }
-set ::cv_dashboard::llm_key ""
+set ::CVDash::LLM::llm_key ""
 check "probes: local servers only without provider keys" \
-  [lmap c [::cv_dashboard::llm_probe_candidates] { lindex $c 0 }] {{Ollama (local)} {llama.cpp (local)}}
+  [lmap c [::CVDash::LLM::llm_probe_candidates] { lindex $c 0 }] {{Ollama (local)} {llama.cpp (local)}}
 set env(GEMINI_API_KEY) GKEY
-check "probes: provider key used for its own provider only" [lrange [::cv_dashboard::llm_probe_candidates] 2 end] \
+check "probes: provider key used for its own provider only" [lrange [::CVDash::LLM::llm_probe_candidates] 2 end] \
   [list [list "Google AI Studio" https://generativelanguage.googleapis.com/v1beta/openai/chat/completions GKEY]]
 unset env(GEMINI_API_KEY)
 
 # Preferred providers and models (COLVARS_AI_PROVIDERS)
 set env(COLVARS_AI_PROVIDERS) " Anthropic:claude-opus-5-5, llamacpp , ollama:qwen3:8b,bogus:x,ollama:other"
-check "preferences: parsed, unknown and repeated names skipped" [::cv_dashboard::llm_env_preferences] \
+check "preferences: parsed, unknown and repeated names skipped" [::CVDash::LLM::llm_env_preferences] \
   [list {Anthropic claude-opus-5-5} {{llama.cpp (local)} {}} {{Ollama (local)} qwen3:8b}]
 check "preferences: listed providers probed in order, online ones with a key only" \
-  [lmap c [::cv_dashboard::llm_probe_candidates] { lindex $c 0 }] {{llama.cpp (local)} {Ollama (local)}}
+  [lmap c [::CVDash::LLM::llm_probe_candidates] { lindex $c 0 }] {{llama.cpp (local)} {Ollama (local)}}
 set env(ANTHROPIC_API_KEY) AKEY
-check "preferences: online provider probed with its key" [lindex [::cv_dashboard::llm_probe_candidates] 0] \
+check "preferences: online provider probed with its key" [lindex [::CVDash::LLM::llm_probe_candidates] 0] \
   [list Anthropic https://api.anthropic.com/v1/messages AKEY]
 unset env(ANTHROPIC_API_KEY)
-set saved_defaults [list $::cv_dashboard::llm_default_preset $::cv_dashboard::llm_preset \
-  $::cv_dashboard::llm_format $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
-::cv_dashboard::llm_apply_env_preferences
-check "preferences: first provider is the default" [list $::cv_dashboard::llm_default_preset \
-  $::cv_dashboard::llm_preset $::cv_dashboard::llm_format $::cv_dashboard::llm_model] \
+set saved_defaults [list $::CVDash::LLM::llm_default_preset $::CVDash::LLM::llm_preset \
+  $::CVDash::LLM::llm_format $::CVDash::LLM::llm_url $::CVDash::LLM::llm_model]
+::CVDash::LLM::llm_apply_env_preferences
+check "preferences: first provider is the default" [list $::CVDash::LLM::llm_default_preset \
+  $::CVDash::LLM::llm_preset $::CVDash::LLM::llm_format $::CVDash::LLM::llm_model] \
   {Anthropic Anthropic anthropic claude-opus-5-5}
-check "preferences: preferred model of a preset" [::cv_dashboard::llm_preset_model "Ollama (local)"] qwen3:8b
-check "preferences: preset default model otherwise" [::cv_dashboard::llm_preset_model "Mistral"] mistral-small-latest
+check "preferences: preferred model of a preset" [::CVDash::LLM::llm_preset_model "Ollama (local)"] qwen3:8b
+check "preferences: preset default model otherwise" [::CVDash::LLM::llm_preset_model "Mistral"] mistral-small-latest
 unset env(COLVARS_AI_PROVIDERS)
-::cv_dashboard::llm_apply_env_preferences
-check "preferences: none without the variable" $::cv_dashboard::llm_preferred_models {}
-lassign $saved_defaults ::cv_dashboard::llm_default_preset ::cv_dashboard::llm_preset \
-  ::cv_dashboard::llm_format ::cv_dashboard::llm_url ::cv_dashboard::llm_model
+::CVDash::LLM::llm_apply_env_preferences
+check "preferences: none without the variable" $::CVDash::LLM::llm_preferred_models {}
+lassign $saved_defaults ::CVDash::LLM::llm_default_preset ::CVDash::LLM::llm_preset \
+  ::CVDash::LLM::llm_format ::CVDash::LLM::llm_url ::CVDash::LLM::llm_model
 
 # Probing at startup: the first candidate that answers with models is selected
 proc default_settings {} {
-  set ::cv_dashboard::llm_probed 0
-  lassign [dict get $::cv_dashboard::llm_presets $::cv_dashboard::llm_default_preset] \
-    ::cv_dashboard::llm_format ::cv_dashboard::llm_url ::cv_dashboard::llm_model
-  set ::cv_dashboard::llm_preset $::cv_dashboard::llm_default_preset
+  set ::CVDash::LLM::llm_probed 0
+  lassign [dict get $::CVDash::LLM::llm_presets $::CVDash::LLM::llm_default_preset] \
+    ::CVDash::LLM::llm_format ::CVDash::LLM::llm_url ::CVDash::LLM::llm_model
+  set ::CVDash::LLM::llm_preset $::CVDash::LLM::llm_default_preset
 }
 proc settings {} {
-  return [list $::cv_dashboard::llm_preset $::cv_dashboard::llm_format \
-            $::cv_dashboard::llm_url $::cv_dashboard::llm_model]
+  return [list $::CVDash::LLM::llm_preset $::CVDash::LLM::llm_format \
+            $::CVDash::LLM::llm_url $::CVDash::LLM::llm_model]
 }
 # Wait for the probes (no callback: poll until the settings change or time out)
 # candidates: list of {preset url key}
 proc probe { candidates } {
   set before [settings]
-  ::cv_dashboard::llm_probe_providers $candidates
+  ::CVDash::LLM::llm_probe_providers $candidates
   set ::waited 0
   proc poll { before n } {
     if { [settings] ne $before || $n >= 30 } { set ::waited 1 } else {
@@ -241,7 +241,7 @@ set ollama [list "Ollama (local)" $base/ollama/api/chat ""]
 set llamacpp [list "llama.cpp (local)" $base/llamacpp/v1/chat/completions ""]
 foreach transport { curl tcl } {
   set ::hide_curl [expr { $transport eq "tcl" }]
-  if { [::cv_dashboard::llm_transport $base/] ne $transport } { continue }
+  if { [::CVDash::LLM::llm_transport $base/] ne $transport } { continue }
   set t "$transport:"
   default_settings
   probe [list $ollama $llamacpp]
@@ -250,14 +250,14 @@ foreach transport { curl tcl } {
   check "$t ollama models passed on" $::models {ok {llama3.1:8b qwen2.5-coder:14b}}
   default_settings
   set expected [settings]
-  set ::cv_dashboard::llm_probed 1
+  set ::CVDash::LLM::llm_probed 1
   probe [list $ollama]
   check "$t probed once only" [settings] $expected
   default_settings
   probe [list [list "Ollama (local)" $none/api/chat ""]]
   check "$t no server, defaults kept" [settings] $expected
   default_settings
-  set ::cv_dashboard::llm_model my-model
+  set ::CVDash::LLM::llm_model my-model
   probe [list $ollama]
   check "$t changed settings kept" [lindex [settings] end] my-model
   default_settings
@@ -281,11 +281,11 @@ foreach transport { curl tcl } {
   probe [list [list "Anthropic" $base/err/v1/messages BADKEY] [list "Ollama (local)" $none/api/chat ""]]
   check "$t provider refusing the key not selected" [settings] $expected
   # Preferred model of the selected provider
-  dict set ::cv_dashboard::llm_preferred_models "Ollama (local)" qwen2.5-coder:14b
+  dict set ::CVDash::LLM::llm_preferred_models "Ollama (local)" qwen2.5-coder:14b
   default_settings
   probe [list $ollama]
   check "$t preferred model selected" [lindex [settings] end] qwen2.5-coder:14b
-  set ::cv_dashboard::llm_preferred_models [dict create]
+  set ::CVDash::LLM::llm_preferred_models [dict create]
 }
 
 finish

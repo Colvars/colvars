@@ -40,7 +40,7 @@ package provide cv_dashboard $::CVDash::version
 
 # The modules hold display glyphs (Å, °, Δ, ×): read them as UTF-8
 # whatever the system encoding is.
-foreach f {config.tcl core.tcl stats.tcl traj.tcl viz3d.tcl export.tcl session.tcl prefs.tcl} {
+foreach f {config.tcl core.tcl stats.tcl traj.tcl viz3d.tcl export.tcl session.tcl prefs.tcl llm.tcl} {
     source -encoding utf-8 [file join $::CVDash::libdir $f]
 }
 # Tk parts are loaded lazily: text-mode VMD has no Tk.
@@ -48,7 +48,7 @@ proc ::CVDash::_load_tk {} {
     if {[namespace exists ::CVDash::GUI]} return
     package require Tk 8.5
     foreach f {fonts.tcl theme.tcl tooltip.tcl colormaps.tcl icons.tcl plotlib.tcl plots.tcl
-               figures.tcl movie.tcl editor.tcl gui.tcl gui_io.tcl gui_opts.tcl} {
+               figures.tcl movie.tcl llm_gui.tcl editor.tcl gui.tcl gui_io.tcl gui_opts.tcl} {
         source -encoding utf-8 [file join $::CVDash::libdir $f]
     }
 }

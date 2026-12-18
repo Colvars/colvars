@@ -3,12 +3,15 @@
 #   source [file join [file dirname [info script]] common.tcl]
 
 set testdir [file dirname [file normalize [info script]]]
-set dashdir [file dirname $testdir]
+set dashdir [file dirname [file dirname $testdir]]
 
-namespace eval ::cv_dashboard {
-  variable template_dir [file join $::dashdir templates]
+namespace eval ::CVDash { variable libdir [file join $::dashdir lib] }
+# (the parent of the dialogs, which the tests replace)
+namespace eval ::CVDash::GUI { variable w .cvdash }
+namespace eval ::CVDash::Core {}
+foreach f { config.tcl llm.tcl llm_gui.tcl } {
+  source -encoding utf-8 [file join $dashdir lib $f]
 }
-source [file join $dashdir cv_dashboard_llm.tcl]
 
 set ::fails 0
 set ::checks 0
@@ -33,18 +36,6 @@ proc check_match { name pattern got } {
   } else {
     puts "ok   $name"
   }
-}
-
-# Define a proc from one of the Dashboard files without sourcing the whole file
-# (most Dashboard files need VMD)
-proc load_proc { file name } {
-  set f [open [file join $::dashdir $file]]
-  set text [read $f]
-  close $f
-  set start [string first "proc $name " $text]
-  if { $start < 0 } { error "proc $name not found in $file" }
-  set end [string first "\n\}\n" $text $start]
-  uplevel #0 [string range $text $start [expr { $end + 2 }]]
 }
 
 proc finish {} {

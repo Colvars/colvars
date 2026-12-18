@@ -4,14 +4,12 @@
 #   source [file join [expr { [info script] ne "" ? [file dirname [info script]] : [pwd] }] vmd_common.tcl]
 
 set testdir [file dirname [file normalize [info script]]]
-set dashdir [file dirname $testdir]
+set dashdir [file dirname [file dirname $testdir]]
 set topdir [file dirname [file dirname $dashdir]]
 
 # Use the Dashboard from this source tree, not the one installed with VMD
 package forget cv_dashboard
-catch { namespace delete ::cv_dashboard }
-set env(CV_DASHBOARD_DIR) $dashdir
-source [file join $dashdir cv_dashboard.tcl]
+source -encoding utf-8 [file join $dashdir cv_dashboard.tcl]
 
 # Test system: deca-alanine (104 atoms, segment BH, residues 1 to 10)
 set datadir [file join $topdir lammps tests library common]
@@ -24,7 +22,11 @@ set workdir [file join [pwd] cv_dashboard_vmd_test_[pid]]
 file mkdir $workdir
 cd $workdir
 
+# (no preferences read or written)
+set ::CVDash::Prefs::file ""
 cv_dashboard
+# The series are not needed, and would be computed while the tests wait
+set ::CVDash::GUI::S(auto_compute) 0
 
 # Dialogs are printed instead of shown; the answer is taken from ::dialog_answer
 set ::dialog_answer ok
@@ -71,7 +73,7 @@ proc check_close { name got expected tol } {
 
 # Values of all colvars after an update
 proc colvar_values {} {
-  cv update
+  ::CVDash::Core::sync_frame
   set values [dict create]
   foreach c [cv list] { dict set values $c [cv colvar $c value] }
   return $values
@@ -88,7 +90,7 @@ proc start_mock_server {} {
 # Wait for the running assistant request to complete
 proc wait_request {} {
   proc wait_loop {} {
-    if { $::cv_dashboard::llm_chan ne "" } { after 100 wait_loop } else { set ::request_done 1 }
+    if { $::CVDash::LLM::llm_chan ne "" } { after 100 wait_loop } else { set ::request_done 1 }
   }
   after 100 wait_loop
   vwait ::request_done

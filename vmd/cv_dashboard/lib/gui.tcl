@@ -597,7 +597,7 @@ proc ::CVDash::GUI::_build_left {} {
     set nb [ttk::notebook $L.nb]
     set leftnb $nb
     pack $nb -side top -fill both -expand 1
-    foreach {key title icon} {vars Variables pane_vars setup Setup pane_setup v3d "3D view" pane_3d} {
+    foreach {key title icon} {vars Variables pane_vars setup Setup pane_setup v3d "3D view" pane_3d ai AI pane_ai} {
         set f [ttk::frame $nb.$key -padding {6 6 6 4}]
         set img [::CVDash::Icons::get $icon 16]
         if {$img ne ""} {
@@ -609,6 +609,7 @@ proc ::CVDash::GUI::_build_left {} {
     _build_vars $nb.vars
     _build_setup $nb.setup
     _build_3d $nb.v3d
+    ::CVDash::LLM::createAssistantTab $nb.ai
 }
 
 # A titled group: a title label above an untitled labelframe, both in the

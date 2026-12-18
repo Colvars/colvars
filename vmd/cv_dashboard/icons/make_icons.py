@@ -558,6 +558,16 @@ def pane_3d():
     c.save("pane_3d")
 
 
+def pane_ai():
+    """AI assistant: a speech bubble with a text."""
+    c = Canvas()
+    c.polygon([(8, 20), (8, 28.5), (16, 21)], fill=(*ACCENT, 255))
+    c.rect(3, 5, 29, 22.5, fill=(*ACCENT, 255), r=4)
+    for y, x in ((10.5, 24), (16.5, 18)):
+        c.line([(8, y), (x, y)], (255, 255, 255, 255), 2.4)
+    c.save("pane_ai")
+
+
 # ----------------------------------------------------------------- 3D panel sections
 def v3d_atoms():
     """Atoms: a cluster of spheres."""
@@ -704,7 +714,7 @@ if __name__ == "__main__":
               act_render, act_settings, act_help,
               act_config_open, act_config_save, act_edit, act_new_cv, act_new_bias, act_delete,
               act_duplicate, act_traj, act_app,
-              pane_vars, pane_setup, pane_3d,
+              pane_vars, pane_setup, pane_3d, pane_ai,
               v3d_atoms, v3d_grads, v3d_forces, v3d_rot, v3d_volmap,
               panel_left, panel_right, flat_parts):
         f()
