@@ -2,18 +2,23 @@ set(COLVARS_STUBS_DIR ${COLVARS_SOURCE_DIR}/misc_interfaces/stubs/)
 
 add_custom_target(link_files)
 
-foreach(CMD
-    colvarvalue_unit3vector
-    file_io
-    memory_stream
-    read_xyz_traj
-    parse_error
-    fatal_error
-    empty_group_ref_positions
-    reflection
-    ui_estimator
-    external_param_boundaries
-  )
+set(UNIT_TESTS
+  colvarvalue_unit3vector
+  file_io
+  memory_stream
+  read_xyz_traj
+  parse_error
+  fatal_error
+  empty_group_ref_positions
+  reflection
+  ui_estimator
+  external_param_boundaries
+)
+if(COLVARS_LEPTON)
+  list(APPEND UNIT_TESTS periodic_custom_function)
+endif()
+
+foreach(CMD ${UNIT_TESTS})
   add_executable(${CMD} ${CMD}.cpp)
   target_link_libraries(${CMD} PRIVATE colvars)
   target_include_directories(${CMD} PRIVATE ${COLVARS_SOURCE_DIR}/src)
