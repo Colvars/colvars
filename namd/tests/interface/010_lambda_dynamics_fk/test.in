@@ -1,0 +1,25 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+
+colvar {
+  name lambda
+  extendedLagrangian on
+  extendedMass 150000
+
+  reflectingLowerBoundary
+  reflectingUpperBoundary
+
+  alchLambda
+  outputTotalForce
+  outputAppliedForce
+}
+
+# FK on the alchemical coordinate (an external axis: no spring, the mean force is dU/dlambda)
+fk {
+    colvars       lambda
+    updateBias    on
+    pace          1
+    refreshStride 10
+    sigma0        0.05
+    sigmaMin      0.05
+}

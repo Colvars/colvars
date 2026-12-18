@@ -9,7 +9,9 @@ foreach(CMD
     read_xyz_traj
     parse_error
     fatal_error
+    fk_input_errors
     empty_group_ref_positions
+    kernel
     reflection
     ui_estimator
     external_param_boundaries
@@ -29,6 +31,26 @@ foreach(CMD
   add_test(NAME ${CMD} COMMAND ${CMD})
   add_dependencies(${CMD} link_files)
 endforeach()
+
+# Two copies of the FK bias, with k-d trees from 32 kernels up and without them
+foreach(FK_COPY tree scan)
+  add_library(fk_kdtree_${FK_COPY} OBJECT fk_kdtree_run.cpp)
+  target_include_directories(fk_kdtree_${FK_COPY} PRIVATE ${COLVARS_SOURCE_DIR}/src ${COLVARS_STUBS_DIR})
+  target_link_libraries(fk_kdtree_${FK_COPY} PRIVATE colvars)
+  target_compile_definitions(fk_kdtree_${FK_COPY} PRIVATE
+    colvarbias_fk=colvarbias_fk_${FK_COPY} FK_RUN=fk_run_${FK_COPY})
+  if(COLVARS_LEPTON)
+    # The colvar class has members that depend on LEPTON: use the same layout as the library
+    target_compile_definitions(fk_kdtree_${FK_COPY} PRIVATE LEPTON
+      $<$<CXX_COMPILER_ID:MSVC>:LEPTON_USE_STATIC_LIBRARIES>)
+    target_include_directories(fk_kdtree_${FK_COPY} PRIVATE ${LEPTON_DIR}/include)
+  endif()
+endforeach()
+target_compile_definitions(fk_kdtree_tree PRIVATE FK_KDTREE_MIN_KERNELS=32)
+target_compile_definitions(fk_kdtree_scan PRIVATE FK_KDTREE_MIN_KERNELS=1000000000)
+add_executable(fk_kdtree fk_kdtree.cpp $<TARGET_OBJECTS:fk_kdtree_tree> $<TARGET_OBJECTS:fk_kdtree_scan>)
+target_link_libraries(fk_kdtree PRIVATE colvars colvars_stubs)
+add_test(NAME fk_kdtree COMMAND fk_kdtree)
 
 if(COLVARS_TCL)
   add_executable(embedded_tcl embedded_tcl.cpp)

@@ -1,0 +1,29 @@
+colvar {
+
+    name phi1
+
+    outputAppliedForce on
+    outputVelocity on
+
+    width 5.0
+
+    extendedLagrangian      on
+    extendedFluctuation     90.0
+    extendedTimeConstant    200.0
+    extendedLangevinDamping 0.0 # suppress random friction term
+
+    dihedral {
+        group1 {
+            indexGroup group1
+        }
+        group2 {
+            indexGroup group2
+        }
+        group3 {
+            indexGroup group3
+        }
+        group4 {
+            indexGroup group4
+        }
+    }
+}

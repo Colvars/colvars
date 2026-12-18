@@ -1,0 +1,77 @@
+colvarsTrajFrequency 1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+
+    name phi1
+
+    outputAppliedForce on
+
+    width 5.0
+
+    extendedLagrangian      on
+    extendedFluctuation     5.0
+    extendedTimeConstant    200.0
+    extendedTemp            500.0
+    extendedLangevinDamping 0.0 # suppress random friction term
+
+    dihedral {
+        group1 {
+            indexGroup group1
+        }
+        group2 {
+            indexGroup group2
+        }
+        group3 {
+            indexGroup group3
+        }
+        group4 {
+            indexGroup group4
+        }
+    }
+}
+
+colvar {
+
+    name r
+
+    outputAppliedForce on
+    outputTotalForce on
+
+    width 0.2
+
+    # FK samples and applies its force only inside the boundaries; walls at the
+    # boundaries (fk-mixed.in) push the distance back, and their force is kept out of
+    # the total force
+    lowerBoundary 7.85
+    upperBoundary 8.45
+    subtractAppliedForce on
+
+    distance {
+        group1 {
+            indexGroup group5
+        }
+        group2 {
+            indexGroup group10
+        }
+    }
+}
+
+fk {
+    colvars       phi1 r
+    updateBias    on
+    pace          2
+    refreshStride 10
+    biasFactor    1.0
+    sigma0        5.0 0.2
+    sigmaMin      5.0 0.1
+    CZARestimator on
+}
+
+harmonicWalls {
+    colvars       r
+    lowerWalls    7.85
+    upperWalls    8.45
+    forceConstant 1.0
+}

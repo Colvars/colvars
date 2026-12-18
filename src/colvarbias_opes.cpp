@@ -389,15 +389,9 @@ void colvarbias_opes::showInfo() const {
 cvm::real colvarbias_opes::evaluateKernel(
   const colvarbias_opes::kernel& G,
   const std::vector<cvm::real>& x) const {
-  cvm::real norm2 = 0;
-  for (size_t i = 0; i < num_variables(); ++i) {
-    const cvm::real dist2_i = variables(i)->dist2(G.m_center[i], x[i]) / (G.m_sigma[i] * G.m_sigma[i]);
-    norm2 += dist2_i;
-    if (norm2 >= m_cutoff2) {
-      return 0;
-    }
-  }
-  return G.m_height * (cvm::exp(-0.5 * norm2) - m_val_at_cutoff);
+  const cvm::real norm2 = kernel::norm2(metric{colvars}, G.center, x, G.sigma, m_cutoff2);
+  if (norm2 >= m_cutoff2) return 0;
+  return G.weight * (cvm::exp(-0.5 * norm2) - m_val_at_cutoff);
 }
 
 cvm::real colvarbias_opes::evaluateKernel(
@@ -407,18 +401,18 @@ cvm::real colvarbias_opes::evaluateKernel(
   std::vector<cvm::real>& dist) const {
   cvm::real norm2 = 0;
   for (size_t i = 0; i < num_variables(); ++i) {
-    dist[i] = 0.5 * variables(i)->dist2_lgrad(x[i], G.m_center[i]) / G.m_sigma[i];
+    dist[i] = 0.5 * variables(i)->dist2_lgrad(x[i], G.center[i]) / G.sigma[i];
     norm2 += dist[i] * dist[i];
     if (norm2 >= m_cutoff2) {
       return 0;
     }
   }
-  const cvm::real gaussian = G.m_height * std::exp(-0.5*norm2);
+  const cvm::real gaussian = G.weight * std::exp(-0.5*norm2);
   for (size_t i = 0; i < num_variables(); ++i) {
     // The cutoff shift is constant and does not contribute to the derivative.
-    accumulated_derivative[i] -= dist[i] / G.m_sigma[i] * gaussian;
+    accumulated_derivative[i] -= dist[i] / G.sigma[i] * gaussian;
   }
-  return gaussian - G.m_height * m_val_at_cutoff;
+  return gaussian - G.weight * m_val_at_cutoff;
 }
 
 cvm::real colvarbias_opes::getProbAndDerivatives(
@@ -979,7 +973,7 @@ int colvarbias_opes::update_opes() {
         if (m_num_threads == 1) {
           for (size_t k = 0; k < m_kernels.size(); ++k) {
             for (size_t kk = 0; kk < m_kernels.size(); ++kk) {
-              sum_uprob += evaluateKernel(m_kernels[kk], m_kernels[k].m_center);
+              sum_uprob += evaluateKernel(m_kernels[kk], m_kernels[k].center);
             }
           }
         } else {
@@ -989,7 +983,7 @@ int colvarbias_opes::update_opes() {
             #pragma omp for reduction(+:sum_uprob) nowait
             for (int k = 0; k < static_cast<int>(m_kernels.size()); ++k) {
               for (int kk = 0; kk < static_cast<int>(m_kernels.size()); ++kk) {
-                sum_uprob += evaluateKernel(m_kernels[kk], m_kernels[k].m_center);
+                sum_uprob += evaluateKernel(m_kernels[kk], m_kernels[k].center);
               }
             }
           }
@@ -999,7 +993,7 @@ int colvarbias_opes::update_opes() {
             double tmp_prob = 0;
             for (int i = start; i <= end; ++i) {
               for (size_t kk = 0; kk < m_kernels.size(); ++kk) {
-                tmp_prob += evaluateKernel(m_kernels[kk], m_kernels[i].m_center);
+                tmp_prob += evaluateKernel(m_kernels[kk], m_kernels[i].center);
               }
             }
             *(double *)result = tmp_prob;
@@ -1022,8 +1016,8 @@ int colvarbias_opes::update_opes() {
           if (m_num_threads == 1) {
             for (size_t i = 0; i < m_kernels.size(); ++i) {
               for (size_t d = 0; d < m_delta_kernels.size(); ++d) {
-                const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[i].m_center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].m_center);
+                const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[i].center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].center);
               }
             }
           } else {
@@ -1033,8 +1027,8 @@ int colvarbias_opes::update_opes() {
               #pragma omp for reduction(+:delta_sum_uprob) nowait
               for (int i = 0; i < static_cast<int>(m_kernels.size()); ++i) {
                 for (int d = 0; d < static_cast<int>(m_delta_kernels.size()); ++d) {
-                  const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                  delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[i].m_center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].m_center);
+                  const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                  delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[i].center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].center);
                 }
               }
             }
@@ -1043,8 +1037,8 @@ int colvarbias_opes::update_opes() {
               double tmp_prob = 0;
               for (int i = start; i <= end; ++i) {
                 for (size_t d = 0; d < m_delta_kernels.size(); ++d) {
-                  const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                  tmp_prob += evaluateKernel(m_delta_kernels[d], m_kernels[i].m_center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].m_center);
+                  const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                  tmp_prob += evaluateKernel(m_delta_kernels[d], m_kernels[i].center) + sign * evaluateKernel(m_kernels[i], m_delta_kernels[d].center);
                 }
               }
               *(double *)result = tmp_prob;
@@ -1063,8 +1057,8 @@ int colvarbias_opes::update_opes() {
             for (size_t i = 0; i < m_nlist_index.size(); ++i) {
               const size_t k = m_nlist_index[i];
               for (size_t d = 0; d < m_delta_kernels.size(); ++d) {
-                const double sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[k].m_center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].m_center);
+                const double sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[k].center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].center);
               }
             }
           } else {
@@ -1075,8 +1069,8 @@ int colvarbias_opes::update_opes() {
               for (int i = 0; i < static_cast<int>(m_nlist_index.size()); ++i) {
                 const size_t k = m_nlist_index[i];
                 for (int d = 0; d < static_cast<int>(m_delta_kernels.size()); ++d) {
-                  const double sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                  delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[k].m_center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].m_center);
+                  const double sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                  delta_sum_uprob += evaluateKernel(m_delta_kernels[d], m_kernels[k].center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].center);
                 }
               }
             }
@@ -1086,8 +1080,8 @@ int colvarbias_opes::update_opes() {
               for (int i = start; i <= end; ++i) {
                 const size_t k = m_nlist_index[i];
                 for (size_t d = 0; d < m_delta_kernels.size(); ++d) {
-                  const double sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                  tmp_prob += evaluateKernel(m_delta_kernels[d], m_kernels[k].m_center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].m_center);
+                  const double sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                  tmp_prob += evaluateKernel(m_delta_kernels[d], m_kernels[k].center) + sign * evaluateKernel(m_kernels[k], m_delta_kernels[d].center);
                 }
               }
               *(double *)result = tmp_prob;
@@ -1108,8 +1102,8 @@ int colvarbias_opes::update_opes() {
         if (m_num_threads == 1) {
           for (size_t d = 0; d < m_delta_kernels.size(); ++d) {
             for (size_t dd = 0; dd < m_delta_kernels.size(); ++dd) {
-              const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-              delta_sum_uprob -= sign *evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].m_center);
+              const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+              delta_sum_uprob -= sign *evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].center);
             }
           }
         } else {
@@ -1119,8 +1113,8 @@ int colvarbias_opes::update_opes() {
             #pragma omp for reduction(+:delta_sum_uprob)
             for (int d = 0; d < static_cast<int>(m_delta_kernels.size()); ++d) {
               for (int dd = 0; dd < static_cast<int>(m_delta_kernels.size()); ++dd) {
-                const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                delta_sum_uprob -= sign * evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].m_center);
+                const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                delta_sum_uprob -= sign * evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].center);
               }
             }
           }
@@ -1129,8 +1123,8 @@ int colvarbias_opes::update_opes() {
             double tmp_prob = 0;
             for (int d = start; d <= end; ++d) {
               for (size_t dd = 0; dd < m_delta_kernels.size(); ++dd) {
-                const int sign = m_delta_kernels[d].m_height < 0 ? -1 : 1;
-                tmp_prob += sign * evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].m_center);
+                const int sign = m_delta_kernels[d].weight < 0 ? -1 : 1;
+                tmp_prob += sign * evaluateKernel(m_delta_kernels[dd], m_delta_kernels[d].center);
               }
             }
             *(double *)result = tmp_prob;
@@ -1278,14 +1272,14 @@ template <typename OST> OST& colvarbias_opes::write_state_data_template_(OST &os
     os << k;
     if (formatted) os << " ";
     for (size_t i = 0; i < num_variables(); ++i) {
-      os << m_saved_kernels[k].m_center[i];
+      os << m_saved_kernels[k].center[i];
       if (formatted) os << " ";
     }
     for (size_t i = 0; i < num_variables(); ++i) {
-      os << m_saved_kernels[k].m_sigma[i];
+      os << m_saved_kernels[k].sigma[i];
       if (formatted) os << " ";
     }
-    os << m_saved_kernels[k].m_height;
+    os << m_saved_kernels[k].weight;
     if (formatted) os << " }\n";
   }
   if (formatted) os << "}\n";
@@ -1427,15 +1421,15 @@ template <typename IST> IST& colvarbias_opes::read_state_data_template_(IST &is)
       throw std::runtime_error("Corrupt hill data\n");
     }
     kernel current_kernel;
-    current_kernel.m_center.resize(num_variables());
-    current_kernel.m_sigma.resize(num_variables());
+    current_kernel.center.resize(num_variables());
+    current_kernel.sigma.resize(num_variables());
     for (size_t i = 0; i < num_variables(); ++i) {
-      is >> current_kernel.m_center[i];
+      is >> current_kernel.center[i];
     }
     for (size_t i = 0; i < num_variables(); ++i) {
-      is >> current_kernel.m_sigma[i];
+      is >> current_kernel.sigma[i];
     }
-    is >> current_kernel.m_height;
+    is >> current_kernel.weight;
     m_kernels[k] = current_kernel;
     consume("}");
   }
@@ -1497,17 +1491,17 @@ void colvarbias_opes::addKernel(const double height, const std::vector<cvm::real
     size_t taker_k = getMergeableKernel(center, m_kernels.size());
     if (taker_k < m_kernels.size()) {
       no_match = false;
-      m_delta_kernels.emplace_back(-1 * m_kernels[taker_k].m_height, m_kernels[taker_k].m_center, m_kernels[taker_k].m_sigma);
-      mergeKernels(m_kernels[taker_k], kernel(height, center, sigma));
+      m_delta_kernels.emplace_back(-1 * m_kernels[taker_k].weight, m_kernels[taker_k].center, m_kernels[taker_k].sigma);
+      m_kernels[taker_k].merge_moments(metric{colvars}, kernel(height, center, sigma));
       m_delta_kernels.push_back(m_kernels[taker_k]);
       if (m_recursive_merge) {
         size_t giver_k = taker_k;
-        taker_k = getMergeableKernel(m_kernels[giver_k].m_center, giver_k);
+        taker_k = getMergeableKernel(m_kernels[giver_k].center, giver_k);
         while (taker_k < m_kernels.size()) {
           m_delta_kernels.pop_back();
-          m_delta_kernels.emplace_back(-1 * m_kernels[taker_k].m_height, m_kernels[taker_k].m_center, m_kernels[taker_k].m_sigma);
+          m_delta_kernels.emplace_back(-1 * m_kernels[taker_k].weight, m_kernels[taker_k].center, m_kernels[taker_k].sigma);
           if (taker_k > giver_k) std::swap(taker_k, giver_k);
-          mergeKernels(m_kernels[taker_k], m_kernels[giver_k]);
+          m_kernels[taker_k].merge_moments(metric{colvars}, m_kernels[giver_k]);
           m_delta_kernels.push_back(m_kernels[taker_k]);
           m_kernels.erase(m_kernels.begin() + giver_k);
           if (m_nlist) {
@@ -1526,7 +1520,7 @@ void colvarbias_opes::addKernel(const double height, const std::vector<cvm::real
             m_nlist_index.erase(m_nlist_index.begin() + giver_nk);
           }
           giver_k = taker_k;
-          taker_k = getMergeableKernel(m_kernels[giver_k].m_center, giver_k);
+          taker_k = getMergeableKernel(m_kernels[giver_k].center, giver_k);
         }
       }
     }
@@ -1538,33 +1532,20 @@ void colvarbias_opes::addKernel(const double height, const std::vector<cvm::real
   }
 }
 
-void colvarbias_opes::mergeKernels(kernel& k1, const kernel& k2) const {
-  const double h = k1.m_height + k2.m_height;
-  for (size_t i = 0; i < k1.m_center.size(); ++i) {
-    const bool isPeriodic_i = variables(i)->is_enabled(f_cv_periodic);
-    if (isPeriodic_i) {
-      k1.m_center[i] = k2.m_center[i] + 0.5 * variables(i)->dist2_lgrad(k1.m_center[i], k2.m_center[i]).real_value;
-    }
-    const cvm::real w1 = k1.m_height / h;
-    const cvm::real w2 = k2.m_height / h;
-    const cvm::real delta = k2.m_center[i] - k1.m_center[i];
-    const cvm::real c_i = k1.m_center[i] + w2 * delta;
-    // Merge centered second moments. Subtracting E[x]^2 from E[x^2]
-    // loses the width for narrow kernels far from the CV origin and can
-    // produce zero or negative variance from entirely finite input.
-    const cvm::real ss_i = w1 * k1.m_sigma[i] * k1.m_sigma[i] +
-                           w2 * k2.m_sigma[i] * k2.m_sigma[i] +
-                           w1 * w2 * delta * delta;
-    if (isPeriodic_i) {
-      colvarvalue tmp(c_i);
-      variables(i)->wrap(tmp);
-      k1.m_center[i] = tmp.real_value;
-    } else {
-      k1.m_center[i] = c_i;
-    }
-    k1.m_sigma[i] = cvm::sqrt(ss_i);
-  }
-  k1.m_height = h;
+cvm::real colvarbias_opes::metric::dist2(size_t i, cvm::real a, cvm::real b) const {
+  return cvs[i]->dist2(a, b);
+}
+
+cvm::real colvarbias_opes::metric::image(size_t i, cvm::real x, cvm::real ref) const {
+  if (!cvs[i]->is_enabled(f_cv_periodic)) return x;
+  return ref + 0.5 * cvs[i]->dist2_lgrad(x, ref).real_value;
+}
+
+cvm::real colvarbias_opes::metric::wrap(size_t i, cvm::real x) const {
+  if (!cvs[i]->is_enabled(f_cv_periodic)) return x;
+  colvarvalue tmp(x);
+  cvs[i]->wrap(tmp);
+  return tmp.real_value;
 }
 
 size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_center, const size_t giver_k) const {
@@ -1575,11 +1556,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
     if (m_num_threads == 1) {
       for (size_t k = 0; k < m_kernels.size(); ++k) {
         if (k == giver_k) continue;
-        double norm2 = 0;
-        for (size_t i = 0; i < num_variables(); ++i) {
-          norm2 += variables(i)->dist2(giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-          if (norm2 >= min_norm2) break;
-        }
+        const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2);
         if (norm2 < min_norm2) {
           min_norm2 = norm2;
           min_k = k;
@@ -1594,11 +1571,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
         #pragma omp for nowait
         for (int k = 0; k < static_cast<int>(m_kernels.size()); ++k) {
           if (k == static_cast<int>(giver_k)) continue;
-          double norm2 = 0;
-          for (int i = 0; i < static_cast<int>(num_variables()); ++i) {
-            norm2 += variables(i)->dist2( giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-            if (norm2 >= min_norm2_omp) break;
-          }
+          const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2_omp);
           if (norm2 < min_norm2_omp) {
             min_norm2_omp = norm2;
             min_k_omp = k;
@@ -1621,11 +1594,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
         const int tid = cvmodule->proxy->smp_thread_id();
         for (int k = start; k <= end; ++k) {
           if (k == giver_k) continue;
-          double norm2 = 0;
-          for (size_t i = 0; i < num_variables(); ++i) {
-            norm2 += variables(i)->dist2( giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-            if (norm2 >= min_norm2_smp[tid]) break;
-          }
+          const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2_smp[tid]);
           if (norm2 < min_norm2_smp[tid]) {
             min_norm2_smp[tid] = norm2;
             min_k_smp[tid] = k;
@@ -1652,11 +1621,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
       for (size_t nk = 0; nk < m_nlist_index.size(); ++nk) {
         const size_t k = m_nlist_index[nk];
         if (k == giver_k) continue;
-        double norm2 = 0;
-        for (size_t i = 0; i < num_variables(); ++i) {
-          norm2 += variables(i)->dist2(giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-          if (norm2 >= min_norm2) break;
-        }
+        const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2);
         if (norm2 < min_norm2) {
           min_norm2 = norm2;
           min_k = k;
@@ -1672,11 +1637,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
         for (int nk = 0; nk < static_cast<int>(m_nlist_index.size()); ++nk) {
           const size_t k = m_nlist_index[nk];
           if (k == giver_k) continue;
-          double norm2 = 0;
-          for (int i = 0; i < static_cast<int>(num_variables()); ++i) {
-            norm2 += variables(i)->dist2(giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-            if (norm2 >= min_norm2_omp) break;
-          }
+          const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2_omp);
           if (norm2 < min_norm2_omp) {
             min_norm2_omp = norm2;
             min_k_omp = k;
@@ -1700,11 +1661,7 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
         for (int nk = start; nk <= end; ++nk) {
           const size_t k = m_nlist_index[nk];
           if (k == giver_k) continue;
-          double norm2 = 0;
-          for (size_t i = 0; i < num_variables(); ++i) {
-            norm2 += variables(i)->dist2( giver_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-            if (norm2 >= min_norm2_smp[tid]) break;
-          }
+          const cvm::real norm2 = kernel::norm2(metric{colvars}, giver_center, m_kernels[k].center, m_kernels[k].sigma, min_norm2_smp[tid]);
           if (norm2 < min_norm2_smp[tid]) {
             min_norm2_smp[tid] = norm2;
             min_k_smp[tid] = k;
@@ -1952,13 +1909,11 @@ void colvarbias_opes::updateNlist(const std::vector<cvm::real>& center) {
   if (m_kernels.empty()) return;
   m_nlist_center = center;
   m_nlist_index.clear();
+  const cvm::real max_norm2 = m_nlist_param[0] * m_cutoff2;
   if (m_num_threads == 1 || m_kernels.size() < 2 * m_num_threads) {
     for (size_t k = 0; k < m_kernels.size(); ++k) {
-      cvm::real norm2_k = 0;
-      for (size_t i = 0; i < num_variables(); ++i) {
-        norm2_k += variables(i)->dist2(m_nlist_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-      }
-      if (norm2_k <= m_nlist_param[0] * m_cutoff2) {
+      const cvm::real norm2 = kernel::norm2(metric{colvars}, m_nlist_center, m_kernels[k].center, m_kernels[k].sigma, max_norm2);
+      if (norm2 <= max_norm2) {
         m_nlist_index.push_back(k);
       }
     }
@@ -1969,11 +1924,8 @@ void colvarbias_opes::updateNlist(const std::vector<cvm::real>& center) {
       std::vector<size_t> private_nlist_index;
       #pragma omp for nowait
       for (int k = 0; k < static_cast<int>(m_kernels.size()); ++k) {
-        cvm::real norm2_k = 0;
-        for (int i = 0; i < static_cast<int>(num_variables()); ++i) {
-          norm2_k += variables(i)->dist2(m_nlist_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-        }
-        if (norm2_k <= m_nlist_param[0] * m_cutoff2) {
+        const cvm::real norm2 = kernel::norm2(metric{colvars}, m_nlist_center, m_kernels[k].center, m_kernels[k].sigma, max_norm2);
+        if (norm2 <= max_norm2) {
           private_nlist_index.push_back(static_cast<size_t>(k));
         }
       }
@@ -1985,11 +1937,8 @@ void colvarbias_opes::updateNlist(const std::vector<cvm::real>& center) {
     auto worker = [&](int start, int end, void* unused){
       const int tid = cvmodule->proxy->smp_thread_id();
       for (int k = start; k <= end; ++k) {
-        cvm::real norm2_k = 0;
-        for (size_t i = 0; i < num_variables(); ++i) {
-          norm2_k += variables(i)->dist2(m_nlist_center[i], m_kernels[k].m_center[i]) / (m_kernels[k].m_sigma[i] * m_kernels[k].m_sigma[i]);
-        }
-        if (norm2_k <= m_nlist_param[0] * m_cutoff2) {
+        const cvm::real norm2 = kernel::norm2(metric{colvars}, m_nlist_center, m_kernels[k].center, m_kernels[k].sigma, max_norm2);
+        if (norm2 <= max_norm2) {
           private_nlist_index[tid].push_back(k);
         }
       }
@@ -2012,12 +1961,12 @@ void colvarbias_opes::updateNlist(const std::vector<cvm::real>& center) {
   std::vector<cvm::real> dev2(num_variables(), 0);
   for (size_t k = 0; k < m_nlist_index.size(); ++k) {
     for (size_t i = 0; i < num_variables(); ++i) {
-      dev2[i] += variables(i)->dist2(m_nlist_center[i], m_kernels[m_nlist_index[k]].m_center[i]);
+      dev2[i] += variables(i)->dist2(m_nlist_center[i], m_kernels[m_nlist_index[k]].center[i]);
     }
   }
   for (size_t i = 0; i < num_variables(); ++i) {
     if (m_nlist_index.empty()) {
-      m_nlist_dev2[i] = m_kernels.back().m_sigma[i] * m_kernels.back().m_sigma[i];
+      m_nlist_dev2[i] = m_kernels.back().sigma[i] * m_kernels.back().sigma[i];
     } else {
       m_nlist_dev2[i] = dev2[i] / m_nlist_index.size();
     }

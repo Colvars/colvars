@@ -11,6 +11,7 @@ COLVARSPLUGINOBJSRAW = \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarbias_meta.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarbias_restraint.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarbias_opes.o \
+	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarbias_fk.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_angles.o \
 	$(COLVARSCUDAGMPLUGINDSTDIR)/colvarcomp_alchlambda.o \

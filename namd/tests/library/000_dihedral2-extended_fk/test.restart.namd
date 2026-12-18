@@ -1,0 +1,10 @@
+# -*- tcl -*-
+
+# NVT for the same reason as test.namd; the restart must also keep the same
+# temperature as the run that wrote test.colvars.state.
+set NVT 1
+
+# The exploration force is on from the first run; two refreshes follow the restart.
+set numsteps 20
+
+source ../Common/test.restart.namd
