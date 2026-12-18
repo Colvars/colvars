@@ -39,6 +39,12 @@ foreach(FK_COPY tree scan)
   target_link_libraries(fk_kdtree_${FK_COPY} PRIVATE colvars)
   target_compile_definitions(fk_kdtree_${FK_COPY} PRIVATE
     colvarbias_fk=colvarbias_fk_${FK_COPY} FK_RUN=fk_run_${FK_COPY})
+  if(COLVARS_LEPTON)
+    # The colvar class has members that depend on LEPTON: use the same layout as the library
+    target_compile_definitions(fk_kdtree_${FK_COPY} PRIVATE LEPTON
+      $<$<CXX_COMPILER_ID:MSVC>:LEPTON_USE_STATIC_LIBRARIES>)
+    target_include_directories(fk_kdtree_${FK_COPY} PRIVATE ${LEPTON_DIR}/include)
+  endif()
 endforeach()
 target_compile_definitions(fk_kdtree_tree PRIVATE FK_KDTREE_MIN_KERNELS=32)
 target_compile_definitions(fk_kdtree_scan PRIVATE FK_KDTREE_MIN_KERNELS=1000000000)
