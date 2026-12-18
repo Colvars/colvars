@@ -23,6 +23,7 @@
 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
 
 #include "colvarbias.h"
+#include "colvar_kernel.h"
 
 #include <vector>
 #include <memory>
@@ -30,16 +31,8 @@
 // OPES_METAD implementation: swiped from OPESmetad.cpp of PLUMED
 class colvarbias_opes: public colvarbias {
 public:
-  /// The Gaussian kernel data structure
-  struct kernel {
-    cvm::real m_height;
-    std::vector<cvm::real> m_center;
-    std::vector<cvm::real> m_sigma;
-    kernel(): m_height(0) {}
-    kernel(cvm::real h, const std::vector<cvm::real>& c,
-           const std::vector<cvm::real>& s):
-      m_height(h), m_center(c), m_sigma(s) {}
-  };
+  /// Gaussian kernel; its weight is its height
+  using kernel = colvar_kernel;
   /// Communication between different replicas
   enum Communication {
     /// One replica (default)
@@ -73,8 +66,14 @@ private:
   void addKernel(const double height, const std::vector<cvm::real>& center, const std::vector<cvm::real>& sigma, const double logweight);
   void addKernel(const double height, const std::vector<cvm::real>& center, const std::vector<cvm::real>& sigma);
   size_t getMergeableKernel(const std::vector<cvm::real>& giver_center, const size_t giver_k) const;
-  void mergeKernels(kernel& k1, const kernel& k2) const;
   void updateNlist(const std::vector<cvm::real>& center);
+  /// Distances between values of the variables, as used by colvar_kernel
+  struct metric {
+    std::vector<colvar *> const &cvs;
+    cvm::real dist2(size_t i, cvm::real a, cvm::real b) const;
+    cvm::real image(size_t i, cvm::real x, cvm::real ref) const;
+    cvm::real wrap(size_t i, cvm::real x) const;
+  };
   struct traj_line {
     double rct;
     double zed;

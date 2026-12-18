@@ -339,6 +339,7 @@ obj/libcudaglobalmastercolvars/colvarbias_fk.o: \
 	colvars/src/colvar.h \
 	colvars/src/colvar_geometricpath.h \
 	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_kernel.h \
 	colvars/src/colvar_rotation_derivative.h \
 	colvars/src/colvaratoms.h \
 	colvars/src/colvaratoms_gpu.h \
@@ -492,6 +493,7 @@ obj/libcudaglobalmastercolvars/colvarbias_opes.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar.h \
 	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_kernel.h \
 	colvars/src/colvarbias.h \
 	colvars/src/colvarbias_opes.cpp \
 	colvars/src/colvarbias_opes.h \
@@ -1014,6 +1016,7 @@ obj/libcudaglobalmastercolvars/colvarmodule.o: \
 	colvars/src/colvar_UIestimator.h \
 	colvars/src/colvar_geometricpath.h \
 	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_kernel.h \
 	colvars/src/colvar_rotation_derivative.h \
 	colvars/src/colvaratoms.h \
 	colvars/src/colvaratoms_gpu.h \
