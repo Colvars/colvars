@@ -1,6 +1,0 @@
-# test output (CVDASH_OUT defaults to tests/out)
-tests/out/
-__pycache__/
-.DS_Store
-# the compiled backend's build folder (its library goes to cvdash/native/)
-native/build/

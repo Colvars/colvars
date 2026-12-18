@@ -8,7 +8,6 @@
 # Without CVDASH_PROF_*, the test system of the other tests (its protein
 # atoms, 1000 frames).
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
-package require cvdash
 source [file join $::root tests prof.tcl]
 set rep [open [file join $::out profile_core.txt] w]
 proc say {m} { puts $::rep $m; flush $::rep }

@@ -3,7 +3,6 @@
 # names, colvars.traj restarts, selections without atoms.
 #   cd VMD-CVDash; vmd -dispdev text -e tests/test_hardening.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
-package require cvdash
 
 #--- arguments: every error names what is wrong
 check "unknown subcommand" {[string match "*unknown subcommand \"frobnicate\"*" [err {cvdash frobnicate}]]}

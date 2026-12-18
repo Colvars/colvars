@@ -7,7 +7,7 @@ DynNetView's and DihedralView's.  Each icon is drawn at 16x
 supersampling and downsampled, so that the 16, 24 and 32 px versions
 stay crisp.
 
-    cd cvdash/icons && python3 make_icons.py
+    cd icons && python3 make_icons.py
 Requires Pillow.
 """
 import math

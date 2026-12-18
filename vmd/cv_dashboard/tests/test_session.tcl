@@ -2,7 +2,6 @@
 # files, configurations that run code) and the imported series in them.
 #   cd VMD-CVDash; vmd -dispdev text -e tests/test_session.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
-package require cvdash
 
 set m [load_system 29]
 cvdash attach $m

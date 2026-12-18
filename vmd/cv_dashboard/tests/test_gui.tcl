@@ -41,7 +41,6 @@ proc plot_ok {key} {
     expr {[llength [$c find all]] > 5}
 }
 
-package require cvdash
 set ::CVDash::Prefs::file ""
 set m [load_system 99]
 cvdash config $::cfg -quiet 1

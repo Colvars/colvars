@@ -5,7 +5,6 @@
 # writer, and the 3D arrows (drawn, deleted, nothing left behind).
 #   cd VMD-CVDash; vmd -dispdev text -e tests/test_fast.tcl < /dev/null | grep -E "FAIL|RESULT"
 source [file join [expr {[info exists ::env(CVDASH_ROOT)] ? $::env(CVDASH_ROOT) : [pwd]}] tests common.tcl]
-package require cvdash
 
 # The former implementation (direct sums, batches computed afresh).
 proc old_acf {xs maxlag {periodic 0} {period 360.0}} {
