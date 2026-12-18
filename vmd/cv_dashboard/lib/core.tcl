@@ -17,6 +17,8 @@
 #
 
 namespace eval ::CVDash::Core {
+    # target temperature (K) when the module has none
+    variable default_temperature 300.0
     variable molid -1          ;# the molecule the module is attached to
     variable globals {}        ;# top-level lines of the configuration
     variable blocks {}         ;# colvar and bias blocks, as written
@@ -61,7 +63,7 @@ proc ::CVDash::Core::module_molid {} {
 #---------------------------------------------------------------------------
 
 # Attach the module to molecule m. The configuration moves with it (its
-# auto-updating selections are made again on m); if it does not fit m, the
+# the atoms of VMD_selection comments are written again for m); if it does not fit m, the
 # module goes back to its molecule and the error is raised.
 proc ::CVDash::Core::attach {m} {
     variable molid; variable globals; variable blocks; variable analysis; variable ext
@@ -325,10 +327,42 @@ proc ::CVDash::Core::_rebuild {g b} {
     try {
         _reset_units $g
         set text [::CVDash::Config::join_config $g [_active $b]]
+        _default_temperature
         if {[string trim $text] ne ""} { cv config $text }
     } finally {
         _set_viewpoints $vp
     }
+}
+
+# VMD gives the module no temperature, which some biases need (OPES ...).
+# One that was set from the console is kept.
+proc ::CVDash::Core::_default_temperature {} {
+    variable default_temperature
+    # (older Colvars versions do not have the command)
+    catch { if {[cv targettemperature] == 0.0} { cv targettemperature $default_temperature } }
+}
+
+# Load text in the module as a test, then delete what it made. The text must
+# not use the names of existing objects. Returns the module's error, "" when
+# there is none. The configuration and the state of the biases stay as they
+# are, and sync never sees the objects of the test.
+proc ::CVDash::Core::try_config {text} {
+    variable synced
+    _check_free
+    ensure
+    set vp [_viewpoints]
+    set bc [colvars]; set bb [biases]
+    set was [_active_colvars]
+    _default_temperature
+    set err [catch {cv config $text} msg]
+    foreach x [biases] { if {$x ni $bb} { catch {cv bias $x delete} } }
+    foreach c [colvars] { if {$c ni $bc} { catch {cv colvar $c delete} } }
+    _reactivate $was
+    _set_viewpoints $vp
+    set synced {}
+    if {!$err} { return "" }
+    set msg [string trim $msg]
+    expr {$msg eq "" ? "(no error message)" : $msg}
 }
 proc ::CVDash::Core::_reset_units {g} {
     variable default_units
@@ -488,6 +522,7 @@ proc ::CVDash::Core::apply {text {replace {}}} {
         set err [catch {_rebuild $g2 $nb2} msg]
     } else {
         set vp [_viewpoints]
+        _default_temperature
         set err [catch {cv config [::CVDash::Config::join_config $g $b]} msg]
         _set_viewpoints $vp
         if {$err} {

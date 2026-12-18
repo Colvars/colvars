@@ -19,6 +19,10 @@
 
 namespace eval ::CVDash::Config {
     variable indent "    "
+    # the longest reference positions written inline, in characters as the
+    # module prints them: VMD's message buffer is 8 kB, and a longer line
+    # crashes VMD with the Colvars versions before 2026-11-28
+    variable max_echo 7000
     # the top-level blocks the module reads as biases (colvarmodule.cpp)
     variable bias_keywords {abf abmd alb harmonic harmonicwalls histogram histogramrestraint
                             linear metadynamics reweightamd opes_metad}
@@ -401,7 +405,8 @@ proc ::CVDash::Config::unique_name {name reserved} {
 #---------------------------------------------------------------------------
 
 # Colvars atom numbers of a selection: 1-based atom indices in VMD.
-proc ::CVDash::Config::atom_line {m seltext} {
+# ind: the indentation of the line (for lists written on several lines).
+proc ::CVDash::Config::atom_line {m seltext {ind ""}} {
     set s [atomselect $m $seltext]
     try {
         set ids [lmap i [$s list] {expr {$i + 1}}]
@@ -409,49 +414,142 @@ proc ::CVDash::Config::atom_line {m seltext} {
         $s delete
     }
     if {[llength $ids] == 0} { error "the selection \"$seltext\" has no atoms" }
-    ids_line $ids
+    ids_line $ids $ind
 }
-proc ::CVDash::Config::ids_line {ids} {
+
+# Long lists are written on several lines, inside braces: very long lines
+# are hard to read, and crash VMD when the module prints them (VMD's
+# message buffer is 8 kB).
+proc ::CVDash::Config::ids_line {ids {ind ""}} {
+    variable indent
     set n [llength $ids]
     if {$n > 2 && [lindex $ids end] - [lindex $ids 0] == $n - 1} {
         return "atomNumbersRange [lindex $ids 0]-[lindex $ids end]"
     }
-    return "atomNumbers $ids"
+    set per_line 20
+    if {$n <= $per_line} { return "atomNumbers $ids" }
+    set out "atomNumbers \{"
+    for {set i 0} {$i < $n} {incr i $per_line} {
+        append out "\n$ind$indent[lrange $ids $i [expr {$i + $per_line - 1}]]"
+    }
+    append out "\n$ind\}"
+}
+
+# The selection named by a comment "# VMD_selection: <selection>" (or with
+# the former keyword, "auto-updating selection"), "" if the line is not
+# such a comment ("##" disables it). The selection is the rest of the line;
+# the older form, with the whole selection in double quotes, is still read
+# (a selection never starts with a quote, which is only found in regular
+# expressions: name "[CN].*").
+proc ::CVDash::Config::selection_comment {line} {
+    if {![regexp {^\s*#\s*(?:VMD_selection|auto-updating selection):\s*(.*)$} $line -> sel]} { return "" }
+    set sel [string trim $sel]
+    regexp {^"(.*)"$} $sel -> sel
+    return $sel
 }
 
 # An atom-group line that follows the selection: a comment names the
 # selection; applying the configuration (or moving it to another
 # molecule) writes the atom numbers again.
 proc ::CVDash::Config::auto_atoms {m seltext {ind ""}} {
-    if {[string first \" $seltext] >= 0 || [string first \n $seltext] >= 0} {
-        error "the selection text cannot hold a double quote or a line break"
-    }
-    set line [atom_line $m $seltext]
-    return "${ind}# auto-updating selection: \"$seltext\"\n$ind$line"
+    if {[string first \n $seltext] >= 0} { error "the selection text cannot hold a line break" }
+    return "${ind}# VMD_selection: $seltext\n$ind[atom_line $m $seltext $ind]"
 }
 
-# Write the atom numbers of every auto-updating selection again, for
-# molecule m. Returns {text warnings}; a selection without atoms keeps its
-# line.
+# Braces opened minus braces closed on a line, without its comment.
+proc ::CVDash::Config::_depth {line} {
+    set line [_code $line]
+    expr {[regexp -all {\{} $line] - [regexp -all {\}} $line]}
+}
+
+# What the special comments of a configuration stand for, written again for
+# molecule m:
+# - "# VMD_selection: <selection>": the atom numbers of the next line
+#   starting with "atom" (and those after it, for a list in braces);
+# - "# reference positions: frame N" (or "last"): the next refPositionsFile
+#   names a file of the coordinates of all atoms in frame N.
+# Returns {text warnings}; what cannot be written keeps its lines.
 proc ::CVDash::Config::update_selections {text m} {
     set out {}
     set warnings {}
     set seltext ""
+    set frame ""
+    set depth 0
     foreach line [split $text \n] {
-        if {$seltext ne "" && [regexp {^(\s*)atom} $line -> sp]} {
-            if {[catch {atom_line $m $seltext} new]} {
-                lappend warnings "auto-updating selection \"$seltext\": [string map {"the selection " ""} $new]; its atom numbers are kept"
+        if {$depth > 0} {
+            # (the rest of a list that was replaced)
+            incr depth [_depth $line]
+            continue
+        }
+        if {$frame ne "" && [regexp -nocase {^(\s*)refPositionsFile\M} $line -> sp]} {
+            if {[catch {write_reference $m $frame} file]} {
+                lappend warnings "reference positions: $file; the refPositionsFile line is kept"
                 lappend out $line
             } else {
-                lappend out "$sp$new"
+                lappend out "${sp}refPositionsFile $file"
+            }
+            set frame ""
+            continue
+        }
+        if {[regexp -nocase {^\s*#\s*reference positions:\s*frame\s+(\S+)} $line -> frame]} {
+            lappend out $line
+            continue
+        }
+        # (atomNumbers, atomNumbersRange, atomNameResidueRange ...: not the
+        # opening of the group itself, "atoms")
+        if {$seltext ne "" && [regexp -nocase {^(\s*)atom(?!s\M)} $line -> sp]} {
+            if {[catch {atom_line $m $seltext $sp} new]} {
+                lappend warnings "VMD selection \"$seltext\": [string map {"the selection " ""} $new]; its atom numbers are kept"
+                lappend out $line
+            } else {
+                lappend out {*}[split "$sp$new" \n]
+                set depth [_depth $line]
             }
             set seltext ""
             continue
         }
         lappend out $line
-        if {![regexp {^\s*#\s*auto-updating selection:\s*"(.*)"\s*$} $line -> seltext]} { set seltext "" }
+        set s [selection_comment $line]
+        if {$s ne ""} { set seltext $s }
     }
     list [join $out \n] $warnings
+}
+
+#---------------------------------------------------------------------------
+# Reference positions in files
+#---------------------------------------------------------------------------
+
+# Write an XYZ file in the working folder or, when it is not writable, in a
+# temporary one. Returns its name (absolute: the configuration may be read
+# again from another folder).
+proc ::CVDash::Config::_write_xyz {name comment names xyz} {
+    set dirs [list [pwd]]
+    foreach v {TMPDIR TMP TEMP HOME} { if {[info exists ::env($v)]} { lappend dirs $::env($v) } }
+    set lines [list [llength $xyz] $comment]
+    foreach n $names p $xyz { lappend lines [format "%s %10.4f %10.4f %10.4f" $n {*}$p] }
+    foreach d $dirs {
+        set f [file join [file normalize $d] $name]
+        if {![catch {::CVDash::_write_text $f "[join $lines \n]\n"}]} { return $f }
+    }
+    error "the file $name cannot be written in [join $dirs {, }]"
+}
+
+# The coordinates of all atoms of molecule m in a frame, usable as
+# refPositionsFile by any atom group. Returns the file name.
+proc ::CVDash::Config::write_reference {m frame} {
+    set nf [molinfo $m get numframes]
+    if {[string equal -nocase $frame last]} { set frame [expr {$nf - 1}] }
+    if {![string is integer -strict $frame] || $frame < 0 || $frame >= $nf} {
+        error "no frame \"$frame\" (molecule $m has $nf frames)"
+    }
+    set s [atomselect $m all frame $frame]
+    try {
+        _write_xyz "Colvars_ref_mol${m}_frame$frame.xyz" \
+            "Created by the Colvars Dashboard: all atoms in frame $frame of molecule [molinfo $m get name]" \
+            [$s get name] [$s get {x y z}]
+    } finally {
+        $s delete
+    }
 }
 
 #---------------------------------------------------------------------------
@@ -552,10 +650,28 @@ proc ::CVDash::Config::from_labels {m taken} {
     return $out
 }
 
+# The reference positions of a selection, as a refPositions line or, when the
+# module would print them on a line too long for VMD, a refPositionsFile one.
+proc ::CVDash::Config::_ref_line {m desc sel} {
+    variable max_echo
+    set xyz [$sel get {x y z}]
+    # (the module prints "( x , y , z ), ")
+    set n 0
+    foreach p $xyz { incr n [string length [format "( %.4f , %.4f , %.4f ), " {*}$p]] }
+    if {$n <= $max_echo} {
+        return "refPositions [join [lmap p $xyz {format "(%.4f, %.4f, %.4f)" {*}$p}] { }]"
+    }
+    set f [_write_xyz "Colvars_${desc}_mol${m}_ref.xyz" \
+        "Created by the Colvars Dashboard: [$sel text], frame 0 of molecule [molinfo $m get name]" [$sel get name] $xyz]
+    return "refPositionsFile $f"
+}
+
 # The automatic colvars of a protein or a nucleic acid: RMSD from frame 0,
 # radius of gyration, orientation and its angle, and the dipole (when the
 # atoms have charges). Reference positions are written inline, so that the
-# configuration needs no file. Returns {name text ...}.
+# configuration needs no file, unless they are too long for the module to
+# print on one line (see max_echo): then they go to a file.
+# Returns {name text ...}.
 proc ::CVDash::Config::auto_colvars {m {taken {}}} {
     variable indent
     set out {}
@@ -566,8 +682,8 @@ proc ::CVDash::Config::auto_colvars {m {taken {}}} {
         set all [atomselect $m $allsel]
         try {
             if {[$ref num] < 3} continue
-            set ids [ids_line [lmap i [$ref list] {expr {$i + 1}}]]
-            set pos [join [lmap p [$ref get {x y z}] {format "(%.4f, %.4f, %.4f)" {*}$p}] " "]
+            set ids [ids_line [lmap i [$ref list] {expr {$i + 1}}] $i3]
+            set refline ""
             set what [expr {$desc eq "protein" ? "alpha carbons" : "P and C4' atoms"}]
             set mn [molinfo $m get name]
             foreach {suffix comment comp refs} [list \
@@ -578,7 +694,10 @@ proc ::CVDash::Config::auto_colvars {m {taken {}}} {
                 set name ${desc}_$suffix
                 if {$name in $taken} continue
                 set t "colvar \{\n${indent}# $comment\n${indent}name $name\n${indent}$comp \{\n${i2}atoms \{\n${i3}$ids\n${i2}\}\n"
-                if {$refs} { append t "${i2}refPositions $pos\n" }
+                if {$refs} {
+                    if {$refline eq ""} { set refline [_ref_line $m $desc $ref] }
+                    append t "$i2$refline\n"
+                }
                 append t "${indent}\}\n\}"
                 lappend out $name $t
                 lappend taken $name
@@ -588,7 +707,7 @@ proc ::CVDash::Config::auto_colvars {m {taken {}}} {
             foreach x $q { set sumsq [expr {$sumsq + $x * $x}] }
             if {[$all num] > 0 && $sumsq > 0 && "${desc}_dipole_magnitude" ni $taken} {
                 set name ${desc}_dipole_magnitude
-                set t "colvar \{\n${indent}# dipole of the $desc\n${indent}name $name\n${indent}dipoleMagnitude \{\n${i2}atoms \{\n${i3}[ids_line [lmap i [$all list] {expr {$i + 1}}]]\n${i2}\}\n${indent}\}\n\}"
+                set t "colvar \{\n${indent}# dipole of the $desc\n${indent}name $name\n${indent}dipoleMagnitude \{\n${i2}atoms \{\n${i3}[ids_line [lmap i [$all list] {expr {$i + 1}}] $i3]\n${i2}\}\n${indent}\}\n\}"
                 lappend out $name $t
             }
         } finally {

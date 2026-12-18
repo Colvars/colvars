@@ -284,7 +284,7 @@ check "editor: a template inserted" {[string match "*colvar \{*" [.cvdash.editor
 set ::CVDash::Editor::E(seltext) "protein and resid 5 to 7 and name CA"
 set ::CVDash::Editor::E(auto) 1
 ::CVDash::Editor::insert_selection
-check "editor: atoms from a selection, kept up to date" {[string match "*# auto-updating selection: \"protein and resid 5 to 7 and name CA\"*atomNumbers*" [.cvdash.editor.main.r.t get 1.0 end]]}
+check "editor: atoms from a selection, kept up to date" {[string match "*# VMD_selection: protein and resid 5 to 7 and name CA*atomNumbers*" [.cvdash.editor.main.r.t get 1.0 end]]}
 set ::answer yes
 ::CVDash::Editor::close
 

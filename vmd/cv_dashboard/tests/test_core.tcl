@@ -181,7 +181,7 @@ set r [cvdash auto protein]
 check "auto: protein colvars" {"protein_rmsd" in $r && "protein_rgyr" in $r && "protein_orientation" in $r}
 animate goto 0
 check "auto: the RMSD from frame 0 is 0 at frame 0" {[cvdash value protein_rmsd] < 2e-4}
-check "auto: no file is needed (inline positions)" {[string match "*refPositions (*" [cvdash text protein_rmsd]]}
+check "auto: reference positions (inline when short: see test_config.tcl)" {[regexp {refPositions \(|refPositionsFile \S+_ref\.xyz} [cvdash text protein_rmsd]]}
 check "auto: again makes nothing new" {[string match "*exist already*" [err {cvdash auto protein}]]}
 label add Bonds $m/4 $m/199
 set r [cvdash auto labels]
