@@ -14,7 +14,7 @@
 #   COLVARS_EVAL_OPTIONS Ollama options (default "temperature":0,"seed":1)
 
 set evaldir [file dirname [file normalize [expr { [info script] ne "" ? [info script] : [file join [pwd] run_eval.tcl] }]]]
-set dashdir [file dirname [file dirname $evaldir]]
+set dashdir [file dirname [file dirname [file dirname $evaldir]]]
 set topdir [file dirname [file dirname $dashdir]]
 
 proc env_or { name default } {
@@ -35,9 +35,7 @@ file mkdir [file join $outdir logs]
 
 # Use the Dashboard from this source tree
 package forget cv_dashboard
-catch { namespace delete ::cv_dashboard }
-set env(CV_DASHBOARD_DIR) $dashdir
-source [file join $dashdir cv_dashboard.tcl]
+source -encoding utf-8 [file join $dashdir cv_dashboard.tcl]
 
 switch $system {
   dala {
@@ -61,7 +59,9 @@ set workdir [file join $outdir work_$system]
 file mkdir $workdir
 cd $workdir
 
+set ::CVDash::Prefs::file ""
 cv_dashboard
+set ::CVDash::GUI::S(auto_compute) 0
 
 # Dialogs are recorded and answered "ok"
 set ::dialogs [list]
@@ -70,22 +70,22 @@ proc tk_messageBox { args } {
   return ok
 }
 
-set ::cv_dashboard::llm_format [env_or COLVARS_EVAL_FORMAT ollama]
-set ::cv_dashboard::llm_url [env_or COLVARS_EVAL_URL http://localhost:11434/api/chat]
-set ::cv_dashboard::llm_privacy_ok 1
-set ::cv_dashboard::llm_input_warned 1
+set ::CVDash::LLM::llm_format [env_or COLVARS_EVAL_FORMAT ollama]
+set ::CVDash::LLM::llm_url [env_or COLVARS_EVAL_URL http://localhost:11434/api/chat]
+set ::CVDash::LLM::llm_privacy_ok 1
+set ::CVDash::LLM::llm_input_warned 1
 # Deterministic sampling by default, so that differences between evaluations are not noise
-set ::cv_dashboard::llm_ollama_options [env_or COLVARS_EVAL_OPTIONS {"temperature":0,"seed":1}]
+set ::CVDash::LLM::llm_ollama_options [env_or COLVARS_EVAL_OPTIONS {"temperature":0,"seed":1}]
 
 # Record every reply of the model (round, status, text)
-rename ::cv_dashboard::llm_done ::cv_dashboard::llm_done_orig
+rename ::CVDash::LLM::llm_done ::CVDash::LLM::llm_done_orig
 # Replies are also written immediately to a file, which is kept if VMD crashes
-proc ::cv_dashboard::llm_done { type messages request round status text } {
+proc ::CVDash::LLM::llm_done { messages request round status text } {
   lappend ::replies [list $round $status $text]
   set f [open $::partial_log a]
   puts $f "\n----- reply (round $round, $status):\n$text"
   close $f
-  ::cv_dashboard::llm_done_orig $type $messages $request $round $status $text
+  ::CVDash::LLM::llm_done_orig $messages $request $round $status $text
 }
 
 
@@ -150,10 +150,10 @@ proc values_equal { a b } {
 # Colvar names defined by a configuration
 proc colvar_names { cfg } {
   set names [list]
-  foreach b [lindex [::cv_dashboard::llm_config_blocks $cfg] 0] {
+  foreach b [lindex [::CVDash::LLM::llm_config_blocks $cfg] 0] {
     lassign $b keyword body
     if { [string equal -nocase $keyword colvar] &&
-         [regexp -nocase -line {^\s*name\s+(\S+)} [::cv_dashboard::llm_block_top_level $body] -> name] } {
+         [regexp -nocase -line {^\s*name\s+(\S+)} [::CVDash::LLM::llm_block_top_level $body] -> name] } {
       lappend names $name
     }
   }
@@ -164,13 +164,13 @@ proc colvar_names { cfg } {
 proc check_expectation { exp cfg } {
   set kind [lindex $exp 0]
   set args [lrange $exp 1 end]
-  lassign [::cv_dashboard::llm_config_blocks $cfg] blocks
+  lassign [::CVDash::LLM::llm_config_blocks $cfg] blocks
   switch $kind {
     component {
       foreach b $blocks {
         lassign $b keyword body
         if { ![string equal -nocase $keyword colvar] } { continue }
-        foreach { all kw } [regexp -all -inline -line {^\s*(\S+)\s*\{} [::cv_dashboard::llm_block_top_level $body]] {
+        foreach { all kw } [regexp -all -inline -line {^\s*(\S+)\s*\{} [::CVDash::LLM::llm_block_top_level $body]] {
           if { [lsearch -nocase -exact $args $kw] >= 0 } { return "" }
         }
       }
@@ -195,7 +195,7 @@ proc check_expectation { exp cfg } {
     selection {
       set found [list]
       foreach line [split $cfg "\n"] {
-        set sel [::cv_dashboard::selection_comment $line]
+        set sel [::CVDash::Config::selection_comment $line]
         if { $sel ne "" } { lappend found $sel }
       }
       foreach expected $args {
@@ -213,7 +213,7 @@ proc check_expectation { exp cfg } {
     uses {
       foreach b $blocks {
         lassign $b keyword body
-        if { [regexp -nocase -line {^\s*colvars\s+(.*)$} [::cv_dashboard::llm_block_top_level $body] -> list] &&
+        if { [regexp -nocase -line {^\s*colvars\s+(.*)$} [::CVDash::LLM::llm_block_top_level $body] -> list] &&
              [lindex $args 0] in [regexp -all -inline {[^\s{}]+} $list] } { return "" }
       }
       return "no bias on [lindex $args 0]"
@@ -231,7 +231,7 @@ proc check_expectation { exp cfg } {
 
 # Configuration of a reply (last code block), or "" if none
 proc reply_config { text } {
-  lassign [::cv_dashboard::llm_split_reply $text] blocks
+  lassign [::CVDash::LLM::llm_split_reply $text] blocks
   if { [llength $blocks] == 0 } { return "" }
   return [lindex $blocks end]
 }
@@ -239,9 +239,9 @@ proc reply_config { text } {
 # Problems found by the automatic checks and the test run in Colvars
 # (without the test run if the configuration has placeholders, as in the Dashboard)
 proc config_problems { cfg } {
-  set problems [::cv_dashboard::llm_check_config $cfg]
-  if { [llength $problems] == 0 && [llength [::cv_dashboard::llm_placeholders $cfg]] == 0 } {
-    set err [::cv_dashboard::llm_dry_run $cfg]
+  set problems [::CVDash::LLM::llm_check_config $cfg]
+  if { [llength $problems] == 0 && [llength [::CVDash::LLM::llm_placeholders $cfg]] == 0 } {
+    set err [::CVDash::LLM::llm_dry_run $cfg]
     if { $err ne "" } { lappend problems "Colvars: [lindex [split $err \n] 0]" }
   }
   return $problems
@@ -256,7 +256,7 @@ proc wait_idle {} {
   # Idle twice in a row: an automatic correction may start right after a reply
   set ::idle_count 0
   proc idle_loop {} {
-    if { $::cv_dashboard::llm_chan eq "" } { incr ::idle_count } else { set ::idle_count 0 }
+    if { $::CVDash::LLM::llm_chan eq "" } { incr ::idle_count } else { set ::idle_count 0 }
     if { $::idle_count >= 2 } { set ::idle_done 1 } else { after 250 idle_loop }
   }
   after 250 idle_loop
@@ -297,9 +297,11 @@ if { [file exists $marker] } {
   file delete $marker
 }
 
-set w .cv_dashboard_window
+set w .cvdash.editor
+set panel $w.main.l.nb.ai
+set text $w.main.r.t
 foreach model $models {
-  set ::cv_dashboard::llm_model $model
+  set ::CVDash::LLM::llm_model $model
   foreach c $cases {
     set id [dict get $c id]
     set type [dict get $c editor]
@@ -317,21 +319,14 @@ foreach model $models {
       # (vmd -e would go on with the commands after the loop)
       if { [catch {
         # Clean state
-        ::cv_dashboard::edit_cancel colvar
-        ::cv_dashboard::edit_cancel bias
-        ::cv_dashboard::reset
+        destroy $w
+        cvdash reset
         uplevel #0 [dict get $c setup]
-        ::cv_dashboard::refresh_table
         if { $type eq "bias" } {
-          ::cv_dashboard::add_bias
-          set panel $w.bias_editor.assistant
-          set text $w.bias_editor.text
+          ::CVDash::Editor::open new bias [::CVDash::GUI::_new_bias_text]
         } else {
-          ::cv_dashboard::add_cv
-          set panel $w.editor.fl.assistant
-          set text $w.editor.fr.text
+          ::CVDash::Editor::open new colvar [::CVDash::Config::new_colvar_text]
         }
-        ::cv_dashboard::llm_new_conversation $type
         set ::replies [list]
         set ::dialogs [list]
 
@@ -339,11 +334,11 @@ foreach model $models {
         if { [dict get $c action] eq "fix" } {
           $text delete 1.0 end
           $text insert 1.0 [string trim [dict get $c broken]]
-          ::cv_dashboard::edit_apply $type
-          ::cv_dashboard::llm_fix $type
+          ::CVDash::Editor::apply 0
+          ::CVDash::LLM::llm_fix
         } else {
           $panel.request insert 1.0 [dict get $c request]
-          ::cv_dashboard::llm_generate $type
+          ::CVDash::LLM::llm_generate
         }
         wait_idle
         set seconds [expr { ([clock milliseconds] - $t0) / 1000.0 }]
@@ -355,7 +350,7 @@ foreach model $models {
         set first_cfg [reply_config [lindex $::replies 0 2]]
         set final_text [lindex $::replies end 2]
         set final_cfg [reply_config $final_text]
-        set placeholders [::cv_dashboard::llm_placeholders $final_cfg]
+        set placeholders [::CVDash::LLM::llm_placeholders $final_cfg]
         if { [llength $::replies] == 0 || [lindex $::replies end 1] eq "error" } {
           lappend failures "request failed: [one_line [string range [lindex $::replies end 2] 0 150]]"
           set first_valid 0

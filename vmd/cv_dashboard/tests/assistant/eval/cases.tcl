@@ -208,7 +208,7 @@ case gabaa no_ligand {
 case gabaa restrain_dAB {
   request "add a harmonic restraint at 45 A on dAB"
   editor bias
-  setup { ::cv_dashboard::apply_config $::dAB_config }
+  setup { cvdash config $::dAB_config }
   expect {
     {bias harmonic}
     {uses dAB}

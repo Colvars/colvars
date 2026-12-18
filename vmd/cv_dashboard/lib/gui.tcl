@@ -13,7 +13,7 @@ namespace eval ::CVDash::GUI {
     variable w .cvdash
     variable S
     array set S {
-        molid -1 molname "" first 0 last -1 step 1 dt 0 auto_compute 1 track_frame 1
+        molid -1 molname "" first 0 last -1 step 1 dt 0 auto_compute 1 track_frame 1 vmd_keys 0
         busy 0 status "Ready." readout "" progress 0 pct "" tab timeline
         summary "" series_summary "" totals "" version "" units real units_label ""
         x_axis frame tl_mode auto tl_avg 0 tl_restraints 1 tl_unwrap 0
@@ -152,6 +152,7 @@ proc ::CVDash::GUI::show {} {
     set S(version) [::CVDash::Core::version]
     refresh_molecules
     _install_traces
+    _vmd_keys
     config_changed 0
     series_changed
     set g $::CVDash::Session::pending_gui
@@ -261,7 +262,7 @@ proc ::CVDash::GUI::save_prefs {} {
     variable S
     set err [::CVDash::Prefs::save [dict create ui_font $S(ui_font) ui_window $S(ui_window) \
         show_left $S(show_left) show_opts $S(show_opts) ui_theme $S(ui_theme) show_toolbar $S(show_toolbar) \
-        auto_compute $S(auto_compute) track_frame $S(track_frame) ffmpeg_path $S(ffmpeg_path)]]
+        auto_compute $S(auto_compute) track_frame $S(track_frame) vmd_keys $S(vmd_keys) ffmpeg_path $S(ffmpeg_path)]]
     if {$err ne ""} { status "Preferences not saved: $err" }
 }
 
@@ -440,7 +441,9 @@ proc ::CVDash::GUI::_build_menu {} {
     }
     $M.v3d add command -label "Hide all" -command ::CVDash::GUI::viz_off
     $M.v3d add separator
-    $M.v3d add command -label "Move the atoms along the gradient" -command ::CVDash::GUI::animate_gradient
+    $M.v3d add command -label "Move the atoms along the gradient" -accelerator A -command ::CVDash::GUI::animate_gradient
+    $M.v3d add checkbutton -label "Use the dashboard's keys in VMD's 3D window (arrows, Home, End, A)" \
+        -variable ::CVDash::GUI::S(vmd_keys) -command ::CVDash::GUI::_vmd_keys_changed
     _menu_add $M.v3d command "Focus on the selected colvars" -icon focus -command {::CVDash::GUI::act focus}
     _menu_add $M.v3d command "Render the 3D view (PNG)…" -icon render -command {::CVDash::GUI::act render}
 
@@ -682,6 +685,7 @@ proc ::CVDash::GUI::_build_vars {P} {
     $cvtree configure -yscrollcommand [list $T.s set]
     pack $T.s -side right -fill y
     pack $cvtree -side left -fill both -expand 1
+    bind $cvtree <a> ::CVDash::GUI::animate_gradient
     bind $cvtree <<TreeviewSelect>> ::CVDash::GUI::_on_select
     bind $cvtree <Double-1> {if {[%W identify region %x %y] in {tree cell}} { ::CVDash::GUI::act edit }}
     bind $cvtree <Return> {::CVDash::GUI::act edit}
@@ -999,7 +1003,29 @@ proc ::CVDash::GUI::_frame_keys {c} {
     }
     bind $c <Home> {::CVDash::GUI::step_frame start}
     bind $c <End> {::CVDash::GUI::step_frame end}
+    bind $c <a> ::CVDash::GUI::animate_gradient
 }
+
+# The same keys in VMD's 3D window, when chosen in the 3D menu. VMD cannot
+# remove a key: once added, they do nothing when the option is off or the
+# window is closed.
+proc ::CVDash::GUI::_vmd_keys {} {
+    variable S; variable vmd_keys_added
+    if {!$S(vmd_keys) || [info exists vmd_keys_added]} return
+    set vmd_keys_added 1
+    foreach {k cmd} {
+        Left {step_frame -1} Right {step_frame 1} Home {step_frame start} End {step_frame end} a animate_gradient
+    } { user add key $k [list ::CVDash::GUI::_vmd_key $cmd] }
+}
+proc ::CVDash::GUI::_vmd_key {cmd} {
+    variable w; variable S
+    if {$S(vmd_keys) && [winfo exists $w]} { namespace eval ::CVDash::GUI $cmd }
+}
+proc ::CVDash::GUI::_vmd_keys_changed {} {
+    _vmd_keys
+    save_prefs
+}
+
 proc ::CVDash::GUI::step_frame {d} {
     set m $::CVDash::Core::molid
     if {![::CVDash::Core::_mol_exists $m]} return
@@ -2017,9 +2043,16 @@ proc ::CVDash::GUI::focus {} {
 proc ::CVDash::GUI::animate_gradient {} {
     set cvs [selected_colvars]
     if {[llength $cvs] != 1} { status "Select one colvar (or one component of a vector colvar)."; return }
-    set comp 0
+    set c [lindex $cvs 0]
     set cs [_selected_comps]
-    if {[dict exists $cs [lindex $cvs 0]]} { set comp [lindex [dict get $cs [lindex $cvs 0]] 0] }
+    set comps [expr {[dict exists $cs $c] ? [dict get $cs $c] : {}}]
+    set comp 0
+    if {[llength $comps] == 1} {
+        set comp [lindex $comps 0]
+    } elseif {[llength $comps] || (![catch {cv colvar $c value} v] && [llength $v] > 1)} {
+        status "Select one component of $c."
+        return
+    }
     if {[catch {::CVDash::Viz::animate_gradient [lindex $cvs 0] $comp} err]} { status "The gradient cannot be shown: $err" }
 }
 

@@ -1,7 +1,7 @@
 # Profile of the core (text mode): where the time goes in applying and
 # editing a configuration, computing the series, statistics, export and
 # sessions, on a large system.
-#   cd VMD-CVDash; CVDASH_PROF_PSF=heavy.psf CVDASH_PROF_DCD=heavy.dcd CVDASH_PROF_COPIES=10 \
+#   cd vmd/cv_dashboard; CVDASH_PROF_PSF=heavy.psf CVDASH_PROF_DCD=heavy.dcd CVDASH_PROF_COPIES=10 \
 #     CVDASH_OUT=/tmp/cvd vmd -dispdev text -e tests/profile_core.tcl < /dev/null
 #   cat /tmp/cvd/profile_core.txt
 # CVDASH_PROF_WALL=1: wall-clock times, without the per-procedure profile.

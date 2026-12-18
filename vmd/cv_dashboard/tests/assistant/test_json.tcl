@@ -1,4 +1,4 @@
-# JSON encoder and decoder of the AI assistant (cv_dashboard_llm.tcl)
+# JSON encoder and decoder of the AI assistant (lib/llm.tcl)
 # Run: tclsh test_json.tcl
 
 source [file join [file dirname [info script]] common.tcl]

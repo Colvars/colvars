@@ -131,7 +131,7 @@ cvdash session save s.cvdash
 set f [open s.cvdash rb]; set raw [read $f]; close $f
 catch { set raw [zlib gunzip $raw] }
 check "key: not in the preferences nor the session" [list [string match *SECRETKEY* $raw] \
-  [lsearch -glob [dict keys $::CVDash::Prefs::keys] *key*]] {0 -1}
+  [lsearch -regexp [dict keys $::CVDash::Prefs::keys] {llm|api|^key}]] {0 -1}
 set ::CVDash::LLM::llm_key ""
 
 # The last request can be shown in full

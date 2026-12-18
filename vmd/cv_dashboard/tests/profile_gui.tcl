@@ -4,7 +4,7 @@
 #   cd VMD-CVDash
 #   echo 'source tests/profile_gui.tcl' > /tmp/run.tcl
 #   CVDASH_PROF_PSF=heavy.psf CVDASH_PROF_DCD=heavy.dcd CVDASH_PROF_COPIES=10 \
-#     CVDASH_OUT=/tmp/cvd vmd -dispdev win -e /tmp/run.tcl < /dev/null
+#     CVDASH_OUT=/tmp/cvd vmd -e /tmp/run.tcl < /dev/null
 #   cat /tmp/cvd/profile_gui.txt
 # CVDASH_PROF_WALL=1: wall-clock times, without the per-procedure profile.
 # (Sourced: VMD's -e reads a file line by line, and in a window it did not
