@@ -456,26 +456,21 @@ proc ::CVDash::GUI::_build_menu {} {
     $M.help add command -label "About the Colvars Dashboard" -command ::CVDash::GUI::about
 }
 
+# Toolbar buttons: an icon with its name below.
 proc ::CVDash::GUI::_tb_button {f name icon text tip cmd} {
+    ttk::button $f.$name -text $text -style Toolbutton -command $cmd -takefocus 0
     set img [::CVDash::Icons::get $icon 24]
     if {$img ne ""} {
-        ttk::button $f.$name -image [list $img disabled [::CVDash::Icons::dim $icon 24]] \
-            -style Toolbutton -command $cmd -takefocus 0
-    } else {
-        ttk::button $f.$name -text $text -style Toolbutton -command $cmd -takefocus 0
+        $f.$name configure -compound top -image [list $img disabled [::CVDash::Icons::dim $icon 24]]
     }
     pack $f.$name -side left -padx 1
     ::CVDash::Tip::add $f.$name $tip
 }
 proc ::CVDash::GUI::_tb_toggle {f name icon text var tip} {
+    ttk::checkbutton $f.$name -text $text -style Toolbutton -variable $var -takefocus 0 \
+        -command ::CVDash::GUI::panels_changed
     set img [::CVDash::Icons::get $icon 24]
-    if {$img ne ""} {
-        ttk::checkbutton $f.$name -image $img -style Toolbutton -variable $var -takefocus 0 \
-            -command ::CVDash::GUI::panels_changed
-    } else {
-        ttk::checkbutton $f.$name -text $text -style Toolbutton -variable $var -takefocus 0 \
-            -command ::CVDash::GUI::panels_changed
-    }
+    if {$img ne ""} { $f.$name configure -compound top -image $img }
     pack $f.$name -side left -padx 1
     ::CVDash::Tip::add $f.$name $tip
 }
@@ -485,7 +480,7 @@ proc ::CVDash::GUI::_tb_sep {f name} {
 }
 
 proc ::CVDash::GUI::_build_toolbar {} {
-    variable w; variable tabs; variable modlabel
+    variable w; variable modlabel
     set f [ttk::frame $w.tb -padding {6 4 6 0}]
     set k $modlabel
     _tb_toggle $f left panel_left Panel ::CVDash::GUI::S(show_left) "Show or hide the left panel ($k+Shift+L)"
@@ -512,26 +507,9 @@ proc ::CVDash::GUI::_build_toolbar {} {
     ::CVDash::Tip::add $f.prog "Progress of the series"
     trace add variable ::CVDash::GUI::S(progress) write ::CVDash::GUI::_draw_progress
     _draw_progress
-    _tb_sep $f s4
-    set i 1
-    foreach {key title} $tabs {
-        set img [::CVDash::Icons::get tab_$key 24]
-        if {$img ne ""} {
-            ttk::radiobutton $f.t_$key -image $img -style Toolbutton -takefocus 0 \
-                -variable ::CVDash::GUI::S(tab) -value $key -command [list ::CVDash::GUI::show_tab $key]
-        } else {
-            ttk::radiobutton $f.t_$key -text $title -style Toolbutton -takefocus 0 \
-                -variable ::CVDash::GUI::S(tab) -value $key -command [list ::CVDash::GUI::show_tab $key]
-        }
-        pack $f.t_$key -side left -padx 1
-        ::CVDash::Tip::add $f.t_$key [expr {$i <= 9 ? "$title ($k+$i)" : $title}]
-        incr i
-    }
     _tb_sep $f s5
     _tb_button $f focus  focus   Focus   "Focus the 3D view on the selected colvars' atoms" {::CVDash::GUI::act focus}
-    _tb_button $f render render  Render  "Render the 3D view to PNG…" {::CVDash::GUI::act render}
     _tb_sep $f s6
-    _tb_button $f settings settings Settings "Settings…: text and window size, theme, ffmpeg" {::CVDash::GUI::act settings}
     _tb_button $f help   help    Help    "Quick guide" {::CVDash::GUI::act help}
     _tb_toggle $f opts panel_right Options ::CVDash::GUI::S(show_opts) "Show or hide the plot options ($k+Shift+O)"
     pack $f.opts -side right
@@ -637,14 +615,13 @@ proc ::CVDash::GUI::_row {box r label widget {tip ""}} {
     if {$tip ne ""} { ::CVDash::Tip::add $box.l$r $tip; ::CVDash::Tip::add $widget $tip }
 }
 
-# A small icon button in a section's title row.
+# A small button in a section's title row.
 proc ::CVDash::GUI::_head_button {path name icon text tip cmd} {
     set h ${path}_head
+    ttk::button $h.$name -text $text -style Toolbutton -takefocus 0 -command $cmd
     set img [::CVDash::Icons::get $icon 16]
     if {$img ne ""} {
-        ttk::button $h.$name -image [list $img disabled [::CVDash::Icons::dim $icon 16]] -style Toolbutton -takefocus 0 -command $cmd
-    } else {
-        ttk::button $h.$name -text $text -style Toolbutton -takefocus 0 -command $cmd
+        $h.$name configure -compound left -image [list $img disabled [::CVDash::Icons::dim $icon 16]]
     }
     pack $h.$name -side right
     ::CVDash::Tip::add $h.$name $tip
@@ -670,7 +647,7 @@ proc ::CVDash::GUI::_build_vars {P} {
     _head_button $C del delete Delete "Delete the selected colvars (and their biases)" ::CVDash::GUI::delete_selected
     _head_button $C dup duplicate Duplicate "Duplicate the selected colvars" ::CVDash::GUI::duplicate_selected
     _head_button $C edit edit Edit "Edit the selected colvars (Return, double-click)" {::CVDash::GUI::act edit}
-    set nb [_head_button $C new new_cv New "New colvar: from a template, or automatically" {}]
+    set nb [_head_button $C new new_cv "New ▾" "New colvar: from a template, or automatically" {}]
     $nb configure -command [list ::CVDash::GUI::_new_menu $nb colvar]
     set T [ttk::frame $C.tf]
     pack $T -side top -fill both -expand 1
@@ -697,7 +674,7 @@ proc ::CVDash::GUI::_build_vars {P} {
     pack ${B}_sec -side top -fill x -pady {6 0}
     _head_button $B del delete Delete "Delete the selected biases" ::CVDash::GUI::delete_selected_biases
     _head_button $B edit edit Edit "Edit the selected biases" {::CVDash::GUI::edit selected_biases}
-    set nb [_head_button $B new new_bias New "New bias: a restraint on the selected colvars, or a template" {}]
+    set nb [_head_button $B new new_bias "New ▾" "New bias: a restraint on the selected colvars, or a template" {}]
     $nb configure -command [list ::CVDash::GUI::_new_menu $nb bias]
     set T [ttk::frame $B.tf]
     pack $T -side top -fill both -expand 1
