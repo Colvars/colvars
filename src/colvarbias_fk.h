@@ -32,6 +32,7 @@
 #include <cstdint>
 
 #include "colvarbias.h"
+#include "colvar_kernel.h"
 
 
 /// FK-eABF: extended-system ABF whose mean force is a Nadaraya-Watson average over
@@ -60,19 +61,9 @@ public:
 
 protected:
 
-  /// One Gaussian kernel; each vector has one entry per colvar
-  struct fk_kernel {
-    std::vector<cvm::real> center;
-    /// Running mean force
-    std::vector<cvm::real> mu;
-    std::vector<cvm::real> sigma;
-    /// Number of samples absorbed
-    cvm::real              Nk;
-    /// Density normalization: product over colvars of anchor width / kernel width
-    cvm::real              alpha;
-    /// Identifier kept when the pool is reordered
-    unsigned long long     id = 0;
-  };
+  /// Gaussian kernel with one entry per colvar in each vector; its weight is the number of
+  /// samples absorbed, and alpha is relative to the anchor widths
+  using fk_kernel = colvar_force_kernel;
 
   /// Spring constant of each geometric extended colvar (zero elsewhere)
   std::vector<cvm::real> fk_kappa_;
@@ -90,6 +81,20 @@ protected:
   cvm::real wrap_val_(size_t i, cvm::real x) const;
   /// Map x into the chart of a partial window (identity on other axes)
   cvm::real chart_val_(size_t i, cvm::real x) const;
+  /// The three functions above, as used by colvar_kernel
+  struct fk_metric {
+    colvarbias_fk const &fk;
+    cvm::real dist2(size_t i, cvm::real a, cvm::real b) const
+    {
+      cvm::real const d = fk.wrap_diff_(i, a, b);
+      return d * d;
+    }
+    cvm::real image(size_t i, cvm::real x, cvm::real ref) const
+    {
+      return (fk.fk_period_[i] > 0.0) ? ref + fk.wrap_diff_(i, x, ref) : x;
+    }
+    cvm::real wrap(size_t i, cvm::real x) const { return fk.wrap_val_(i, x); }
+  };
   /// pace, refreshStride and biasFactor (1 means plain ABF)
   int                    fk_pace_ = 5;
   int                    fk_refresh_ = 500;
@@ -172,9 +177,9 @@ protected:
   std::vector<cvm::real> sigma0_;
   /// Anchor width, fixed at the end of the warmup; sets alpha and the width cap
   std::vector<cvm::real> fk_sigma0_anchor_;
-  /// Anchor width of colvar i (the base width until the anchor is set)
-  cvm::real anchor_(size_t i) const {
-    return (i < fk_sigma0_anchor_.size()) ? fk_sigma0_anchor_[i] : sigma0_[i];
+  /// Anchor widths (the base widths until the anchor is set)
+  std::vector<cvm::real> const &anchor_widths_() const {
+    return fk_sigma0_anchor_.empty() ? sigma0_ : fk_sigma0_anchor_;
   }
   /// nsigmaCut: kernel cutoff in kernel widths
   cvm::real              fk_nsigmacut_ = 4.0;
@@ -487,6 +492,8 @@ protected:
   void                   snapshot_z_sigma_merge_();
   /// Set kernel k to the merge width and recompute its alpha
   void                   recompute_sigma_for_kernel_(size_t k);
+  /// Merge G into T, a kernel of the lambda pool (est false) or the estimator pool (est true)
+  void                   merge_kernel_(bool est, fk_kernel &T, fk_kernel const &G) const;
   /// Keep merging giver with its closest kernel within thresh, as add_sample_ does
   void                   cascade_merge_(bool est, size_t giver);
   /// Write the estimator pool: the .czar snapshot is replaced, the .czar.hist history

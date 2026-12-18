@@ -67,7 +67,7 @@ public:
     for (auto const *pool : {&kernels_, &z_kernels_}) {
       for (fk_kernel const &K : *pool) {
         r.data.push_back(static_cast<double>(K.id));
-        r.data.push_back(K.Nk);
+        r.data.push_back(K.weight);
         r.data.push_back(K.alpha);
         for (size_t i = 0; i < d; ++i) {
           r.data.push_back(K.center[i]);

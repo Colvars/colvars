@@ -175,14 +175,14 @@ void fk_write_pool_row(OS &os, Kernel const &K, size_t d, bool write_ids)
   for (size_t i = 0; i < d; ++i) os << (i ? " " : "") << K.center[i];
   for (size_t i = 0; i < d; ++i) os << " " << K.mu[i];
   for (size_t i = 0; i < d; ++i) os << " " << K.sigma[i];
-  os << " " << K.Nk << " " << K.alpha << "\n";
+  os << " " << K.weight << " " << K.alpha << "\n";
 }
 
 // One kernel of a .czar file; OS is the stream or an fk_text_row.
 template <typename OS, typename Kernel>
 void fk_write_czar_row(OS &os, Kernel const &K, size_t d)
 {
-  os << K.Nk;
+  os << K.weight;
   for (size_t i = 0; i < d; ++i) os << " " << K.center[i];
   for (size_t i = 0; i < d; ++i) os << " " << K.mu[i];
   for (size_t i = 0; i < d; ++i) os << " " << K.sigma[i];
@@ -276,7 +276,7 @@ void fk_put_pool_rows(cvm::memory_stream &os, Pool const &pool, size_t d)
     for (size_t i = 0; i < d; ++i) os << K.center[i];
     for (size_t i = 0; i < d; ++i) os << K.mu[i];
     for (size_t i = 0; i < d; ++i) os << K.sigma[i];
-    os << K.Nk << K.alpha;
+    os << K.weight << K.alpha;
   }
 }
 
@@ -996,7 +996,7 @@ int colvarbias_fk::compute_sigma_max_eff_(bool verbose)
 {
   sigma_max_eff_.assign(num_variables(), 0.0);
   for (size_t i = 0; i < num_variables(); ++i) {
-    cvm::real const anchor = anchor_(i);
+    cvm::real const anchor = anchor_widths_()[i];
     cvm::real cap = fk_sigma_max_factor_ * anchor;   // fixed anchor, not the live base width
     bool const periodic = fk_period_[i] > 0.0;
     cvm::real const dom_cap = periodic ? periodic_width_cap_(i) : 0.0;
@@ -1843,19 +1843,12 @@ int colvarbias_fk::find_mergeable_in_(std::vector<fk_kernel> const &pool,
                                       std::unordered_map<unsigned long long, size_t> const *idmap,
                                       std::vector<size_t> const *cand) const
 {
-  const size_t d = num_variables();
   int best = -1;
   cvm::real best_d2 = fk_thresh_ * fk_thresh_;
   auto consider = [&](size_t k) {
     if (static_cast<int>(k) == exclude) return;
     if (k >= pool.size()) return;
-    fk_kernel const &K = pool[k];
-    cvm::real d2 = 0.0;
-    for (size_t i = 0; i < d; ++i) {
-      const cvm::real delta = wrap_diff_(i, point[i], K.center[i]);
-      d2 += delta * delta / (sig[i] * sig[i] + 1.0e-300);
-      if (d2 >= best_d2) break;
-    }
+    cvm::real const d2 = fk_kernel::norm2(fk_metric{*this}, point, pool[k].center, sig, best_d2);
     if (d2 < best_d2) { best_d2 = d2; best = static_cast<int>(k); }
   };
   if (cand) {
@@ -1926,24 +1919,14 @@ void colvarbias_fk::recompute_sigma_for_kernel_(size_t k)
   if (sigma_merge_.empty())     return;
   fk_kernel &K = kernels_[k];
   K.sigma = sigma_merge_;       // already clamped by compute_sigma_merge_()
-  // alpha = prod_i anchor_i / sigma_i.
-  K.alpha = 1.0;
-  for (size_t j = 0; j < K.sigma.size(); ++j) {
-    if (K.sigma[j] > 0.0) K.alpha *= anchor_(j) / K.sigma[j];
-  }
+  K.set_alpha(anchor_widths_());
 }
 
 
 // At each refresh, set every live lambda kernel to the merge width.
 void colvarbias_fk::refresh_all_kernel_sigmas_()
 {
-  // Same width for all; alpha once, in the order of recompute_sigma_for_kernel_.
-  if (!sigma_merge_.empty() && !kernels_.empty()) {
-    cvm::real alpha = 1.0;
-    for (size_t j = 0; j < sigma_merge_.size(); ++j)
-      if (sigma_merge_[j] > 0.0) alpha *= anchor_(j) / sigma_merge_[j];
-    for (fk_kernel &K : kernels_) { K.sigma = sigma_merge_; K.alpha = alpha; }
-  }
+  for (size_t k = 0; k < kernels_.size(); ++k) recompute_sigma_for_kernel_(k);
   fk_mnlist_valid_ = false;
 }
 
@@ -1999,7 +1982,7 @@ void colvarbias_fk::pack_frozen_soa_()
   for (size_t k = 0; k < M; ++k) {
     fk_kernel const &K = frozen_[k];
     f_alpha_[k] = K.alpha;
-    f_Nk_[k]    = K.Nk;
+    f_Nk_[k]    = K.weight;
     if (track) {
       bool moved = (k >= M_old);
       for (size_t i = 0; i < d && !moved; ++i)
@@ -2507,7 +2490,6 @@ void colvarbias_fk::rebuild_merge_nlist_(std::vector<fk_kernel> const &pool,
                                          std::vector<cvm::real> const &q,
                                          std::vector<cvm::real> const &sig) const
 {
-  const size_t d = num_variables();
   nlist.clear();
   center = q;
   const cvm::real broad = (2.0 * fk_thresh_ + fk_nlist_skin_) * (1.0 + 1.0e-9);
@@ -2516,26 +2498,14 @@ void colvarbias_fk::rebuild_merge_nlist_(std::vector<fk_kernel> const &pool,
   std::vector<size_t> cand;
   if (merge_index_candidates_(pool, idmap, mi, q, sig, broad, cand)) {
     for (size_t k : cand) {
-      fk_kernel const &K = pool[k];
-      cvm::real d2 = 0.0;
-      for (size_t i = 0; i < d; ++i) {
-        const cvm::real dd = wrap_diff_(i, q[i], K.center[i]);
-        d2 += dd * dd / (sig[i] * sig[i] + 1.0e-300);
-        if (d2 > broad2) break;
-      }
-      if (d2 <= broad2) nlist.push_back(K.id);
+      if (fk_kernel::norm2(fk_metric{*this}, q, pool[k].center, sig, broad2) <= broad2)
+        nlist.push_back(pool[k].id);
     }
     return;
   }
   for (size_t k = 0; k < pool.size(); ++k) {
-    fk_kernel const &K = pool[k];
-    cvm::real d2 = 0.0;
-    for (size_t i = 0; i < d; ++i) {
-      const cvm::real dd = wrap_diff_(i, q[i], K.center[i]);
-      d2 += dd * dd / (sig[i] * sig[i] + 1.0e-300);
-      if (d2 > broad2) break;
-    }
-    if (d2 <= broad2) nlist.push_back(K.id);
+    if (fk_kernel::norm2(fk_metric{*this}, q, pool[k].center, sig, broad2) <= broad2)
+      nlist.push_back(pool[k].id);
   }
 }
 
@@ -2545,14 +2515,8 @@ bool colvarbias_fk::merge_nlist_needs_rebuild_(std::vector<cvm::real> const &cen
                                                std::vector<cvm::real> const &sig) const
 {
   if (center.size() != num_variables()) return true;
-  cvm::real d2 = 0.0;
   const cvm::real skin2 = fk_nlist_skin_ * fk_nlist_skin_;
-  for (size_t i = 0; i < num_variables(); ++i) {
-    const cvm::real dd = wrap_diff_(i, q[i], center[i]);
-    d2 += dd * dd / (sig[i] * sig[i] + 1.0e-300);
-    if (d2 > skin2) return true;
-  }
-  return false;
+  return fk_kernel::norm2(fk_metric{*this}, q, center, sig, skin2) > skin2;
 }
 
 
@@ -2567,6 +2531,22 @@ colvarbias_fk::fk_live_pool colvarbias_fk::live_pool_(bool est)
   return {kernels_, fk_idmap_, fk_mnlist_, fk_mnlist_center_, fk_mnlist_valid_, fk_mindex_, sigma_merge_,
           fk_total_n_, fk_sum_nk2_, fk_next_id_, fk_deposits_, fk_deposits_new_, fk_deposits_merge_,
           fk_cascade_absorbs_};
+}
+
+
+// Merge G into T: count-weighted center and mean force.  The lambda pool clamps the mean
+// force and keeps the merge width, set by the callers; the estimator pool combines the
+// widths and the distance between the centers (Chan's rule) and leaves the force unclamped.
+void colvarbias_fk::merge_kernel_(bool est, fk_kernel &T, fk_kernel const &G) const
+{
+  if (!est) {
+    T.merge_center(fk_metric{*this}, G);
+    for (size_t i = 0; i < T.mu.size(); ++i) T.mu[i] = mu_clamp_(i, T.mu[i]);
+  } else {
+    T.merge_moments(fk_metric{*this}, G);
+    for (size_t i = 0; i < T.sigma.size(); ++i) T.sigma[i] = clamp_sigma_(i, T.sigma[i]);
+    T.set_alpha(anchor_widths_());
+  }
 }
 
 
@@ -2595,45 +2575,12 @@ void colvarbias_fk::cascade_merge_(bool est, size_t giver)
     const size_t t = static_cast<size_t>(taker);
     fk_kernel       &T = P.kernels[t];
     fk_kernel const &G = P.kernels[giver];
-    const cvm::real Nt = T.Nk;
-    const cvm::real Ng = G.Nk;
-    const cvm::real Ntot = Nt + Ng;
-    if (Ntot <= 0.0) return;   // counts are always positive; guards against bad state
-    const cvm::real inv = 1.0 / Ntot;
+    if (T.weight + G.weight <= 0.0) return;   // counts are always positive; guards against bad state
     // Keep sum Nk^2 current.
-    P.sum_nk2 -= Nt * Nt + Ng * Ng;
-    if (!est) {
-      for (size_t i = 0; i < T.center.size(); ++i) {
-        // Count-weighted center, using the giver's image nearest the taker.
-        const cvm::real cg = T.center[i] + wrap_diff_(i, G.center[i], T.center[i]);
-        T.center[i] = wrap_val_(i, (Nt * T.center[i] + Ng * cg) * inv);
-        T.mu[i]     = mu_clamp_(i, (Nt * T.mu[i] + Ng * G.mu[i]) * inv);
-      }
-      merge_index_note_(P.mindex, T.id, T.center, false);
-    } else {
-      // Chan's rule: sigma^2 = count-weighted mean of (sigma_k^2 + (c_k - c)^2); the mean force is unclamped.
-      std::vector<cvm::real> new_sigma(T.sigma.size(), 0.0);
-      for (size_t i = 0; i < T.center.size(); ++i) {
-        const cvm::real ct  = T.center[i];
-        const cvm::real cg  = ct + wrap_diff_(i, G.center[i], ct);  // nearest image of the giver
-        const cvm::real cn  = (Nt * ct + Ng * cg) * inv;
-        const cvm::real d_t = cn - ct;
-        const cvm::real d_g = cn - cg;
-        const cvm::real var = (Nt * (T.sigma[i] * T.sigma[i] + d_t * d_t) +
-                                Ng * (G.sigma[i] * G.sigma[i] + d_g * d_g)) * inv;
-        new_sigma[i] = clamp_sigma_(i, std::sqrt(std::max(var, 0.0)));
-        T.center[i] = wrap_val_(i, cn);
-        T.mu[i]     = (Nt * T.mu[i] + Ng * G.mu[i]) * inv;
-      }
-      merge_index_note_(P.mindex, T.id, T.center, false);
-      T.sigma = new_sigma;
-      T.alpha = 1.0;
-      for (size_t i = 0; i < T.sigma.size(); ++i) {
-        if (T.sigma[i] > 0.0) T.alpha *= anchor_(i) / T.sigma[i];
-      }
-    }
-    T.Nk = Ntot;
-    P.sum_nk2 += Ntot * Ntot;
+    P.sum_nk2 -= T.weight * T.weight + G.weight * G.weight;
+    merge_kernel_(est, T, G);
+    P.sum_nk2 += T.weight * T.weight;
+    merge_index_note_(P.mindex, T.id, T.center, false);
     // Remove the giver (last kernel into its slot); follow the survivor if it moved.
     const size_t last = P.kernels.size() - 1;
     const unsigned long long g_id = P.kernels[giver].id;
@@ -2657,7 +2604,6 @@ void colvarbias_fk::add_sample_(bool est, std::vector<cvm::real> const &q,
 {
   fk_live_pool P = live_pool_(est);
   ++P.deposits;
-  const size_t d = num_variables();
 
   // The merge width is set on the first deposit, then only at refreshes.
   if (P.sigma_merge.empty()) {
@@ -2673,66 +2619,33 @@ void colvarbias_fk::add_sample_(bool est, std::vector<cvm::real> const &q,
   }
   int const k = find_mergeable_in_(P.kernels, sig, q, -1, &P.mnlist, &P.idmap, nullptr);
 
+  // The sample is a kernel of the merge width.
+  fk_kernel S;
+  S.center = q;
+  S.mu     = f;
+  S.sigma  = sig;
+  S.weight = 1.0;
+  P.total_n += 1.0;
+
   if (k < 0) {
-    // A new kernel at the merge width; nothing is within thresh of it, so there is no cascade.
-    fk_kernel K;
-    K.center = q;
-    K.mu     = f;
-    K.sigma  = sig;
-    K.Nk     = 1.0;
-    K.alpha  = 1.0;
-    for (size_t i = 0; i < d; ++i) {
-      if (K.sigma[i] > 0.0) K.alpha *= anchor_(i) / K.sigma[i];
-    }
-    P.total_n += 1.0;
+    // Nothing is within thresh of it, so there is no cascade.
+    S.set_alpha(anchor_widths_());
+    S.id = P.next_id++;                        // stable ID for the merge list
     P.sum_nk2 += 1.0;
-    P.kernels.push_back(std::move(K));
-    fk_kernel &N = P.kernels.back();
-    N.id = P.next_id++;                        // stable ID for the merge list
-    P.idmap[N.id] = P.kernels.size() - 1;
-    merge_index_note_(P.mindex, N.id, N.center, true);
-    P.mnlist.push_back(N.id);                  // it sits at the sample, so it is in range
+    P.idmap[S.id] = P.kernels.size();
+    merge_index_note_(P.mindex, S.id, S.center, true);
+    P.mnlist.push_back(S.id);                  // it sits at the sample, so it is in range
+    P.kernels.push_back(std::move(S));
     ++P.deposits_new;
     return;
   }
 
   fk_kernel &K = P.kernels[static_cast<size_t>(k)];
-  const cvm::real N_old = K.Nk;
-  const cvm::real N_new = N_old + 1.0;
-  P.sum_nk2 -= N_old * N_old;
-  K.Nk = N_new;
-  P.sum_nk2 += N_new * N_new;
-  P.total_n += 1.0;
-  if (!est) {
-    // A running (Welford) mean, with the sample's nearest image; the width stays the merge width.
-    for (size_t i = 0; i < d; ++i) {
-      const cvm::real cs = K.center[i] + wrap_diff_(i, q[i], K.center[i]);
-      K.center[i] = wrap_val_(i, (N_old * K.center[i] + cs) / N_new);
-      K.mu[i]     = mu_clamp_(i, (N_old * K.mu[i] + f[i]) / N_new);
-    }
-    merge_index_note_(P.mindex, K.id, K.center, false);
-    recompute_sigma_for_kernel_(static_cast<size_t>(k));
-  } else {
-    // The sample counts as a kernel of the merge width (Chan's rule).
-    const cvm::real inv = 1.0 / N_new;
-    for (size_t i = 0; i < d; ++i) {
-      const cvm::real ct      = K.center[i];
-      const cvm::real cs      = ct + wrap_diff_(i, q[i], ct);  // nearest image of the sample
-      const cvm::real cn      = (N_old * ct + cs) * inv;
-      const cvm::real d_old   = cn - ct;
-      const cvm::real d_new   = cn - cs;
-      const cvm::real var     = (N_old * (K.sigma[i] * K.sigma[i] + d_old * d_old) +
-                                  1.0   * (sig[i]     * sig[i]     + d_new * d_new)) * inv;
-      K.sigma[i]  = clamp_sigma_(i, std::sqrt(std::max(var, 0.0)));
-      K.center[i] = wrap_val_(i, cn);
-      K.mu[i]     = (N_old * K.mu[i] + f[i]) * inv;
-    }
-    merge_index_note_(P.mindex, K.id, K.center, false);
-    K.alpha = 1.0;
-    for (size_t i = 0; i < d; ++i) {
-      if (K.sigma[i] > 0.0) K.alpha *= anchor_(i) / K.sigma[i];
-    }
-  }
+  P.sum_nk2 -= K.weight * K.weight;
+  merge_kernel_(est, K, S);
+  P.sum_nk2 += K.weight * K.weight;
+  merge_index_note_(P.mindex, K.id, K.center, false);
+  if (!est) recompute_sigma_for_kernel_(static_cast<size_t>(k));
   ++P.deposits_merge;
   cascade_merge_(est, static_cast<size_t>(k));
 }
@@ -2830,7 +2743,7 @@ IST & colvarbias_fk::read_pool_state_(IST &is, char const *key,
       if (!(is >> K.mu[i])) return fail("malformed " + block + " block");
     for (size_t i = 0; i < d; ++i)
       if (!(is >> K.sigma[i])) return fail("malformed " + block + " block");
-    if (!(is >> K.Nk >> K.alpha)) return fail("malformed " + block + " block");
+    if (!(is >> K.weight >> K.alpha)) return fail("malformed " + block + " block");
     parsed_pool.push_back(std::move(K));
   }
   if (!fk_token_is(is, "}")) return fail("expected '}' to close " + block);
@@ -3224,15 +3137,15 @@ int colvarbias_fk::rebuild_after_read_(bool step_output_done)
     max_id = 0;
     for (fk_kernel const &K : pool) {
       bool ok = finite_vector(K.center) && finite_vector(K.mu) && K.sigma.size() == d &&
-                fk_finite(K.Nk) && K.Nk > 0.0 && fk_finite(K.alpha) && K.alpha > 0.0 && K.id != 0;
+                fk_finite(K.weight) && K.weight > 0.0 && fk_finite(K.alpha) && K.alpha > 0.0 && K.id != 0;
       for (size_t i = 0; ok && i < d; ++i) ok = width_ok(i, K.sigma[i]);
       if (!ok) {
         fail(std::string(label) + " pool has invalid values, bandwidths or IDs.");
         return false;
       }
       max_id = std::max(max_id, K.id);
-      sum += K.Nk;
-      sum2 += K.Nk * K.Nk;
+      sum += K.weight;
+      sum2 += K.weight * K.weight;
     }
     if (check_totals) {
       cvm::real const tol_n = 1.0e-9 * std::max(cvm::real(1.0), std::fabs(sum));
@@ -3513,13 +3426,13 @@ int colvarbias_fk::write_z_pool_(std::string const &suffix, bool close_stream)
   os << "\ndomMax";
   for (size_t i = 0; i < d; ++i) os << " " << dom_max[i];
   os << "\nsigma0";
-  for (size_t i = 0; i < d; ++i) os << " " << anchor_(i);  // the base width anchor
+  for (size_t i = 0; i < d; ++i) os << " " << anchor_widths_()[i];  // the base width anchor
   // sigma_min: sigmaMin, else the narrowest z kernel; czar_integrate sizes its grid from it.
   os << "\nsigma_min_mode " << (fk_sigma_min_given_ ? "manual" : "none") << "\nsigma_min";
   for (size_t i = 0; i < d; ++i) {
     cvm::real w = fk_sigma_min_v_[i];
     if (!fk_sigma_min_given_) {
-      w = anchor_(i);
+      w = anchor_widths_()[i];
       for (size_t k = 0; k < z_kernels_.size(); ++k) w = std::min(w, z_kernels_[k].sigma[i]);
     }
     os << " " << w;
