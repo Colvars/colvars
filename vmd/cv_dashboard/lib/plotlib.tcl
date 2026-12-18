@@ -304,9 +304,11 @@ proc ::CVDash::Plot::empty {c msg {sub ""}} {
     variable theme
     $c delete all
     lassign [size $c] W H
-    $c create text [expr {$W/2}] [expr {$H/2 - 10}] -text $msg -font CvdTitle -fill $theme(muted)
+    # the title ends, and the text below it starts, at fixed heights: the text
+    # may take several lines
+    $c create text [expr {$W/2}] [expr {$H/2}] -text $msg -font CvdTitle -fill $theme(muted) -anchor s
     if {$sub ne ""} {
-        $c create text [expr {$W/2}] [expr {$H/2 + 12}] -text $sub -font CvdText \
+        $c create text [expr {$W/2}] [expr {$H/2 + 6}] -text $sub -font CvdText -anchor n \
             -fill $theme(muted) -width [expr {max(200, $W - 80)}] -justify center
     }
 }

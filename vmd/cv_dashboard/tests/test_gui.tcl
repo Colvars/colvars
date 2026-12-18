@@ -246,6 +246,12 @@ set t0 [clock milliseconds]
 ::CVDash::GUI::animate_gradient
 check "gradient animation: done, the atoms are back" {[clock milliseconds] - $t0 > 1900 && $::CVDash::GUI::S(status) eq "" && [$s get {x y z}] eq $xyz0}
 $s delete
+# a message and a long explanation in an empty plot do not overlap
+toplevel .emptyplot; pack [canvas .emptyplot.c -width 300 -height 300]; update
+::CVDash::Plot::empty .emptyplot.c "No colvars" [string repeat "Define colvars in the Variables tab. " 8]
+lassign [.emptyplot.c find all] e1 e2
+check "empty plot: the title is above the text" {[lindex [.emptyplot.c bbox $e1] 3] <= [lindex [.emptyplot.c bbox $e2] 1]}
+destroy .emptyplot
 # the keys of the 3D window, as an option
 animate goto 4
 ::CVDash::GUI::_vmd_key {step_frame 1}
