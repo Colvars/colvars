@@ -33,11 +33,19 @@ proc ::CVDash::LLM::llm_panel { f } {
 
   tk::text $f.request -height 4 -width 34 -wrap word -undo 1 -background white -foreground "#1f2937" \
     -insertbackground "#111827" -font CvdUI -relief solid -borderwidth 1 -highlightthickness 0
-  bind $f.request <$::CVDash::GUI::mod-Return> "::CVDash::LLM::llm_generate; break"
+  # Enter sends, Shift+Enter starts a new line (the text widget's own binding).
+  # Ctrl+Enter applies and closes in the rest of the editor: not from here,
+  # where it could be meant to send. (The button is disabled while a request
+  # runs: the next one stays in the box.)
+  foreach k {Return KP_Enter} {
+    bind $f.request <$k> "$f.generate invoke; break"
+    bind $f.request <Shift-$k> { tk::TextInsert %W "\n"; %W see insert; break }
+    bind $f.request <$::CVDash::GUI::mod-$k> "::CVDash::LLM::llm_key_reminder; break"
+  }
   bind $f.request <Tab> "focus \[tk_focusNext %W\]; break"
   # Hint shown over the request box while it is empty and not focused
   ttk::label $f.hint -foreground "#6b7280" -background white -font CvdUI -justify left \
-    -text "Describe the colvars or biases you want."
+    -text "Describe the colvars or biases you want.\nEnter sends, Shift+Enter starts a new line."
   bind $f.hint <1> [list focus $f.request]
   bind $f.request <FocusIn> [list ::CVDash::LLM::llm_update_hint $f 1]
   bind $f.request <FocusOut> [list ::CVDash::LLM::llm_update_hint $f 0]
@@ -45,7 +53,7 @@ proc ::CVDash::LLM::llm_panel { f } {
   bind $f.request <Configure> "$f.hint configure -wraplength \[expr {%w - 12}\]"
 
   ttk::button $f.generate -text "Send" -command ::CVDash::LLM::llm_generate
-  ::CVDash::Tip::add $f.generate "Send the request ($::CVDash::GUI::modlabel+Return in the box): the reply replaces the text of the editor.\nNothing is applied before you press Apply."
+  ::CVDash::Tip::add $f.generate "Send the request (Enter in the box): the reply replaces the text of the editor.\nNothing is applied before you press Apply."
   ttk::button $f.fix -text "Fix error" -state disabled -command ::CVDash::LLM::llm_fix
   ::CVDash::Tip::add $f.fix "Ask the model to correct the error of the last Apply"
   ttk::button $f.cancel -text "Stop" -command ::CVDash::LLM::llm_cancel -state disabled
@@ -100,6 +108,12 @@ proc ::CVDash::LLM::llm_idle_status { args } {
   set hint [llm_key_hint]
   if { $hint ne "" } { append text "\n$hint" }
   llm_status $text
+}
+
+
+proc ::CVDash::LLM::llm_key_reminder { } {
+  if { $::CVDash::LLM::llm_chan ne "" } { return }
+  llm_status "Enter sends the request. $::CVDash::GUI::modlabel+Enter applies and closes, from the configuration."
 }
 
 
