@@ -148,6 +148,9 @@ check "split: two blocks, unclosed" \
   [list [list "A\n" "B\n"] "Expl `x`."]
 check "split: indented fence, other language tag" \
   [::CVDash::LLM::llm_split_reply "  ```tcl \nA\n  ```\nok"] [list [list "A\n"] ok]
+check "split: closing fence with a language tag" \
+  [::CVDash::LLM::llm_split_reply "```colvars\nA\n```colvars\nThis counts contacts."] \
+  [list [list "A\n"] "This counts contacts."]
 check "split: inline backticks are not fences" \
   [::CVDash::LLM::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
 
