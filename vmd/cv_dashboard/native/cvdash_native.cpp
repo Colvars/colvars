@@ -1,6 +1,6 @@
 // Colvars Dashboard - optional compiled backend (a Tcl extension, built
 // against the Tcl stubs library, so one build serves every VMD of a
-// platform with Tcl 8.6).
+// platform with Tcl 8.6; or with VMD's plugins, see ../Makefile).
 //
 //   ::cvdash_native::acov values maxlag ?periodic? ?period?
 //   ::cvdash_native::dot a b
@@ -30,6 +30,14 @@
 // else 0, and the dashboard checks the values one by one as before (so
 // that what is accepted never differs from the Tcl checks).
 
+// The version is that of this set of commands, not of the dashboard, which
+// asks for exactly the one it knows (Stats::native_version): files of two
+// versions never work together, and may be installed side by side. Increase
+// it when a command changes what it takes or gives (a new command needs no
+// new version: the dashboard looks for each one), here and in pkgIndex.tcl,
+// ../Makefile and ../lib/stats.tcl (tests/test_fast.tcl compares them).
+#define CVDASH_NATIVE_VERSION "1.0"
+
 #include <tcl.h>
 
 // (Tcl 8.6 counts list elements with int; Tcl 9 with Tcl_Size)
@@ -40,11 +48,31 @@ typedef int Tcl_Size;
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
 namespace {
+
+const double pi = 3.14159265358979323846;
+
+// Missing values are NaN. Told by their bits: std::isnan is always false
+// when VMD's plugins are compiled with -ffast-math.
+inline uint64_t bits(double x) {
+    uint64_t b;
+    std::memcpy(&b, &x, sizeof b);
+    return b & 0x7fffffffffffffffULL;
+}
+inline bool missing(double x) { return bits(x) > 0x7ff0000000000000ULL; }
+inline bool finite_value(double x) { return bits(x) < 0x7ff0000000000000ULL; }
+inline double no_value() {
+    const uint64_t b = 0x7ff8000000000000ULL;
+    double x;
+    std::memcpy(&x, &b, sizeof x);
+    return x;
+}
 
 typedef std::complex<double> cplx;
 
@@ -62,7 +90,7 @@ void fft(std::vector<cplx>& a, bool inverse) {
     std::vector<cplx> w(n / 2);
     const double sign = inverse ? 1.0 : -1.0;
     for (size_t k = 0; k < n / 2; ++k) {
-        const double ang = sign * 2.0 * M_PI * static_cast<double>(k) / static_cast<double>(n);
+        const double ang = sign * 2.0 * pi * static_cast<double>(k) / static_cast<double>(n);
         w[k] = cplx(std::cos(ang), std::sin(ang));
     }
     for (size_t len = 2; len <= n; len <<= 1) {
@@ -104,7 +132,7 @@ int AcovCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[]) {
 
     // the deviations from the mean, as a complex series (periodic: cos + i sin)
     std::vector<double> re(n), im(n, 0.0);
-    const double k = periodic ? 2.0 * M_PI / period : 0.0;
+    const double k = periodic ? 2.0 * pi / period : 0.0;
     for (Tcl_Size i = 0; i < n; ++i) {
         double x;
         if (Tcl_GetDoubleFromObj(interp, elems[i], &x) != TCL_OK) {
@@ -175,7 +203,7 @@ bool get_doubles(Tcl_Interp* interp, Tcl_Obj* list, std::vector<double>& out, bo
     for (Tcl_Size i = 0; i < n; ++i) {
         Tcl_Size len = 0;
         Tcl_GetStringFromObj(e[i], &len);
-        if (len == 0 && allow_empty) { out[i] = std::nan(""); continue; }
+        if (len == 0 && allow_empty) { out[i] = no_value(); continue; }
         if (Tcl_GetDoubleFromObj(interp, e[i], &out[i]) != TCL_OK) return false;
     }
     return true;
@@ -208,12 +236,12 @@ int PolylineCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[])
     if (px < 10) px = 10;
     // (foreach x $xs y $ys: the shorter list padded with "")
     const size_t m = std::max(xs.size(), ys.size());
-    auto yat = [&](size_t i) { return i < ys.size() ? ys[i] : std::nan(""); };
+    auto yat = [&](size_t i) { return i < ys.size() ? ys[i] : no_value(); };
     auto Y = [&](double y) { return y1 - (y - ymin) / dy * h; };
     if (n <= static_cast<size_t>(2 * px)) {
         for (size_t i = 0; i < m; ++i) {
             const double y = yat(i);
-            if (std::isnan(y)) continue;
+            if (missing(y)) continue;
             const double x = i < xs.size() ? xs[i] : 0.0;
             Tcl_ListObjAppendElement(interp, out, dbl(x0 + (x - xmin) / dx * w));
             Tcl_ListObjAppendElement(interp, out, dbl(Y(y)));
@@ -230,7 +258,7 @@ int PolylineCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[])
     };
     for (size_t i = 0; i < m; ++i) {
         const double y = yat(i);
-        if (std::isnan(y)) continue;
+        if (missing(y)) continue;
         const double x = i < xs.size() ? xs[i] : 0.0;
         const Tcl_WideInt X = static_cast<Tcl_WideInt>(x0 + (x - xmin) / dx * w);
         if (!have || X != cur) {
@@ -275,8 +303,8 @@ int WrappedRunsCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv
     double prev = 0;
     const size_t m = std::max(xs.size(), ys.size());
     for (size_t i = 0; i < m; ++i) {
-        const double y = i < ys.size() ? ys[i] : std::nan("");
-        if (std::isnan(y)) {
+        const double y = i < ys.size() ? ys[i] : no_value();
+        if (missing(y)) {
             if (curlen >= 4) Tcl_ListObjAppendElement(interp, runs, cur);
             Tcl_DecrRefCount(cur);
             cur = Tcl_NewListObj(0, nullptr); Tcl_IncrRefCount(cur); curlen = 0;
@@ -323,12 +351,12 @@ int RunningMeanCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv
     long k = 0;
     pre[0] = 0.0; cnt[0] = 0.0;
     for (Tcl_Size i = 0; i < n; ++i) {
-        if (!std::isnan(ys[i])) { sum = sum + ys[i]; ++k; }
+        if (!missing(ys[i])) { sum = sum + ys[i]; ++k; }
         pre[i + 1] = sum; cnt[i + 1] = static_cast<double>(k);
     }
     Tcl_Obj* out = Tcl_NewListObj(0, nullptr);
     for (Tcl_Size i = 0; i < n; ++i) {
-        if (std::isnan(ys[i])) { Tcl_ListObjAppendElement(interp, out, Tcl_NewObj()); continue; }
+        if (missing(ys[i])) { Tcl_ListObjAppendElement(interp, out, Tcl_NewObj()); continue; }
         const Tcl_Size a = i - hw < 0 ? 0 : i - hw;
         const Tcl_Size b = i + hw > n - 1 ? n - 1 : i + hw;
         const double s = pre[b + 1] - pre[a];
@@ -368,7 +396,7 @@ bool plain_number(const char* p, Tcl_Size len) {
     if (!point && !expo && nint > 1 && p[ds] == '0') return false;
     const std::string str(p, static_cast<size_t>(len));
     const double v = std::strtod(str.c_str(), nullptr);
-    return std::isfinite(v) && std::fabs(v) < 1e300;
+    return finite_value(v) && std::fabs(v) < 1e300;
 }
 
 int PlainCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[]) {
@@ -397,7 +425,7 @@ int PlainCmd(ClientData, Tcl_Interp* interp, int objc, Tcl_Obj* const objv[]) {
 
 }  // namespace
 
-extern "C" int Cvdash_native_Init(Tcl_Interp* interp) {
+extern "C" DLLEXPORT int Cvdash_native_Init(Tcl_Interp* interp) {
     if (Tcl_InitStubs(interp, "8.6", 0) == nullptr) return TCL_ERROR;
     if (Tcl_CreateObjCommand(interp, "::cvdash_native::acov", AcovCmd, nullptr, nullptr) == nullptr) return TCL_ERROR;
     if (Tcl_CreateObjCommand(interp, "::cvdash_native::dot", DotCmd, nullptr, nullptr) == nullptr) return TCL_ERROR;
@@ -405,5 +433,5 @@ extern "C" int Cvdash_native_Init(Tcl_Interp* interp) {
     if (Tcl_CreateObjCommand(interp, "::cvdash_native::wrapped_runs", WrappedRunsCmd, nullptr, nullptr) == nullptr) return TCL_ERROR;
     if (Tcl_CreateObjCommand(interp, "::cvdash_native::running_mean", RunningMeanCmd, nullptr, nullptr) == nullptr) return TCL_ERROR;
     if (Tcl_CreateObjCommand(interp, "::cvdash_native::plain", PlainCmd, nullptr, nullptr) == nullptr) return TCL_ERROR;
-    return Tcl_PkgProvide(interp, "cvdash_native", "1.0");
+    return Tcl_PkgProvide(interp, "cvdash_native", CVDASH_NATIVE_VERSION);
 }

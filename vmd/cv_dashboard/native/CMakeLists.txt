@@ -34,9 +34,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 target_link_libraries(cvdash_native PRIVATE ${TCL_STUB_LIBRARY})
 
-# the name the dashboard looks for: $tcl_platform(os)-$tcl_platform(machine)
+# the name the dashboard looks for: $tcl_platform(os)-$tcl_platform(machine),
+# without spaces
 if(NOT CVDASH_PLATFORM)
-    set(CVDASH_PLATFORM "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+    if(WIN32)
+        set(CVDASH_PLATFORM "WindowsNT-amd64")
+    else()
+        set(CVDASH_PLATFORM "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
 endif()
 if(APPLE)
     set(_ext ".dylib")

@@ -250,6 +250,11 @@ cvdash attach $m
 cvdash config $::cfg -quiet 1
 cvdash -quiet 1
 set k0 [array names ::CVDash::Core::info_cache stats,acov,*]
+# the backend's version: the same in the four files that state it
+proc version_in {f re} { set h [open [file join $::CVDash::libdir .. $f]]; set t [read $h]; close $h; regexp -line $re $t -> v; set v }
+set nv $::CVDash::Stats::native_version
+check "compiled backend: one version ($nv)" {[version_in native/cvdash_native.cpp {^#define CVDASH_NATIVE_VERSION "(.*)"}] eq $nv
+    && [version_in native/pkgIndex.tcl {ifneeded cvdash_native (\S+)}] eq $nv && [version_in Makefile {^NATIVEVERSION = (\S+)}] eq $nv}
 set t [::CVDash::Core::tau d1]
 set keys [array names ::CVDash::Core::info_cache stats,acov,*]
 check "Core::tau keeps the sums of the column" {[llength $keys] == [llength $k0] + 1}
