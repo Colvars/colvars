@@ -74,7 +74,6 @@ namespace eval ::CVDash::LLM {
   variable llm_input_warning ""  ;# warning about truncated input for the last reply
   variable llm_input_warned 0    ;# the warning dialog was shown in this session
 
-  variable llm_privacy_ok 0      ;# user acknowledged that data is sent to the endpoint
   variable llm_chan       ""     ;# handle of the running request, if any
   variable llm_callback   ""
   variable llm_tick_id    ""     ;# timer updating the status while a request runs

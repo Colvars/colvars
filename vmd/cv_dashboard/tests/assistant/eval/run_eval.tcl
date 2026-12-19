@@ -72,7 +72,6 @@ proc tk_messageBox { args } {
 
 set ::CVDash::LLM::llm_format [env_or COLVARS_EVAL_FORMAT ollama]
 set ::CVDash::LLM::llm_url [env_or COLVARS_EVAL_URL http://localhost:11434/api/chat]
-set ::CVDash::LLM::llm_privacy_ok 1
 set ::CVDash::LLM::llm_input_warned 1
 # Deterministic sampling by default, so that differences between evaluations are not noise
 set ::CVDash::LLM::llm_ollama_options [env_or COLVARS_EVAL_OPTIONS {"temperature":0,"seed":1}]

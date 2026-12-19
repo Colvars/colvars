@@ -11,7 +11,6 @@ source [file join [expr { [info script] ne "" ? [file dirname [info script]] : [
 
 set model qwen2.5-coder:14b
 if { [info exists env(OLLAMA_MODEL)] } { set model $env(OLLAMA_MODEL) }
-set ::cv_dashboard::llm_privacy_ok 1
 
 # Preset, then the model list from the server
 set tab .cv_dashboard_window.tabs.assistant

@@ -175,7 +175,8 @@ proc ::CVDash::LLM::llm_clear_log { } {
   $log configure -state disabled
   llm_log system "Describe the colvars or biases you want in plain language, for example: \"distance between the\
 centers of mass of the ligand and of residues 45 to 60\". The reply replaces the text of the editor: check it, then\
-press Apply."
+press Apply.\nEach request includes a summary of the molecule and the current configuration: they are sent to the\
+provider chosen in the settings."
 }
 
 
@@ -340,17 +341,6 @@ proc ::CVDash::LLM::llm_generate { } {
   if { $hint ne "" } {
     llm_status $hint
     return
-  }
-
-  if { !$::CVDash::LLM::llm_privacy_ok } {
-    set answer [tk_messageBox -icon info -type okcancel -parent [winfo toplevel $f] \
-      -title "Colvars Dashboard: AI assistant" \
-      -message "Your request will be sent to $::CVDash::LLM::llm_url" \
-      -detail "It includes a summary of the loaded molecule (residue and atom names, selections,\
-labels), the currently defined colvars and biases, and the text of the editor.\n\n\
-Generated configurations can be wrong: always check them before use."]
-    if { $answer ne "ok" } { return }
-    set ::CVDash::LLM::llm_privacy_ok 1
   }
 
   # Molecule summary goes with the first message of a conversation only

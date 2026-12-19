@@ -11,7 +11,6 @@
 set test_name vmd_test_llamacpp
 source [file join [expr { [info script] ne "" ? [file dirname [info script]] : [pwd] }] vmd_common.tcl]
 
-set ::cv_dashboard::llm_privacy_ok 1
 
 # Preset, then the model list from the server
 set tab .cv_dashboard_window.tabs.assistant
