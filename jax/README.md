@@ -41,6 +41,12 @@ loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colv
 - **Units** are those of `metal`: Å, eV, amu and K, with the time step in fs.
 - **Positions** are Cartesian. Give `reference_positions` with whole molecules if those of the MD
   engine are wrapped atom by atom.
+- **Constant pressure**: `cv.forces_and_strain()` also returns the derivatives of the energy of
+  Colvars with respect to the strain along x, y and z (minus the virial), to be added to that of the
+  model. Positions must be Cartesian, in the box of the same force evaluation. As in GROMACS, the
+  virial is the sum of force times unwrapped position. This is inexact if two groups of atoms are
+  closest through a periodic boundary, or if each pair of atoms uses its own periodic image
+  (`coordNum`).
 - **Wrap the force, not the energy.** Colvars must run exactly once per step, and MD codes also call
   the energy function for other purposes. A repeated step returns the same forces again; a
   skipped step is an error.
@@ -87,7 +93,7 @@ for first in range(1, 100001, 1000):
 
 `jnp.where` is used rather than `jax.lax.cond`, for which a GPU would wait for the CPU at each step.
 
-Not supported yet: constant pressure, several GPUs, AMD GPUs, multiple replicas.
+Not supported yet: several GPUs, AMD GPUs, multiple replicas.
 
 ## Development
 

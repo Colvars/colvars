@@ -70,6 +70,42 @@ def test_forces_match_energy(device, dtype):
                 assert float(f[i, k]) == pytest.approx(float(fd), abs=1e-8)
 
 
+def strain_derivative(cv, x, box, axis, h=1e-5):
+    """Finite difference of the energy when the box and the positions are scaled along one axis."""
+    e = []
+    for sign in (1, -1):
+        scale = np.ones(3)
+        scale[axis] += sign * h
+        e.append(float(cv.forces(jnp.asarray(x * scale), jnp.zeros_like(x), box=jnp.asarray(box * scale))[1]))
+    return (e[0] - e[1]) / (2 * h)
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.float64])
+def test_strain_matches_energy(device, dtype):
+    box = np.array([12.0, 13.0, 14.0])
+    cv = Colvars(distance() + HARMONIC, masses=MASSES)
+    evaluate = jax.jit(lambda x: cv.forces_and_strain(x, jnp.zeros_like(x), box=box))
+    strain = np.asarray(evaluate(jnp.asarray(X0, dtype))[2])
+    assert strain.dtype == dtype
+    expected = [strain_derivative(cv, X0, box, axis) for axis in range(3)]
+    assert np.abs(expected).max() > 0.1
+    np.testing.assert_allclose(strain, expected, rtol=1e-4, atol=1e-5)
+
+
+def test_strain_across_boundary():
+    """Known limit, as in GROMACS: if two groups are closest through a periodic boundary, the sum
+    of force times position differs from the derivative by force times box length."""
+    box, x = np.full(3, 12.0), X0.copy()
+    x[3, 0] += 12.0     # another image of group2: same distance, same energy
+    cv, shifted = (Colvars(distance() + HARMONIC, masses=MASSES) for _ in range(2))
+    _, e0, s0 = cv.forces_and_strain(jnp.asarray(X0), jnp.zeros_like(X0), box=box)
+    f, e1, s1 = shifted.forces_and_strain(jnp.asarray(x), jnp.zeros_like(x), box=box)
+    assert float(e1) == pytest.approx(float(e0), rel=1e-10)
+    assert strain_derivative(shifted, x, box, 0) == pytest.approx(float(s0[0]), abs=1e-6)
+    assert float(s1[0] - s0[0]) == pytest.approx(-12.0 * float(f[3, 0]), rel=1e-8)
+    assert abs(float(s1[0] - s0[0])) > 0.1
+
+
 def test_nve_conserves_energy(device):
     from jax_md import simulate, space
 
