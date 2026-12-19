@@ -12,7 +12,7 @@ proc rg {name comment {list "atomNumbers 1"}} {
 }
 proc longest {text} { tcl::mathfunc::max {*}[lmap l [split $text \n] {string length $l}] }
 proc rgyr {seltext} { set s [atomselect $::m $seltext]; set r [measure rgyr $s]; $s delete; return $r }
-set many "protein and resid 5 to 60 and name N CA C"
+set many "protein and [resid 5 60] and name N CA C"
 
 #--- the comment, in its two forms
 foreach {what c want} {
@@ -38,11 +38,11 @@ set t3 "    # VMD_selection: name CA\n    atoms \{\n        atomNumbers 1\n    \
 check "a comment above the group: the group is kept" {[string match "*atoms \{\n        atomNumbers*" [lindex [::CVDash::Config::update_selections $t3 $m] 0]]}
 lassign [::CVDash::Config::update_selections [string map [list $many "resname NOSUCH"] $once] $m] none w
 check "no atoms: the whole list is kept, with a warning" {[string map [list "resname NOSUCH" $many] $none] eq $once && [llength $w] == 1}
-set line [::CVDash::Config::auto_atoms $m "name \"C\[AB\]\" and resid 10"]
-check "a quoted regular expression is written" {[string match "# VMD_selection: name \"C\\\[AB\\\]\" and resid 10\natomNumbers*" $line]}
+set line [::CVDash::Config::auto_atoms $m "name \"C\[AB\]\" and [resid 10]"]
+check "a quoted regular expression is written" {[string match "# VMD_selection: name \"C\\\[AB\\\]\" and [resid 10]\natomNumbers*" $line]}
 
 #--- reference positions of a frame
-set ids [::CVDash::Config::atom_line $m "name CA and resid 5 to 40"]
+set ids [::CVDash::Config::atom_line $m "name CA and [resid 5 40]"]
 set t "colvar \{\n    name r\n    rmsd \{\n        atoms \{\n            $ids\n        \}\n        # reference positions: frame 3\n        refPositionsFile none.xyz\n    \}\n\}"
 check "reference: applied" {[cvdash config $t] eq "r"}
 animate goto 3
