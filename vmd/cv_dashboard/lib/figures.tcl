@@ -367,7 +367,7 @@ proc ::CVDash::Figures::sheet {pngs out {cols 2} {pad 24} {cell {}}} {
 proc ::CVDash::Figures::create {o} {
     if {![::CVDash::Core::has_data]} { error "nothing to draw: no series (compute them first)" }
     # (no "variable" links: "dict with" sets locals named after the keys)
-    set o [dict merge {plots {timeline dist pair energy forces corr} three_d 0 renderer snapshot
+    set o [dict merge {plots {timeline dist pair corr energy forces} three_d 0 renderer snapshot
         white 1 width 900 height 560 formats {pdf png} dpi 300 letters 0 cursor 1 sheet 0 cols 2
         prefix cvdash scale 1.0} $o]
     dict with o {}

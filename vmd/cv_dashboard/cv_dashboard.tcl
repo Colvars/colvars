@@ -558,7 +558,7 @@ proc ::CVDash::_api_session {args} {
 proc ::CVDash::_api_figures {args} {
     if {[llength $args] < 1} { error "usage: cvdash figures dir ?-option value ...?" }
     if {[catch {_load_tk} err]} { error "cvdash figures needs Tk (VMD with a graphics window): $err" }
-    set o [_opts "cvdash figures" {-plots {timeline dist pair energy forces corr} -3d 0 -renderer snapshot -white 1
+    set o [_opts "cvdash figures" {-plots {timeline dist pair corr energy forces} -3d 0 -renderer snapshot -white 1
         -width 900 -height 560 -formats {pdf png} -dpi 300 -letters 0 -cursor 1 -sheet 0 -cols 2 -scale 1.0
         -prefix cvdash} [lrange $args 1 end]]
     set f [dict create dir [lindex $args 0]]

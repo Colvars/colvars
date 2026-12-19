@@ -519,6 +519,18 @@ proc ::CVDash::LLM::llm_provider_key { url } {
 }
 
 
+# What to do when the provider needs an API key and none is set, or ""
+proc ::CVDash::LLM::llm_key_hint {} {
+  if { [llm_get_key] ne "" } { return "" }
+  foreach { pattern var } $::CVDash::LLM::llm_key_variables {
+    if { [string match $pattern $::CVDash::LLM::llm_url] } {
+      return "No API key: set the environment variable $var before starting VMD, or type the key in the settings."
+    }
+  }
+  return ""
+}
+
+
 # Headers identifying the client to the API (version, key), for any request
 proc ::CVDash::LLM::llm_auth_headers { format key } {
   set headers [list]

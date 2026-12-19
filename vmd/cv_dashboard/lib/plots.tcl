@@ -322,6 +322,30 @@ proc ::CVDash::Plots::_time_cursor {c} {
     }
 }
 
+# A zoomed plot of time follows the current frame: when the cursor goes out
+# of the frames shown, they move so that it is near the side it came from, with
+# most of the plot ahead (a redraw once per plot width, not at each frame), or
+# in the middle after a jump. Returns 1 if they moved.
+proc ::CVDash::Plots::follow_frame {} {
+    variable drag
+    if {![S plot_cursor] || [array size drag] || $::CVDash::Movie::running} { return 0 }
+    if {[string trim [S win_from]] eq "" && [string trim [S win_to]] eq ""} { return 0 }
+    set f [now_frame]
+    if {$f < 0} { return 0 }
+    set k [::CVDash::Core::frame_to_sample $f]
+    if {$k < 0} { return 0 }
+    lassign [frame_range] k0 k1
+    if {$k >= $k0 && $k <= $k1} { return 0 }
+    set n [expr {$k1 - $k0}]
+    set out [expr {$k > $k1 ? $k - $k1 : $k0 - $k}]
+    set ahead [expr {$out > $n / 2 ? $n / 2 : $k > $k1 ? $n / 10 : $n - $n / 10}]
+    set fr [::CVDash::Core::frames]
+    set a [expr {max(0, min($k - $ahead, [llength $fr] - 1 - $n))}]
+    set ::CVDash::GUI::S(win_from) [lindex $fr $a]
+    set ::CVDash::GUI::S(win_to) [lindex $fr [expr {$a + $n}]]
+    return 1
+}
+
 # The analysed frame under x (a pixel of a plot of time), or -1.
 proc ::CVDash::Plots::_frame_at {c x} {
     set f [xf [::CVDash::Plot::invX $c $x]]

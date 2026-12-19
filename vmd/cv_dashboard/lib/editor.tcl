@@ -91,8 +91,18 @@ proc ::CVDash::Editor::open {what args} {
     raise $w
     # (a starting template is not sent to the AI assistant)
     ::CVDash::LLM::llm_reset [expr {$mode eq "new" ? $applied : ""}]
+    if {$mode eq "new"} { $w.main.l.nb select $w.main.l.nb.tpl }
     ::focus $w.main.r.t
     if {$mode eq "new"} { _select_name }
+}
+
+# Show the assistant's tab; ask: ready to type the request.
+proc ::CVDash::Editor::show_assistant {{ask 0}} {
+    variable w; variable mode
+    # (not over changes that the user chose to keep)
+    if {![winfo exists $w] || $mode ne "new" || [modified]} return
+    $w.main.l.nb select $w.main.l.nb.ai
+    if {$ask} { ::focus $w.main.l.nb.ai.request }
 }
 
 proc ::CVDash::Editor::modified {} {
@@ -114,7 +124,9 @@ proc ::CVDash::Editor::_select_name {} {
         $t tag remove sel 1.0 end
         $t tag add sel $ln.$a $ln.[expr {$b + 1}]
         $t mark set insert $ln.[expr {$b + 1}]
-        $t see $ln.$a
+        # the start of the line: the window may still be narrow here, and
+        # would scroll to the right for the name
+        $t see $ln.0
     }
 }
 
@@ -144,7 +156,7 @@ proc ::CVDash::Editor::_build {} {
     $w.main add $L -weight 0
     set nb [ttk::notebook $L.nb]
     pack $nb -fill both -expand 1
-    foreach {key title} {tpl Templates atoms Atoms ai "AI" help Help} {
+    foreach {key title} {tpl Templates atoms Atoms ai "AI assistant" help Help} {
         ttk::frame $nb.$key -padding 6
         $nb add $nb.$key -text $title
     }

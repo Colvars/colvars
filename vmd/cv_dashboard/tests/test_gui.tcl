@@ -51,12 +51,24 @@ wait_series
 check "the series are computed on opening" {[::CVDash::Core::has_data] && [llength [::CVDash::Core::frames]] == 100}
 check "the colvar table lists the colvars" {[.cvdash.pw.left.cvs.tf.t children {}] eq {c:d1 c:ang c:phi c:dv}}
 check "a vector has its components" {[.cvdash.pw.left.cvs.tf.t children c:dv] eq {k:dv:1 k:dv:2 k:dv:3}}
-check "the bias table" {[.cvdash.pw.left.nb.bias.tf.t children {}] eq {b:h1 b:harmonicwalls1}}
+check "the biases are folded, and counted" {![winfo ismapped .cvdash.pw.left.bias] && [.cvdash.pw.left.biast cget -text] eq "▸ Biases (2)"}
+.cvdash.pw.left.biast invoke; update
+check "   a click shows them" {[winfo ismapped .cvdash.pw.left.bias] && [.cvdash.pw.left.biast cget -text] eq "▾ Biases (2)"}
+check "the bias table" {[.cvdash.pw.left.bias.tf.t children {}] eq {b:h1 b:harmonicwalls1}}
 animate goto 12
 update; after 200; update
 set now [.cvdash.pw.left.cvs.tf.t set c:d1 now]
 check "the Now column follows the frame" {[near $now [measure bond {4 199} molid $m frame 12] 1e-3]}
-check "Mean and SD are shown" {[.cvdash.pw.left.cvs.tf.t set c:d1 mean] ne "" && [.cvdash.pw.left.cvs.tf.t set k:dv:2 sd] ne ""}
+set T .cvdash.pw.left.cvs.tf.t
+check "Mean and SD: not by default" {[$T cget -displaycolumns] eq "now" && [$T set c:d1 mean] eq ""}
+set w0 [winfo reqwidth .cvdash.pw.left]
+set ::CVDash::GUI::S(show_stats) 1; ::CVDash::GUI::_stats_visible; update
+set w1 [winfo reqwidth .cvdash.pw.left]
+set ::CVDash::GUI::S(show_stats) 0; ::CVDash::GUI::_stats_visible; update
+check "   the panel is narrower without them ($w0, $w1 px)" {$w0 < $w1 && [winfo reqwidth .cvdash.pw.left] == $w0}
+set ::CVDash::GUI::S(show_stats) 1; ::CVDash::GUI::_stats_visible; update
+check "Mean and SD are shown on request" {[$T cget -displaycolumns] eq {now mean sd}}
+check "   with their values" {[.cvdash.pw.left.cvs.tf.t set c:d1 mean] ne "" && [.cvdash.pw.left.cvs.tf.t set k:dv:2 sd] ne ""}
 
 #--- every plot and its options
 ::CVDash::GUI::select_colvars {d1 ang}
@@ -206,6 +218,22 @@ set ::ndraw 0
 ::CVDash::GUI::series_changed; after 80; update; after 80; update
 check "new series: one redraw ($::ndraw)" {$::ndraw == 1}
 trace remove execution ::CVDash::Plots::draw_timeline enter {incr ::ndraw;#}
+#--- a zoomed plot of time follows the frame, moving once per width
+proc win {} { list $::CVDash::GUI::S(win_from) $::CVDash::GUI::S(win_to) }
+proc go {f} { animate goto $f; update; after 200; update; win }
+set moves {}
+animate goto 8; update; after 200; update
+set ::CVDash::GUI::S(win_from) 5; set ::CVDash::GUI::S(win_to) 14
+::CVDash::GUI::redraw
+foreach f {14 15 20 14 29 0} { lappend moves [go $f] }
+check "zoomed time series: follows the frame ($moves)" {$moves eq {{5 14} {15 24} {15 24} {5 14} {25 34} {0 9}}}
+check "   the cursor is shown" {[llength [.cvdash.pw.right.nb.timeline.c find withtag cursor]] > 0}
+::CVDash::GUI::show_tab dist
+check "   not from the other plots" {[go 20] eq {0 9}}
+::CVDash::GUI::show_tab timeline
+::CVDash::GUI::zoom_all
+check "   nor when all frames are shown" {[go 25] eq {{} {}}}
+check "tabs: the correlation before the biases' plots" {[dict keys $::CVDash::GUI::tabs] eq {timeline dist pair corr energy forces}}
 #--- slow 3D graphics wait for the frame to stay
 ::CVDash::GUI::select_colvars {d1}; after 80; update; after 80; update
 cvdash view grads on
@@ -420,6 +448,37 @@ update
 check "editor: a new colvar" {"newcv" in [cvdash list] && ![winfo exists .cvdash.editor]}
 wait_series
 check "a new colvar: the series again (automatic)" {"newcv" in [::CVDash::Core::columns cv] && ![::CVDash::Core::stale]}
+# the assistant: its tab with a new colvar, and its button
+set nbe .cvdash.editor.main.l.nb
+::CVDash::GUI::act new_cv; update
+check "editor: the assistant's tab with a new colvar, the text ready" {[$nbe select] eq "$nbe.ai" && [$nbe tab $nbe.ai -text] eq "AI assistant"}
+check "   the text not scrolled to the right" {[lindex [.cvdash.editor.main.r.t xview] 0] == 0}
+::CVDash::GUI::edit new bias; update
+check "   the templates with a new bias" {[$nbe select] eq "$nbe.tpl"}
+::CVDash::Editor::close; update
+::CVDash::GUI::edit assistant colvar; update
+check "AI assistant from the New menu: ready to type the request" {[$nbe select] eq "$nbe.ai" && [focus -lastfor .cvdash.editor] eq "$nbe.ai.request"}
+# without an API key: how to give one, and nothing is sent
+set ks [list $::CVDash::LLM::llm_url $::CVDash::LLM::llm_key]
+set had [info exists ::env(ANTHROPIC_API_KEY)]
+if {$had} { set old $::env(ANTHROPIC_API_KEY); unset ::env(ANTHROPIC_API_KEY) }
+set ::CVDash::LLM::llm_key ""
+set ::CVDash::LLM::llm_url "https://api.anthropic.com/v1/messages"
+check "no API key: the variable to set is named" {[string match "Model:*ANTHROPIC_API_KEY*" [$nbe.ai.status cget -text]]}
+check "   the panel is not stretched by it ([winfo reqwidth $nbe.ai.status] px)" {[winfo reqwidth $nbe.ai.status] < 250}
+$nbe.ai.request insert end "a distance"
+::CVDash::LLM::llm_generate
+check "   nothing is sent, the request stays" {$::CVDash::LLM::llm_chan eq "" && [$nbe.ai.request get 1.0 end-1c] eq "a distance"}
+set ::env(ANTHROPIC_API_KEY) test-key
+check "   not with the variable set" {[::CVDash::LLM::llm_key_hint] eq ""}
+unset ::env(ANTHROPIC_API_KEY)
+set ::CVDash::LLM::llm_key typed
+check "   nor with a typed key" {![string match "*No API key*" [$nbe.ai.status cget -text]]}
+set ::CVDash::LLM::llm_key ""
+set ::CVDash::LLM::llm_url "http://localhost:11434/api/chat"
+check "   nor with a local server" {![string match "*No API key*" [$nbe.ai.status cget -text]]}
+if {$had} { set ::env(ANTHROPIC_API_KEY) $old }
+lassign $ks ::CVDash::LLM::llm_url ::CVDash::LLM::llm_key
 ::CVDash::Editor::open new colvar [dict get [::CVDash::Config::templates colvar] "basic colvar"]
 update
 .cvdash.editor.main.r.t delete 1.0 end
@@ -541,6 +600,8 @@ foreach {font theme} {16 flat 9 host 12 auto} {
 }
 # the 3D controls that apply to the colvars and the selection
 set L .cvdash.pw.left
+set D .cvdash.settings.f.l.v3d
+::CVDash::GUI::settings_dialog; update
 proc shown {x} { expr {[winfo manager $x] ne ""} }
 proc nap {ms} { after $ms {set ::napped 1}; vwait ::napped }
 ::CVDash::GUI::viz_off
@@ -558,9 +619,10 @@ $L.show2.off invoke; nap 200
 check "3D: hidden" {![shown $L.show2.off] && !$::CVDash::Viz::O(atoms)}
 cvdash config "colvar \{\n name ori\n orientation \{\n  atoms \{ atomNumbers 1 2 3 4 5 \}\n  refPositions (0,0,0) (1,0,0) (0,1,0) (0,0,1) (1,1,0)\n \}\n\}"
 nap 300
-check "3D: rotations with a quaternion colvar" {[shown $L.show.rot] && [shown $L.nb.v3d.rot_f] && ![shown $L.nb.v3d.volmaps_f]}
+check "3D: rotations with a quaternion colvar" {[shown $L.show.rot] && [shown $D.rot_f] && ![shown $D.volmaps_f]}
 ::CVDash::Core::delete ori; ::CVDash::GUI::config_changed 0; nap 200
-check "3D: and not after it" {![shown $L.show.rot] && ![shown $L.nb.v3d.rot_f]}
+check "3D: and not after it" {![shown $L.show.rot] && ![shown $D.rot_f]}
+::CVDash::GUI::_settings_cancel
 # running mean: a second line for each series, on one axis or on several
 ::CVDash::GUI::show_tab timeline
 ::CVDash::GUI::select_colvars {d1 ang}; nap 200
@@ -584,6 +646,19 @@ destroy .cvdash.editor; nap 600
 dbl 60 [expr {[winfo height $T] - 5}]
 check "double-click on the empty part: new colvar ([$T identify region 60 [expr {[winfo height $T] - 5}]])" {[winfo exists .cvdash.editor] && $::CVDash::Editor::mode eq "new"}
 destroy .cvdash.editor
+# settings: the 3D options apply at once, Cancel restores them but not what is shown
+::CVDash::GUI::settings_dialog; update
+set ::CVDash::Viz::O(atom_radius) 1.5
+set ::CVDash::Viz::O(atoms) 1
+::CVDash::GUI::viz_changed
+::CVDash::GUI::_settings_cancel
+check "settings: Cancel restores the 3D options" {$::CVDash::Viz::O(atom_radius) == 0.5 && $::CVDash::Viz::O(atoms)}
+::CVDash::GUI::viz_off
+::CVDash::GUI::settings_dialog; update
+set ::CVDash::Viz::O(atom_radius) 1.5
+::CVDash::GUI::_settings_apply
+check "   OK keeps them" {$::CVDash::Viz::O(atom_radius) == 1.5}
+set ::CVDash::Viz::O(atom_radius) 0.5
 # settings: Cancel restores, OK applies the units
 ::CVDash::GUI::settings_dialog; update
 set key0 $::CVDash::LLM::llm_key
