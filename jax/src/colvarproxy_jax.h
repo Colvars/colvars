@@ -42,7 +42,8 @@ public:
   /// Compute one step, and report errors as a return code and through error_message()
   /// \param in (step / 2^20, step % 2^20), box (lattice vectors as columns, zero if not periodic),
   /// positions (x1, y1, z1, x2...) and total forces (same order)
-  /// \param out Colvars forces (same order), followed by the energy
+  /// \param out Colvars forces (same order), followed by the energy and by its derivatives with
+  /// respect to the strain along x, y and z (the opposite of the virial)
   /// A negative step number means "one after the previous one". A repeated step number is not
   /// counted as a new step. With in[0] = -2 the call is ignored, and gives zero forces.
   template <typename T> int step(T const *in, T *out);
@@ -51,7 +52,7 @@ public:
   size_t input_size() const { return input_header + 6 * atoms_ids.size(); }
 
   /// Number of elements of the output array of step()
-  size_t output_size() const { return 3 * atoms_ids.size() + 1; }
+  size_t output_size() const { return 3 * atoms_ids.size() + 4; }
 
   std::vector<int> const &atom_ids() const { return atoms_ids; }
 

@@ -164,6 +164,17 @@ class Colvars:
                 the last iterations of a loop to be skipped without a branch, which would make
                 the GPU wait for the CPU.
         """
+        return self.forces_and_strain(position, force, box, step, active)[:2]
+
+    def forces_and_strain(self, position, force, box=None, step=None, active=None):
+        """Same as forces(), with a third result for constant pressure: the derivatives of the
+        energy with respect to the strain along x, y and z, i.e. minus the sum of force * position
+        over the atoms. Their sum is the contribution to dUdV in the isotropic barostats of jax_md.
+
+        The sum uses positions that are continuous across periodic boundaries. It is inexact if a
+        variable uses a minimum-image distance that differs from the one between these positions:
+        two groups that are closest through a boundary, or coordNum across boundaries.
+        """
         ids = self.atom_ids
         if position.shape != (self.num_atoms, 3):
             raise ValueError(f"positions of shape {position.shape} given for {self.num_atoms} atoms")
@@ -180,10 +191,10 @@ class Colvars:
         header = jnp.stack([high, step & 0xFFFFF]).astype(dtype)
         packed = jnp.concatenate([header, box.reshape(-1), position[ids].reshape(-1),
                                   force[ids].astype(dtype).reshape(-1)])
-        result = jax.ffi.ffi_call(_TARGET, jax.ShapeDtypeStruct((3 * ids.size + 1,), dtype),
+        result = jax.ffi.ffi_call(_TARGET, jax.ShapeDtypeStruct((3 * ids.size + 4,), dtype),
                                   has_side_effect=True)(packed, handle=np.int64(self._handle))
-        applied = jnp.zeros_like(position).at[ids].add(result[:-1].reshape(-1, 3))
-        return applied, result[-1]
+        applied = jnp.zeros_like(position).at[ids].add(result[:-4].reshape(-1, 3))
+        return applied, result[-4], result[-3:]
 
     def wrap_force(self, force_fn, box=None):
         """Force function that adds the forces from Colvars to those of force_fn(R, **kwargs).

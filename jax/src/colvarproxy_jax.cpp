@@ -241,12 +241,22 @@ template <typename T> int colvarproxy_jax::step(T const *in, T *out)
     return error_code;
   }
 
+  // Same formula as in the GROMACS interface. It uses unwrapped positions, and is exact only if
+  // these give the distances used by the variables: not if two groups are closest through a
+  // periodic boundary, where the minimum-image distance differs by a multiple of the cell vectors
+  cvm::rvector strain(0.0, 0.0, 0.0);
   for (size_t i = 0; i < n; i++) {
-    out[3*i  ] = atoms_new_colvar_forces[i].x;
-    out[3*i+1] = atoms_new_colvar_forces[i].y;
-    out[3*i+2] = atoms_new_colvar_forces[i].z;
+    cvm::rvector const &f = atoms_new_colvar_forces[i];
+    cvm::rvector const &x = atoms_positions[i];
+    out[3*i  ] = f.x;
+    out[3*i+1] = f.y;
+    out[3*i+2] = f.z;
+    strain -= cvm::rvector(f.x * x.x, f.y * x.y, f.z * x.z);
   }
   out[3*n] = bias_energy;
+  out[3*n+1] = strain.x;
+  out[3*n+2] = strain.y;
+  out[3*n+3] = strain.z;
   return COLVARS_OK;
 }
 
