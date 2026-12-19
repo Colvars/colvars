@@ -12,6 +12,8 @@ namespace eval ::CVDash::Prefs {
         show_toolbar {1 {[string is boolean -strict $v]}}
         ui_theme     {auto {$v in {auto native flat host}}}
         show_left    {1 {[string is boolean -strict $v]}}
+        show_biases  {0 {[string is boolean -strict $v]}}
+        show_stats   {0 {[string is boolean -strict $v]}}
         show_opts    {0 {[string is boolean -strict $v]}}
         auto_compute {1 {[string is boolean -strict $v]}}
         track_frame  {1 {[string is boolean -strict $v]}}

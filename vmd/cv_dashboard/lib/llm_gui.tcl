@@ -52,7 +52,8 @@ proc ::CVDash::LLM::llm_panel { f } {
   ttk::button $f.new -text "New conversation" -command ::CVDash::LLM::llm_new_conversation
   ttk::button $f.prompt -text "Show prompt" -command ::CVDash::LLM::llm_show_prompt
   ::CVDash::Tip::add $f.prompt "The last request in full, as sent to the model"
-  ttk::label $f.status -style CvdMuted.TLabel -justify left -text ""
+  # (a fixed width: a long message is wrapped, and does not widen the panel)
+  ttk::label $f.status -style CvdMuted.TLabel -justify left -text "" -width 20
   bind $f.status <Configure> {%W configure -wraplength %w}
 
   grid $f.log -row 0 -column 0 -columnspan 3 -sticky nsew
@@ -86,8 +87,19 @@ proc ::CVDash::LLM::llm_reset { { template "" } } {
   set ::CVDash::LLM::llm_apply_error ""
   $llm_f.fix configure -state disabled
   llm_clear_log
+  llm_idle_status
+}
+
+
+# Status of the panel before the first request: the model, and how to give an API key if
+# one is needed (also when the settings change)
+proc ::CVDash::LLM::llm_idle_status { args } {
+  if { $::CVDash::LLM::llm_chan ne "" || [llength $::CVDash::LLM::llm_history] } { return }
   set model $::CVDash::LLM::llm_model
-  llm_status "Model: [expr { $model eq "" ? "none" : $model }]"
+  set text "Model: [expr { $model eq "" ? "none" : $model }]"
+  set hint [llm_key_hint]
+  if { $hint ne "" } { append text "\n$hint" }
+  llm_status $text
 }
 
 
@@ -147,6 +159,9 @@ proc ::CVDash::LLM::llm_clear_log { } {
   $log configure -state normal
   $log delete 1.0 end
   $log configure -state disabled
+  llm_log system "Describe the colvars or biases you want in plain language, for example: \"distance between the\
+centers of mass of the ligand and of residues 45 to 60\". The reply replaces the text of the editor: check it, then\
+press Apply."
 }
 
 
@@ -307,6 +322,11 @@ proc ::CVDash::LLM::llm_generate { } {
   set text_widget $::CVDash::LLM::llm_text
   set request [string trim [$f.request get 1.0 end-1c]]
   if { $request eq "" } { return }
+  set hint [llm_key_hint]
+  if { $hint ne "" } {
+    llm_status $hint
+    return
+  }
 
   if { !$::CVDash::LLM::llm_privacy_ok } {
     set answer [tk_messageBox -icon info -type okcancel -parent [winfo toplevel $f] \
@@ -589,6 +609,11 @@ proc ::CVDash::LLM::llm_list_models { interactive } {
   set format $::CVDash::LLM::llm_format
   set ::CVDash::LLM::llm_models_settings [llm_connection_settings]
   set murl [llm_models_url $format $::CVDash::LLM::llm_url]
+  set hint [llm_key_hint]
+  if { $hint ne "" } {
+    llm_models_done $interactive error $hint
+    return
+  }
   if { $murl eq "" } {
     llm_models_done $interactive error \
       "Cannot find the model list: the endpoint URL should end with /chat/completions, /messages, or /api/chat (Ollama)."
@@ -640,7 +665,9 @@ proc ::CVDash::LLM::llm_models_done { interactive status result } {
     # First line of the error, which is often enough to tell the cause (key, address...)
     set reason [string trim [lindex [split [string trim $result] "\n"] 0]]
     if { [string length $reason] > 80 } { set reason "[string range $reason 0 76]..." }
-    catch { $settings.llm_models_status configure -text "Could not connect: $reason" }
+    set text "Could not connect: $reason"
+    if { $result eq [llm_key_hint] } { set text $result }
+    catch { $settings.llm_models_status configure -text $text }
     if { $interactive } {
       tk_messageBox -icon error -title "Colvars Dashboard: AI assistant" -parent $::CVDash::GUI::w \
         -message "Could not list the available models." -detail [string range $result 0 1000]
@@ -961,6 +988,10 @@ proc ::CVDash::LLM::createAssistantTab { P } {
 proc ::CVDash::LLM::llm_init {} {
   trace remove variable ::CVDash::LLM::llm_model write ::CVDash::LLM::llm_models_status_update
   trace add variable ::CVDash::LLM::llm_model write ::CVDash::LLM::llm_models_status_update
+  foreach v { llm_url llm_key llm_model } {
+    trace remove variable ::CVDash::LLM::$v write ::CVDash::LLM::llm_idle_status
+    trace add variable ::CVDash::LLM::$v write ::CVDash::LLM::llm_idle_status
+  }
   foreach v { llm_url llm_key llm_format } {
     trace remove variable ::CVDash::LLM::$v write ::CVDash::LLM::llm_models_invalidate
     trace add variable ::CVDash::LLM::$v write ::CVDash::LLM::llm_models_invalidate
