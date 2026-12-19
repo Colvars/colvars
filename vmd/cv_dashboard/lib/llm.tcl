@@ -719,6 +719,118 @@ proc ::CVDash::LLM::llm_split_reply { text } {
 }
 
 
+# Markdown of an explanation, for display: a flat list {text styles text styles ...}
+# styles: list of bold, italic, code, heading, bullet, bullet2 (second level), or empty
+# Only the common subset is recognized: headings, lists, **bold**, *italic*, `code`.
+# Whatever is not clearly one of these stays as typed (_underscores_ are common in Colvars
+# names, and "*" in atom selections). Each line is separate, so that an unclosed marker
+# does not change the next ones.
+proc ::CVDash::LLM::llm_markdown { text } {
+  set out [list]
+  set newline ""
+  foreach line [split [string map {"\r\n" "\n"} $text] "\n"] {
+    if { $newline ne "" } { lappend out $newline {} }
+    set newline "\n"
+    if { [regexp {^\s*([-*_])(\s*\1){2,}\s*$} $line] } {
+      # A horizontal rule, not a list
+      lappend out $line {}
+    } elseif { [regexp {^ {0,3}#{1,6}\s+(\S.*)$} $line -> title] &&
+               ![regexp {^(\w+_\w+|auto-updating selection):} $title] } {
+      # (not the special comments of the configuration, "# VMD_selection: ...")
+      regsub {\s+#+\s*$} $title "" title
+      lappend out {*}[llm_markdown_inline $title heading]
+    } elseif { [regexp {^(\s*)([-*+]|[0-9]{1,3}[.)])\s+(\S.*)$} $line -> indent mark item] } {
+      set style [expr { [string length [string map {"\t" "    "} $indent]] >= 2 ? "bullet2" : "bullet" }]
+      if { $mark in {- * +} } { set mark "\u2022" }
+      lappend out "$mark " $style {*}[llm_markdown_inline $item $style]
+    } else {
+      lappend out {*}[llm_markdown_inline $line {}]
+    }
+  }
+  return $out
+}
+
+
+# Bold, italic and code within a line; base: styles of the whole line
+proc ::CVDash::LLM::llm_markdown_inline { line base } {
+  # Code spans first (nothing is interpreted in them), and the runs of * outside of them:
+  # tokens {kind first last}
+  set runs [regexp -all -inline -indices {`+|\*+} $line]
+  set nruns [llength $runs]
+  set tokens [list]
+  for { set i 0 } { $i < $nruns } { incr i } {
+    lassign [lindex $runs $i] a b
+    set len [expr { $b - $a + 1 }]
+    if { [string index $line $a] eq "*" } {
+      lappend tokens [list star$len $a $b]
+      continue
+    }
+    # Once a run of some length has no closing one, the later ones have none either
+    if { [info exists unclosed($len)] } { continue }
+    set unclosed($len) 1
+    for { set j [expr { $i + 1 }] } { $j < $nruns } { incr j } {
+      lassign [lindex $runs $j] c d
+      if { $d - $c + 1 == $len && [string index $line $c] eq "`" } {
+        lappend tokens [list code $a $d $len]
+        unset unclosed($len)
+        set i $j
+        break
+      }
+    }
+  }
+
+  set out [list]
+  set pos 0             ;# first character not in the output yet
+  set emphasis [list]   ;# bold or italic, up to the token number closing
+  set closing -1
+  set ntokens [llength $tokens]
+  for { set i 0 } { $i < $ntokens } { incr i } {
+    lassign [lindex $tokens $i] kind a b len
+    set styles [concat $base $emphasis]
+    if { $kind eq "code" } {
+      if { $a > $pos } { lappend out [string range $line $pos [expr { $a - 1 }]] $styles }
+      set code [string range $line [expr { $a + $len }] [expr { $b - $len }]]
+      # (the spaces that separate the marks from a backtick in the code)
+      regexp {^ (.*\S.*) $} $code -> code
+      lappend out $code [concat $styles code]
+      set pos [expr { $b + 1 }]
+    } elseif { $i == $closing } {
+      lappend out [string range $line $pos [expr { $a - 1 }]] $styles
+      set pos [expr { $b + 1 }]
+      set emphasis [list]
+      set closing -1
+    } elseif { $closing < 0 && $kind in {star1 star2} && ![info exists unclosed($kind)] } {
+      set before [string index $line [expr { $a - 1 }]]
+      set after [string index $line [expr { $b + 1 }]]
+      # No italics after a quote: "*" in atom selections
+      set opens [expr { $kind eq "star2" ? {^[\s(\["'/:,\u201c\u2018\u00ab\u2013\u2014-]?$} : {^[\s(\[]?$} }]
+      if { $after eq "" || [string is space $after] || ![regexp $opens $before] } { continue }
+      set unclosed($kind) 1
+      for { set j [expr { $i + 1 }] } { $j < $ntokens } { incr j } {
+        lassign [lindex $tokens $j] kind2 c d
+        if { $kind2 eq $kind && ![string is space [string index $line [expr { $c - 1 }]]] &&
+             ![regexp {^\w} [string index $line [expr { $d + 1 }]]] } {
+          unset unclosed($kind)
+          set closing $j
+          break
+        }
+      }
+      if { $closing < 0 } { continue }
+      if { $a > $pos } { lappend out [string range $line $pos [expr { $a - 1 }]] $styles }
+      set emphasis [expr { $kind eq "star2" ? "bold" : "italic" }]
+      set pos [expr { $b + 1 }]
+    }
+  }
+  if { $pos < [string length $line] } { lappend out [string range $line $pos end] $base }
+  # (code just before a closing mark leaves an empty piece)
+  set pieces [list]
+  foreach { piece styles } $out {
+    if { $piece ne "" } { lappend pieces $piece $styles }
+  }
+  return $pieces
+}
+
+
 # Send a request asynchronously with the current settings
 # callback is called with two extra arguments: status (ok, truncated, error) and text
 proc ::CVDash::LLM::llm_send { system messages callback } {

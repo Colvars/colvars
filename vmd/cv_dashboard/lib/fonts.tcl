@@ -17,6 +17,7 @@ namespace eval ::CVDash::Fonts {
         CvdUIBold  {0 bold}
         CvdUISmall {-2 normal}
         CvdUIHead  {1 bold}
+        CvdUISmallBold {-2 bold}
     }
     # the configuration editor's text: a fixed-width family
     variable mono_family ""
@@ -35,7 +36,7 @@ proc ::CVDash::Fonts::init {} {
     foreach {name spec} [concat $ui $plot] {
         if {$name ni [font names]} { font create $name; set new 1 }
     }
-    foreach name {CvdMono CvdMonoBold CvdMonoItalic} {
+    foreach name {CvdMono CvdMonoBold CvdMonoItalic CvdMonoSmall CvdUISmallItalic} {
         if {$name ni [font names]} { font create $name; set new 1 }
     }
     _keep
@@ -76,7 +77,7 @@ proc ::CVDash::Fonts::_set {table sz} {
 # Set the text size (points) of the interface and the plots. Named fonts
 # update every widget that uses them at once.
 proc ::CVDash::Fonts::apply {{sz ""}} {
-    variable size; variable ui; variable plot
+    variable size; variable ui; variable plot; variable family
     if {$sz ne ""} {
         if {![string is integer -strict $sz] || $sz < 8 || $sz > 24} { error "text size must be an integer between 8 and 24 points" }
         set size $sz
@@ -87,6 +88,9 @@ proc ::CVDash::Fonts::apply {{sz ""}} {
         font configure CvdMono -family [mono] -size $size -weight normal -slant roman
         font configure CvdMonoBold -family [mono] -size $size -weight bold -slant roman
         font configure CvdMonoItalic -family [mono] -size $size -weight normal -slant italic
+        set small [expr {max(7, $size - 2)}]
+        font configure CvdMonoSmall -family [mono] -size $small -weight normal -slant roman
+        font configure CvdUISmallItalic -family $family -size $small -weight normal -slant italic
     }
     _styles
 }

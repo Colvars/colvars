@@ -469,6 +469,18 @@ set ::CVDash::LLM::llm_key ""
 set ::CVDash::LLM::llm_url "https://api.anthropic.com/v1/messages"
 check "no API key: the variable to set is named" {[string match "Model:*ANTHROPIC_API_KEY*" [$nbe.ai.status cget -text]]}
 check "   the panel is not stretched by it ([winfo reqwidth $nbe.ai.status] px)" {[winfo reqwidth $nbe.ai.status] < 250}
+# Markdown in the replies
+set lg $nbe.ai.log
+::CVDash::LLM::llm_log assistant "The **force** of `d1`:\n- *one* \[exit\] \$x"
+check "AI assistant: formatted reply" {[string match "*Assistant\nThe force of d1:\n\u2022 one \\\[exit\\\] \$x\n" [$lg get 1.0 end-1c]]}
+check "   the styles" {[lmap t {md_bold md_code md_italic} { $lg get {*}[$lg tag ranges $t] }] eq {force d1 one} && [llength [$lg tag ranges md_bullet]] == 2}
+check "   read-only, the selection visible over it" {[$lg cget -state] eq "disabled" && [lindex [$lg tag names] end] eq "sel"}
+rename ::CVDash::LLM::llm_markdown ::CVDash::LLM::real_markdown
+proc ::CVDash::LLM::llm_markdown {text} { error "failed" }
+::CVDash::LLM::llm_log assistant "a **b**"
+check "   the text as typed if the formatting fails" {[string match "*Assistant\na \\*\\*b\\*\\*\n" [$lg get 1.0 end-1c]]}
+rename ::CVDash::LLM::llm_markdown ""
+rename ::CVDash::LLM::real_markdown ::CVDash::LLM::llm_markdown
 # the keys of the request box
 rename ::CVDash::LLM::llm_generate ::CVDash::LLM::real_generate
 proc ::CVDash::LLM::llm_generate {} { incr ::nsent }

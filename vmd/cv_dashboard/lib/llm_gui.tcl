@@ -28,6 +28,14 @@ proc ::CVDash::LLM::llm_panel { f } {
   $f.log tag configure assistant -lmargin1 8 -lmargin2 8 -rmargin 4
   $f.log tag configure config -foreground "#0f766e" -lmargin1 8 -lmargin2 8
   $f.log tag configure system -foreground "#6b7280" -spacing1 4 -lmargin1 0 -lmargin2 8
+  # Formatted replies (see llm_markdown); later tags have precedence
+  $f.log tag configure md_bullet -lmargin1 12 -lmargin2 24
+  $f.log tag configure md_bullet2 -lmargin1 26 -lmargin2 38
+  $f.log tag configure md_heading -font CvdUISmallBold -spacing1 4
+  $f.log tag configure md_bold -font CvdUISmallBold
+  $f.log tag configure md_italic -font CvdUISmallItalic
+  $f.log tag configure md_code -font CvdMonoSmall -background "#eceff3"
+  $f.log tag raise sel
   # Allow selecting and copying text from the read-only log
   bind $f.log <1> [list focus $f.log]
 
@@ -153,7 +161,14 @@ proc ::CVDash::LLM::llm_log { role text } {
     }
     assistant {
       $log insert end "${start}Assistant\n" assistant_label
-      if { $text ne "" } { $log insert end "$text\n" assistant }
+      if { $text ne "" } {
+        # Whatever happens with the formatting, the text must be shown
+        if { [catch { llm_markdown $text } pieces] } { set pieces [list $text {}] }
+        foreach { piece styles } $pieces {
+          $log insert end $piece [concat assistant [lmap s $styles { string cat md_ $s }]]
+        }
+        $log insert end "\n" assistant
+      }
     }
     config {
       $log insert end "$text\n" config

@@ -154,6 +154,45 @@ check "split: closing fence with a language tag" \
 check "split: inline backticks are not fences" \
   [::CVDash::LLM::llm_split_reply "Use ```colvars``` blocks"] [list {} "Use ```colvars``` blocks"]
 
+# Markdown in the explanations: {text styles ...}
+proc md { text } { ::CVDash::LLM::llm_markdown $text }
+proc md_text { text } { join [lmap { piece styles } [md $text] { set piece }] "" }
+check "markdown: empty" [md ""] {}
+check "markdown: bold, italic, code" [md "A **b c**, *d* and `e*f*`."] \
+  {{A } {} {b c} bold {, } {} d italic { and } {} e*f* code . {}}
+check "markdown: code in bold" [md "**the `k` value**: 1"] {{the } bold k {bold code} { value} bold {: 1} {}}
+check "markdown: bold code only" [md "**`k`**"] {k {bold code}}
+check "markdown: double backticks" [md "``a`b`` `` ` ``"] {a`b code { } {} ` code}
+check "markdown: heading" [md "## Notes on `x` ##\nok"] "{Notes on } heading x {heading code} {\n} {} ok {}"
+check "markdown: lists" [md "- a **b**\n  * c\n2. d"] \
+  "{\u2022 } bullet {a } bullet b {bullet bold} {\n} {} {\u2022 } bullet2 c bullet2 {\n} {} {2. } bullet d bullet"
+check "markdown: CRLF" [md "**a**\r\nb"] "a bold {\n} {} b {}"
+check "markdown: unclosed marks stay on their line" [md "**a `b *c\n**d**"] "{**a `b *c} {} {\n} {} d bold"
+check "markdown: non-ASCII" [md "\u00e9 **12 \u00c5**\u2014ok"] "{\u00e9 } {} {12 \u00c5} bold \u2014ok {}"
+foreach { what text } {
+  "regular expressions" {name "C.*" and name "H.*"}
+  "wildcards" {name "*" or name "*" and name C* or name *}
+  "products" {2*x*3 + a * b * c and x**2 + y**2}
+  "special comment" {# VMD_selection: resname LIG and name "[CN].*"}
+  "former special comment" {# auto-updating selection: protein}
+  "indented special comment" {  # VMD_selection: protein}
+  "placeholder" {Replace <<ligand residue name>> first}
+  "underscores" {_a_ __b__ opes_metad and end_to_end_distance}
+  "table" "| a | b |\n|---|---|\n| 1 | 2 |"
+  "rules" "---\n* * *\n***"
+  "link and quote" "> see \[this\](https://example.org/a_b)"
+  "Tcl characters" "\[exit\] \$x \x7b\x7ba \x7d \\\x7b \x22b ; #c \\n"
+  "empty marks" {** ** `` **** ***}
+  "spaces" "  a\n\n   b  "
+} {
+  check "markdown: as typed: $what" [md_text $text] $text
+  check "markdown: no style: $what" [lsort -unique [lmap { piece styles } [md $text] { set styles }]] {{}}
+}
+set t [clock milliseconds]
+foreach s { "*a " "**a " "`a " "a* " "`a` " "**a** " "``a`" } { md [string repeat $s 20000] }
+set t [expr { [clock milliseconds] - $t }]
+check "markdown: long lines in linear time ($t ms)" [expr { $t < 5000 }] 1
+
 # Automatic check of generated configurations (no VMD: selections are not checked)
 set good "colvar {\n    name rg\n    gyration {\n        atoms {\n            # VMD_selection: protein and polar\n            atomNumbers 1\n        }\n    }\n}\nopes_metad {\n    name o\n    colvars rg\n    barrier 10.0\n}\n"
 check "check: valid" [::CVDash::LLM::llm_check_config $good] {}
