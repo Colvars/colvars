@@ -117,7 +117,7 @@ check_match "fix: editor replaced" "colvar \{\n    name end_to_end*" [$text get 
 
 # Conversation log: Apply error, request, reply text and a placeholder for the config
 set log [$panel.log get 1.0 end-1c]
-check_match "log: apply error" "Apply failed:\n*no valid components*" $log
+check_match "log: apply error" "*\nApply failed:\n*no valid components*" $log
 check_match "log: request" "*\nYou\nCorrect the configuration so that it applies without this error.\n*" $log
 check_match "log: reply" "*\nAssistant\nHere is the colvar:*Distance between the CA atoms*" $log
 check_match "log: placeholder" "*\\\[configuration placed in the editor, * lines\\\]\n" $log
@@ -244,7 +244,9 @@ check "dry run: direct test" [::CVDash::LLM::llm_dry_run [distance_cfg end_to_en
 check "dry run: objects unchanged after direct test" [lsort [cv list]] $cvs_before
 
 ::CVDash::LLM::llm_new_conversation
-check "new conversation: log cleared" [$panel.log get 1.0 end-1c] ""
+set log [$panel.log get 1.0 end-1c]
+check "new conversation: only the introduction in the log" \
+  [list [string match "Describe the colvars*" $log] [regexp {\n(You|Assistant|Apply failed:)\n} $log]] {1 0}
 apply_editor
 check "fix: applied" [dict get [rounded_values] end_to_end] 14.77
 
