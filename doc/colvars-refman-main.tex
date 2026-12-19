@@ -287,7 +287,7 @@ Because the file contains all atoms, it can be used as reference for any atom gr
 
 The \textit{AI assistant} tab of the editor's side panel contains an assistant, where the desired configuration can be described in plain language (for example, ``distance between the centers of mass of the ligand heavy atoms and of the binding site residues, with a harmonic wall above 12~\AA'').
 It is shown when a new colvar is created; the first entry of the ``New'' menus opens it ready to type a request.
-Pressing ``Send'' (or Ctrl-Enter, Cmd-Enter on macOS) sends the request to a large language model, and the configuration that it returns \emph{replaces} the contents of the editor.
+Pressing ``Send'' (or Enter; Shift-Enter starts a new line) sends the request to a large language model, and the configuration that it returns \emph{replaces} the contents of the editor.
 The previous contents can be restored with Ctrl-z.
 The conversation is shown above the request box: requests, the model's explanations (the configurations themselves are only placed in the editor), and events such as errors when applying.
 Nothing is applied automatically: the generated configuration should be reviewed, then applied with the ``Apply'' button as usual, so that it is checked by the Colvars module.
