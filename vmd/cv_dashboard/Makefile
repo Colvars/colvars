@@ -11,14 +11,14 @@ DIR = $(PLUGINDIR)/noarch/tcl/cv_dashboard$(VMVERSION)
 # (see native/cvdash_native.cpp).
 NATIVENAME = cvdash_native
 NATIVEVERSION = 1.0
-NATIVEARCHS = LINUXAMD64 LINUXARM64 MACOSXARM64 MACOSXX86_64 WIN64
+NATIVEARCHS = LINUXAMD64 LINUXARM64 MACOSXARM64 MACOSXX86_64 WIN64 WINARM64
 
 COMPILEDIR = ../compile
 ARCHDIR = $(COMPILEDIR)/lib_$(ARCH)/tcl/$(NATIVENAME)$(NATIVEVERSION)
 # (the rounding of the Tcl code)
 NATIVEFLAGS = -std=c++11 -fno-fast-math -ffp-contract=off
 NATIVELIBS =
-ifeq ($(ARCH),WIN64)
+ifneq ($(filter WIN%,$(ARCH)),)
 NATIVEFLAGS =
 endif
 ifneq ($(filter LINUX%,$(ARCH)),)
