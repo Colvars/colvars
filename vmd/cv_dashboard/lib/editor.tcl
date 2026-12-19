@@ -273,7 +273,10 @@ proc ::CVDash::Editor::_build {} {
     bind $t <$mod-a> {%W tag add sel 1.0 end-1c; break}
     bind $w <$mod-s> {::CVDash::Editor::apply 0; break}
     bind $w <$mod-S> {::CVDash::Editor::apply 0; break}
-    bind $w <$mod-Return> {::CVDash::Editor::apply 1; break}
+    # (on the text too, where the widget's own binding would first insert a new line)
+    foreach k {Return KP_Enter} {
+        foreach x [list $w $t] { bind $x <$mod-$k> {::CVDash::Editor::apply 1; break} }
+    }
     bind $w <Escape> ::CVDash::Editor::close
 
     # the message bar and the options

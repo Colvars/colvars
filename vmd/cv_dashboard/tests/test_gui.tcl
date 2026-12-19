@@ -480,6 +480,20 @@ event generate $rq <Shift-Return>; update
 check "request box: Shift+Enter starts a line, nothing sent" {[$rq get 1.0 end-1c] eq "a\n" && $::nsent == 0}
 event generate $rq <Control-Return>; update
 check "   Ctrl+Enter neither sends nor closes the editor, and says so" {$::nsent == 0 && [winfo exists .cvdash.editor] && [$rq get 1.0 end-1c] eq "a\n" && [string match "Enter sends*" [$nbe.ai.status cget -text]]}
+# in the configuration, it applies and closes
+rename ::CVDash::Editor::apply ::CVDash::Editor::real_apply
+proc ::CVDash::Editor::apply {close_after} { lappend ::napply $close_after }
+set et .cvdash.editor.main.r.t
+::focus -force $et; update
+set before [$et get 1.0 end-1c]
+foreach k {Return KP_Enter} {
+    set ::napply {}
+    event generate $et <Control-$k>; update
+    check "   Ctrl+$k in the configuration applies and closes, once, without a new line" {$::napply eq "1" && [$et get 1.0 end-1c] eq $before}
+}
+rename ::CVDash::Editor::apply ""
+rename ::CVDash::Editor::real_apply ::CVDash::Editor::apply
+::focus -force $rq; update
 event generate $rq <Return>; update
 check "   Enter sends" {$::nsent == 1 && [$rq get 1.0 end-1c] eq "a\n"}
 $nbe.ai.generate configure -state disabled
