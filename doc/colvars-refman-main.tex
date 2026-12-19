@@ -188,7 +188,10 @@ The right side shows the plots (section~\ref{sec:dashboard_visualization}), whic
 The series of values over the trajectory are computed in the background when the configuration changes, or with the ``Compute'' button if this is disabled in the plot options.
 The range of frames, and the time between them, are set in the same panel, under ``Frames computed''.
 By default the tables, plots and 3D view follow the frame displayed by VMD, unless ``Follow VMD's frame'' is unchecked.
-Variables modified, added or deleted by an external script are taken into account automatically; F5 updates the window if needed, for instance after moving atoms with VMD's ``Mouse/Move'' functions.
+The tables show the values of the computed series when they contain the current frame; to have the Colvars module compute them again at every frame, uncheck ``Table values from the series'' in the same panel.
+Variables modified, added or deleted by an external script are taken into account automatically.
+After moving atoms with VMD's ``Mouse/Move'' functions, press F5 to recompute the values of the current frame: they are shown until the frame changes, and the series are not modified until they are computed again.
+When many arrows are shown in 3D (gradients or forces on large groups), they are updated once the trajectory stays on a frame, so that playback is not slowed down.
 
 The arrow keys, Home and End navigate in the trajectory when a plot has the focus.
 To use them in VMD's graphical window as well, check the corresponding option of the \textit{3D} menu.
