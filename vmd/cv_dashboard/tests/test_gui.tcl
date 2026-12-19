@@ -509,10 +509,10 @@ update
 .cvdash.editor.main.l.nb.tpl.list selection set 0
 ::CVDash::Editor::insert_template
 check "editor: a template inserted" {[string match "*colvar \{*" [.cvdash.editor.main.r.t get 1.0 end]]}
-set ::CVDash::Editor::E(seltext) "protein and resid 5 to 7 and name CA"
+set ::CVDash::Editor::E(seltext) "protein and [resid 5 7] and name CA"
 set ::CVDash::Editor::E(auto) 1
 ::CVDash::Editor::insert_selection
-check "editor: atoms from a selection, kept up to date" {[string match "*# VMD_selection: protein and resid 5 to 7 and name CA*atomNumbers*" [.cvdash.editor.main.r.t get 1.0 end]]}
+check "editor: atoms from a selection, kept up to date" {[string match "*# VMD_selection: protein and [resid 5 7] and name CA*atomNumbers*" [.cvdash.editor.main.r.t get 1.0 end]]}
 set ::answer yes
 ::CVDash::Editor::close
 
@@ -619,6 +619,10 @@ foreach {font theme} {16 flat 9 host 12 auto} {
     ::CVDash::GUI::set_appearance $font compact $theme
     update
     lassign [::CVDash::GUI::needed_size] nw nh
+    if {[::CVDash::GUI::_fit_screen $nw $nh] ne [list $nw $nh]} {
+        puts $::logf "SKIP appearance $font pt, $theme: the screen is too small for a window of $nw x $nh"
+        continue
+    }
     check "appearance $font pt, $theme: the window holds its widgets" {[winfo width .cvdash] >= $nw - 2 && [winfo height .cvdash] >= $nh - 2}
 }
 # the 3D controls that apply to the colvars and the selection

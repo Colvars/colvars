@@ -87,7 +87,7 @@ if {[catch {cvdash config $t} r]} {
 #--- relative file names: read next to the configuration file
 set dir [file join $::out cfgdir]
 file mkdir $dir
-set s [atomselect $m "protein and resid 1 to 10 and name CA" frame 0]
+set s [atomselect $m "protein and [resid 1 10] and name CA" frame 0]
 $s writepdb [file join $dir ref.pdb]
 set ids [lmap i [$s list] {expr {$i + 1}}]
 $s delete
@@ -107,7 +107,7 @@ cvdash delete rmsdref
 #--- relative file names survive a rebuild from another folder
 set dir [file join $::out cfgdir2]
 file mkdir $dir
-set s [atomselect $m "protein and resid 1 to 10 and name CA" frame 0]
+set s [atomselect $m "protein and [resid 1 10] and name CA" frame 0]
 $s writepdb [file join $dir ref.pdb]
 set ids [lmap i [$s list] {expr {$i + 1}}]
 $s delete

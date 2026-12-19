@@ -191,12 +191,12 @@ cvdash delete {*}$r protein_rmsd protein_rgyr protein_orientation protein_orient
 catch {cvdash delete protein_dipole_magnitude}
 
 # auto-updating selections
-set t "colvar {\n    name sel1\n    gyration {\n        atoms {\n            # auto-updating selection: \"protein and resid 10 to 12 and name CA\"\n            atomNumbers 1\n        }\n    }\n}"
+set t "colvar {\n    name sel1\n    gyration {\n        atoms {\n            # auto-updating selection: \"protein and [resid 10 12] and name CA\"\n            atomNumbers 1\n        }\n    }\n}"
 cvdash config $t
-set s [atomselect $m "protein and resid 10 to 12 and name CA"]
+set s [atomselect $m "protein and [resid 10 12] and name CA"]
 set want [::CVDash::Config::ids_line [lmap i [$s list] {expr {$i + 1}}]]
 $s delete
-check "auto-updating selection: the atoms are written" {[string match "*$want*" [cvdash text sel1]]}
+check "auto-updating selection: the atoms are written" {[llength $want] == 4 && [string match "*$want*" [cvdash text sel1]]}
 cvdash delete sel1
 
 # restraint on the current values

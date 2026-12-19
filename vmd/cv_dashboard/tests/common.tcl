@@ -41,7 +41,17 @@ proc near {a b {tol 1e-6}} { expr {abs($a - $b) <= $tol * max(1.0, abs($b))} }
 proc load_system {{last 49}} {
     set m [mol new $::psf waitfor all]
     mol addfile $::dcd first 0 last $last waitfor all molid $m
+    set s [atomselect $m "protein and name CA"]
+    set ::resids [lsort -integer -unique [$s get resid]]
+    $s delete
+    check "the test system has a protein of 60 residues or more" {[llength $::resids] >= 60}
     return $m
+}
+# A selection of the protein's residues number a to b, counted from 1 (the
+# numbering of the test system may start anywhere).
+proc resid {a {b ""}} {
+    if {$b eq ""} { return "resid [lindex $::resids $a-1]" }
+    return "resid [lindex $::resids $a-1] to [lindex $::resids $b-1]"
 }
 proc done {} {
     puts "RESULT checks=$::checks fails=$::fails"

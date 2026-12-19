@@ -5,7 +5,7 @@ They are not installed with the plugin. Run them from `vmd/cv_dashboard/`. Faile
 
 ## Dashboard
 
-These need a protein of 200 to 400 residues with charges, and a trajectory of at least 100 frames:
+These need a protein of 200 to 400 residues with charges (numbered from any residue), and a trajectory of at least 100 frames:
 ```
 export CVDASH_TEST_PSF=protein.psf CVDASH_TEST_DCD=protein.dcd
 for t in config core session hardening fast; do
@@ -13,7 +13,7 @@ for t in config core session hardening fast; do
 done
 CVDASH_OUT=/tmp/cvdash vmd -e tests/test_gui.tcl < /dev/null; grep -E "FAIL|RESULT" /tmp/cvdash/gui.log
 ```
-`test_gui.tcl` needs a display (e.g. `xvfb-run`). Do not give it the option `-dispdev`: VMD's launch
+`test_gui.tcl` needs a display (e.g. `xvfb-run`), of 1500 × 900 or more to run every check. Do not give it the option `-dispdev`: VMD's launch
 script then unsets `DISPLAY`. Output files go to `CVDASH_OUT` (default `tests/out`).
 
 - `test_config.tcl`: special comments, long atom lists, reference positions, temperature, test loads
