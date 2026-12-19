@@ -1680,7 +1680,7 @@ proc ::CVDash::GUI::_new_menu {button kind} {
     menu $m -tearoff 0
     if {$kind eq "colvar"} {
         $m add command -label "Describe it to the AI assistant…" -command {::CVDash::GUI::edit assistant colvar}
-        $m add command -label "Colvar from a template…" -command {::CVDash::GUI::edit new colvar}
+        $m add command -label "Colvar from a template…" -command {::CVDash::GUI::edit templates colvar}
         menu $m.tpl -tearoff 0
         $m add cascade -label "Template" -menu $m.tpl
         foreach name [dict keys [::CVDash::Config::templates colvar]] {
@@ -1905,7 +1905,8 @@ proc ::CVDash::GUI::_dt_changed {} {
 #---------------------------------------------------------------------------
 
 # The editor: selected (colvars and biases selected, or nothing: all),
-# selected_biases, all, new colvar|bias, template category name.
+# selected_biases, all, new colvar|bias, assistant colvar|bias (its tab),
+# templates colvar (the list of templates), template category name.
 proc ::CVDash::GUI::edit {what args} {
     if {[catch {::CVDash::Core::ensure} err]} { _error $err; return }
     switch -- $what {
@@ -1925,7 +1926,7 @@ proc ::CVDash::GUI::edit {what args} {
             ::CVDash::Editor::open objects $names
         }
         all { ::CVDash::Editor::open all }
-        new - assistant {
+        new - assistant - templates {
             set kind [lindex $args 0]
             if {$kind eq "bias"} {
                 ::CVDash::Editor::open new bias [_new_bias_text]
@@ -1933,7 +1934,7 @@ proc ::CVDash::GUI::edit {what args} {
                 ::CVDash::Editor::open new colvar [::CVDash::Config::new_colvar_text "" [concat [::CVDash::Core::colvars] [::CVDash::Core::biases]]]
             }
             # the assistant beside a new colvar; asked for: ready to type in
-            if {$what eq "assistant" || $kind ne "bias"} { ::CVDash::Editor::show_assistant [expr {$what eq "assistant"}] }
+            if {$what eq "assistant" || ($what eq "new" && $kind ne "bias")} { ::CVDash::Editor::show_assistant [expr {$what eq "assistant"}] }
         }
         template {
             lassign $args cat name
@@ -2331,7 +2332,7 @@ proc ::CVDash::GUI::help {} {
         h "Files\n" \
         {} "Sessions (File ▸ Save session) keep the configuration, the series and the window. Export writes the configuration, the series and statistics (CSV), histograms, a colvars.traj file and metadata. Figures and movies of the plots and the 3D view need Ghostscript and ffmpeg. Import colvars.traj files shows a simulation's own output next to the colvars.\n" \
         h "Keys\n" \
-        {} "In the tables: Return or double-click edit, double-click in the empty part of the colvar table: new colvar, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. $m+1 … $m+6 the plots, F5 recompute the current frame (after moving atoms).\n" \
+        {} "In the tables: Return or double-click edit, double-click in the empty part of the colvar table: new colvar, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. In the editor: $m+Return applies and closes; in the AI assistant's box, Enter sends and Shift+Enter starts a new line. $m+1 … $m+6 the plots, F5 recompute the current frame (after moving atoms).\n" \
         h "Scripting\n" \
         code "cvdash config \$text   ;# or: cvdash load colvars.in\ncvdash -first 0 -last -1 -step 1\ncvdash stats d1\ncvdash view atoms on; cvdash view targets {d1}\ncvdash export results -prefix run1\ncvdash session save my.cvdash\ncvdash figures figs -sheet 1\n" \
         ] {

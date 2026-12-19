@@ -456,6 +456,9 @@ check "   the text not scrolled to the right" {[lindex [.cvdash.editor.main.r.t 
 ::CVDash::GUI::edit new bias; update
 check "   the templates with a new bias" {[$nbe select] eq "$nbe.tpl"}
 ::CVDash::Editor::close; update
+::CVDash::GUI::edit templates colvar; update
+check "   and with a colvar from a template" {[$nbe select] eq "$nbe.tpl"}
+::CVDash::Editor::close; update
 ::CVDash::GUI::edit assistant colvar; update
 check "AI assistant from the New menu: ready to type the request" {[$nbe select] eq "$nbe.ai" && [focus -lastfor .cvdash.editor] eq "$nbe.ai.request"}
 # without an API key: how to give one, and nothing is sent
@@ -466,6 +469,26 @@ set ::CVDash::LLM::llm_key ""
 set ::CVDash::LLM::llm_url "https://api.anthropic.com/v1/messages"
 check "no API key: the variable to set is named" {[string match "Model:*ANTHROPIC_API_KEY*" [$nbe.ai.status cget -text]]}
 check "   the panel is not stretched by it ([winfo reqwidth $nbe.ai.status] px)" {[winfo reqwidth $nbe.ai.status] < 250}
+# the keys of the request box
+rename ::CVDash::LLM::llm_generate ::CVDash::LLM::real_generate
+proc ::CVDash::LLM::llm_generate {} { incr ::nsent }
+set ::nsent 0
+set rq $nbe.ai.request
+::focus -force $rq; update
+$rq insert end a
+event generate $rq <Shift-Return>; update
+check "request box: Shift+Enter starts a line, nothing sent" {[$rq get 1.0 end-1c] eq "a\n" && $::nsent == 0}
+event generate $rq <Control-Return>; update
+check "   Ctrl+Enter neither sends nor closes the editor, and says so" {$::nsent == 0 && [winfo exists .cvdash.editor] && [$rq get 1.0 end-1c] eq "a\n" && [string match "Enter sends*" [$nbe.ai.status cget -text]]}
+event generate $rq <Return>; update
+check "   Enter sends" {$::nsent == 1 && [$rq get 1.0 end-1c] eq "a\n"}
+$nbe.ai.generate configure -state disabled
+event generate $rq <Return>; update
+check "   but not while a request runs: the text stays" {$::nsent == 1 && [$rq get 1.0 end-1c] eq "a\n"}
+$nbe.ai.generate configure -state normal
+rename ::CVDash::LLM::llm_generate ""
+rename ::CVDash::LLM::real_generate ::CVDash::LLM::llm_generate
+$rq delete 1.0 end
 $nbe.ai.request insert end "a distance"
 ::CVDash::LLM::llm_generate
 check "   nothing is sent, the request stays" {$::CVDash::LLM::llm_chan eq "" && [$nbe.ai.request get 1.0 end-1c] eq "a distance"}
