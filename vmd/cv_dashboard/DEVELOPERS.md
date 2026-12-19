@@ -41,6 +41,11 @@ The Dashboard follows the principles of Diego Gomes's plugins DihedralView and D
   are kept with the series, so the table, the autocorrelation plot and
   export compute them once.
   Hovering over the 2D plot looks only at the points near the pointer.
+  Trajectories of 100 to 10,000 frames are the target: constant costs count as
+  much as scaling (measure with `tests/profile_scaling.tcl`). The tables take
+  the values of a frame from the series when they have it, without updating the
+  module; bursts of events make one redraw; 3D arrows that take more than 50 ms
+  to draw wait for VMD to stay on a frame.
 
 And, as in the original dashboard, **the module interprets the
 configuration, the dashboard does not.** It only splits the text into its

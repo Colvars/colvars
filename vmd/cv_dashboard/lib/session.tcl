@@ -340,6 +340,9 @@ proc ::CVDash::Session::restore {d m {trust 0}} {
         # the series belong to this configuration
         dict set a molid $m
         dict set a serial $::CVDash::Core::serial
+        # (computed from another reading of the trajectory, perhaps another
+        # one: the tables get the values from the module)
+        dict set a coords -1
         set ids [::CVDash::Core::colvars]
         foreach id [dict get $a ids] {
             set mm [dict get $a meta $id]

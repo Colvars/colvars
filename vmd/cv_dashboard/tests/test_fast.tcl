@@ -255,6 +255,89 @@ set keys [array names ::CVDash::Core::info_cache stats,acov,*]
 check "Core::tau keeps the sums of the column" {[llength $keys] == [llength $k0] + 1}
 check "   the statistics use them (the same τ)" {[dict get [::CVDash::Core::stats d1] tau] == [lindex $t 0]}
 check "   the whole range, however given, is one entry" {[::CVDash::Core::tau d1 0 49] eq $t && [llength [array names ::CVDash::Core::info_cache stats,acov,*]] == [llength $keys]}
+#--- the statistics of the table: the mean and SD of the full ones, kept
+#--- when only the configuration changes
+set ok 1
+foreach id [::CVDash::Core::columns] {
+    set v [lsearch -all -inline -not -exact [::CVDash::Core::values $id] ""]
+    set p [dict get [::CVDash::Core::meta $id] periodic]
+    set full [::CVDash::Stats::describe $v $p 360.0 0]
+    dict for {k x} [::CVDash::Stats::mean_sd $v $p 360.0] { if {$x ne [dict get $full $k]} { set ok 0 } }
+    ::CVDash::Core::stats $id 0
+}
+check "mean and SD alone are those of the full statistics" {$ok}
+set keys [lsort [array names ::CVDash::Core::info_cache stats,*]]
+cvdash config "colvar \{\n    name extra\n    distance \{\n        group1 \{ atomNumbers 5 \}\n        group2 \{ atomNumbers 100 \}\n    \}\n\}" -quiet 1
+check "a change of the configuration keeps the statistics" {[llength $keys] > 0 && [lsort [array names ::CVDash::Core::info_cache stats,*]] eq $keys}
+cvdash delete extra
+foreach scale {1 10} {
+    set fh [open [file join $::out same.colvars.traj] w]; puts $fh "# step x"
+    for {set i 0} {$i <= 50} {incr i} { puts $fh "$i [expr {$scale * $i}]" }
+    close $fh
+    set tag [cvdash traj load [file join $::out same.colvars.traj]]
+    lappend means [dict get [::CVDash::Core::stats traj:$tag:x] mean]
+    cvdash traj remove $tag
+}
+check "another file imported under the same name: its own statistics" {[near [lindex $means 1] [expr {10 * [lindex $means 0]}]]}
+cvdash -quiet 1
+check "new series: the statistics are forgotten" {![llength [array names ::CVDash::Core::info_cache stats,*,0,d1]]}
+#--- the values of a frame, from the series or from the module
+set ok 1
+foreach f {0 7 31} {
+    animate goto $f
+    set s [::CVDash::Core::now 1]; set l [::CVDash::Core::now]
+    if {[llength [dict get $s forces]] != 2 || [llength [dict get $l forces]] != 3 || [dict get $s frame] != $f} { set ok 0 }
+    foreach k {colvars biases} {
+        if {[dict keys [dict get $s $k]] ne [dict keys [dict get $l $k]]} { set ok 0 }
+        dict for {c v} [dict get $s $k] { foreach x $v y [dict get $l $k $c] { if {![near $x $y]} { set ok 0 } } }
+    }
+    if {![near [dict get $s energy] [dict get $l energy]] || ![near [lindex [dict get $s forces] 1] [lindex [dict get $l forces] 1] 1e-4]} { set ok 0 }
+}
+check "values at a frame: the series give those of the module" {$ok}
+# (the module makes its command again at "cv molid": counted at this frame only)
+proc count_updates {script} {
+    rename ::cv ::_cv_real
+    set ::nup 0
+    proc ::cv {args} { if {[lindex $args 0] eq "update"} { incr ::nup }; uplevel 1 [list ::_cv_real {*}$args] }
+    try { uplevel 1 $script } finally { rename ::cv {}; rename ::_cv_real ::cv }
+    return $::nup
+}
+check "   without an update of the module" {[count_updates { foreach f {3 4 5 6} { animate goto $f; ::CVDash::Core::now 1 } }] == 0}
+animate goto 8
+::CVDash::Core::sync_frame
+set n [count_updates { set fb [::CVDash::Viz::bias_forces [::CVDash::Core::biases]] }]
+check "forces of two biases: three updates ($n)" {$n == 3}
+set tot [cv getatomappliedforces]
+set ok [expr {[llength $tot] > 0}]
+foreach u [lindex [dict get $fb h1] 1] v [lindex [dict get $fb harmonicwalls1] 1] t $tot {
+    if {[veclength [vecsub [vecadd $u $v] $t]] > 1e-6 * (1 + [veclength $t])} { set ok 0 }
+}
+check "   their sum is the module's forces, put back" {$ok}
+proc largest {vecs} { tcl::mathfunc::max {*}[lmap v $vecs {veclength $v}] }
+set one [largest [lindex [dict get $fb h1] 1]]
+cvdash delete harmonicwalls1
+::CVDash::Core::sync_frame
+set n [count_updates { set fb [::CVDash::Viz::bias_forces h1] }]
+check "   the only bias: the same forces without an update" {$n == 0 && $one > 0 && [near $one [largest [lindex [dict get $fb h1] 1]]]}
+check "values at a frame: not from the series of another configuration" {[::CVDash::Core::_now_series] eq ""}
+cvdash reset
+cvdash config $::cfg -quiet 1
+cvdash -quiet 1
+check "   from new ones" {[::CVDash::Core::_now_series] ne ""}
+set nf [molinfo $m get numframes]
+mol addfile $::dcd first 0 last 0 waitfor all molid $m
+animate goto 3
+check "   not when the trajectory has another length" {[::CVDash::Core::_now_series] eq ""}
+animate delete beg $nf end $nf $m
+cvdash -first 0 -last -1 -step 10 -quiet 1
+animate goto 15
+check "   nor at a frame that was not computed" {[::CVDash::Core::_now_series] eq "" && [dict get [::CVDash::Core::now 1] frame] == 15}
+animate goto 20
+check "   only at those computed" {[dict get [::CVDash::Core::_now_series] frame] == 20}
+cvdash -quiet 1
+#--- the parsing of a colvar, in one pass
+set txt "colvar \{\n name a # \{\n width 0.5\n lowerBoundary 1 # c\n upperBoundary 9\n distance\n \{\n group1 \{ atomNumbers \{\n 1 2 3\n 4 5 6\n \} \}\n group2 \{ atomNumbers 7 \}\n \}\n  angle \{\n group1 \{ atomNumbers 1 \} \}\n\}"
+check "keywords and components of a colvar" {[::CVDash::Config::block_values $txt {lowerBoundary upperBoundary period}] eq {1 9 {}} && [::CVDash::Config::components $txt] eq {distance angle}}
 set a [::CVDash::Core::acf d1 10]
 check "   the autocorrelation of the column (as before)" {[llength $a] == 11 && [lindex $a 0] == 1.0 && [maxrel $a [old_acf [lindex [cvdash series d1] 1] 10]] < 1e-9}
 set a5 [::CVDash::Core::acf phi 10 5 30]

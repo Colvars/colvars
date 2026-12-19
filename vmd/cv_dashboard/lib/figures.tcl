@@ -228,6 +228,7 @@ proc ::CVDash::Figures::render_3d {base {renderer snapshot} {white 1} {res {}}} 
     set tmp $base.tmp[pid]
     set ppm $tmp.ppm
     set oldbg [colorinfo category Display Background]
+    ::CVDash::Viz::flush
     if {$white} { color Display Background white }
     try {
         display update

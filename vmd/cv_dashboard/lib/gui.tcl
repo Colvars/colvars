@@ -13,7 +13,7 @@ namespace eval ::CVDash::GUI {
     variable w .cvdash
     variable S
     array set S {
-        molid -1 molname "" first 0 last -1 step 1 dt 0 auto_compute 1 track_frame 1 vmd_keys 0
+        molid -1 molname "" first 0 last -1 step 1 dt 0 auto_compute 1 track_frame 1 series_values 1 vmd_keys 0
         busy 0 status "Ready." readout "" progress 0 pct "" tab timeline
         summary "" series_summary "" totals "" version "" units real context ""
         x_axis frame tl_mode auto tl_avg 0 tl_restraints 1 tl_unwrap 0
@@ -42,12 +42,17 @@ namespace eval ::CVDash::GUI {
     variable molcombo ""
     variable leftnb ""
     variable redraw_after ""
+    variable redraw_idle ""
     variable refresh_after ""
     variable last_refresh 0
     variable refresh_interval 120  ;# ms between refreshes while VMD plays the trajectory
     variable last_progress 0
     variable compute_after ""
     variable sel_after ""
+    variable stats_after ""    ;# the rest of the colvar table's statistics
+    variable tau_after ""      ;# the autocorrelation time for the status line
+    variable last_sel ""       ;# the selection that the plots and the 3D view show
+    variable live ""           ;# {molid frame} whose values F5 recomputed
     variable job_token 0
     variable export_job {}           ;# the export running (Export::start), or {}
     variable export_token 0
@@ -265,7 +270,7 @@ proc ::CVDash::GUI::save_prefs {} {
     variable S
     set err [::CVDash::Prefs::save [dict create ui_font $S(ui_font) ui_window $S(ui_window) \
         show_left $S(show_left) show_opts $S(show_opts) ui_theme $S(ui_theme) show_toolbar $S(show_toolbar) \
-        auto_compute $S(auto_compute) track_frame $S(track_frame) vmd_keys $S(vmd_keys) ffmpeg_path $S(ffmpeg_path)]]
+        auto_compute $S(auto_compute) track_frame $S(track_frame) series_values $S(series_values) vmd_keys $S(vmd_keys) ffmpeg_path $S(ffmpeg_path)]]
     if {$err ne ""} { status "Preferences not saved: $err" }
 }
 
@@ -435,6 +440,9 @@ proc ::CVDash::GUI::_build_menu {} {
         -command ::CVDash::GUI::save_prefs
     $M.ana add checkbutton -label "Follow VMD's frame" -variable ::CVDash::GUI::S(track_frame) \
         -command ::CVDash::GUI::_track_changed
+    $M.ana add checkbutton -label "Table values from the series" -variable ::CVDash::GUI::S(series_values) \
+        -command ::CVDash::GUI::_source_changed
+    _menu_add $M.ana command "Recompute the current frame" -accelerator F5 -command ::CVDash::GUI::refresh_all
 
     menu $M.v3d -tearoff 0
     $M add cascade -label 3D -menu $M.v3d
@@ -869,8 +877,11 @@ proc ::CVDash::GUI::_build_series {P} {
     ttk::checkbutton $A.track -text "Follow VMD's frame" -variable ${V}(track_frame) -command ::CVDash::GUI::_track_changed
     grid $A.track -row 3 -column 0 -columnspan 2 -sticky w -pady 1
     ::CVDash::Tip::add $A.track "The values of the tables, the plots' markers and the 3D view follow the frame VMD shows"
+    ttk::checkbutton $A.src -text "Table values from the series" -variable ${V}(series_values) -command ::CVDash::GUI::_source_changed
+    grid $A.src -row 4 -column 0 -columnspan 2 -sticky w -pady 1
+    ::CVDash::Tip::add $A.src "The tables show the values computed with the series, where there are some.\nOff: the Colvars module computes them again at each frame.\nAfter moving atoms, F5 recomputes the current frame."
     ttk::label $A.sum -textvariable ${V}(series_summary) -style CvdMuted.TLabel -wraplength 230 -justify left
-    grid $A.sum -row 4 -column 0 -columnspan 2 -sticky w
+    grid $A.sum -row 5 -column 0 -columnspan 2 -sticky w
     grid columnconfigure $A 1 -weight 1
 }
 
@@ -1132,8 +1143,17 @@ proc ::CVDash::GUI::redraw_later {} {
     set redraw_after [after 60 ::CVDash::GUI::redraw]
 }
 
+# Redraw once the waiting events are handled: a burst of them (scroll, drag)
+# makes one redraw, at once when drawing is fast.
+proc ::CVDash::GUI::redraw_idle {} {
+    variable redraw_idle
+    if {$redraw_idle eq ""} { set redraw_idle [after idle ::CVDash::GUI::redraw] }
+}
+
 proc ::CVDash::GUI::redraw {} {
-    variable w
+    variable w; variable redraw_idle
+    after cancel $redraw_idle
+    set redraw_idle ""
     if {![winfo exists $w]} return
     set key [_current_tab]
     set c $w.pw.right.nb.$key.c
@@ -1263,7 +1283,7 @@ proc ::CVDash::GUI::_fmt {v} {
 # Rebuild the tables: the colvars (vectors with their components, then the
 # imported columns) and the biases; the selection is kept.
 proc ::CVDash::GUI::populate {} {
-    variable cvtree; variable btree
+    variable cvtree; variable btree; variable last_sel
     if {![winfo exists $cvtree]} return
     set sel [$cvtree selection]
     set bsel [$btree selection]
@@ -1316,6 +1336,8 @@ proc ::CVDash::GUI::populate {} {
     if {[llength $keep]} { $cvtree selection set $keep }
     set keep [lmap it $bsel {expr {[$btree exists $it] ? $it : [continue]}}]
     if {[llength $keep]} { $btree selection set $keep }
+    # (the same rows as before: _selection_changed has nothing to draw)
+    if {[list [$cvtree selection] [$btree selection]] ne $last_sel} { set last_sel "" }
     _relevant
     update_stats
     update_now
@@ -1330,11 +1352,29 @@ proc ::CVDash::GUI::_swatch {col} {
     set swatches($col) $img
 }
 
-# Mean and SD of the series in the colvar table.
+# Mean and SD of the series in the colvar table: at once for 50 ms, then
+# the other rows ("…") a few at a time.
 proc ::CVDash::GUI::update_stats {} {
     variable cvtree
     if {![winfo exists $cvtree]} return
-    foreach it [concat [$cvtree children {}] [concat {*}[lmap p [$cvtree children {}] {$cvtree children $p}]]] {
+    _stats_step [concat [$cvtree children {}] [concat {*}[lmap p [$cvtree children {}] {$cvtree children $p}]]] 1
+}
+proc ::CVDash::GUI::_stats_step {items {first 0}} {
+    variable cvtree; variable stats_after
+    after cancel $stats_after
+    if {![winfo exists $cvtree]} return
+    set t0 [clock milliseconds]
+    set k 0
+    foreach it $items {
+        if {$k && [clock milliseconds] - $t0 >= 50} {
+            set items [lrange $items $k end]
+            if {$first} {
+                foreach x $items { if {[_column_of_item $x] ne ""} { $cvtree set $x mean "…"; $cvtree set $x sd "…" } }
+            }
+            set stats_after [after 5 [list ::CVDash::GUI::_stats_step $items]]
+            return
+        }
+        incr k
         set id [_column_of_item $it]
         set mean ""; set sd ""
         if {$id ne "" && ![catch {::CVDash::Core::stats $id 0} st] && [dict get $st n] > 0} {
@@ -1362,11 +1402,18 @@ proc ::CVDash::GUI::_column_of_item {it} {
     return ""
 }
 
-# The values at VMD's current frame, in the tables.
+proc ::CVDash::GUI::_mol_frame {} {
+    set m $::CVDash::Core::molid
+    expr {[::CVDash::Core::_mol_exists $m] ? [list $m [molinfo $m get frame]] : ""}
+}
+
+# The values at VMD's current frame, in the tables: from the series (S
+# series_values), unless F5 recomputed this frame.
 proc ::CVDash::GUI::update_now {} {
-    variable cvtree; variable btree; variable S
+    variable cvtree; variable btree; variable S; variable live
     if {![winfo exists $cvtree]} return
-    if {[catch {::CVDash::Core::now} now]} {
+    if {$live ne "" && $live ne [_mol_frame]} { set live "" }
+    if {[catch {::CVDash::Core::now [expr {$S(series_values) && $live eq ""}]} now]} {
         set S(totals) "The module could not be updated: $now"
         status $S(totals)
         return
@@ -1402,6 +1449,8 @@ proc ::CVDash::GUI::update_now {} {
         if {[llength $fr] == 3} {
             lassign $fr rms mx id
             append t "; atomic forces RMS [_fmt $rms], largest [_fmt $mx] (atom index $id) $eu/[::CVDash::Core::unit_of length]"
+        } elseif {[llength $fr] == 2 && [lindex $fr 0] ne ""} {
+            append t "; atomic forces RMS [_fmt [lindex $fr 0]], largest [_fmt [lindex $fr 1]] $eu/[::CVDash::Core::unit_of length]"
         }
     }
     set S(totals) $t
@@ -1488,6 +1537,8 @@ proc ::CVDash::GUI::_on_select {} {
     set sel_after [after 40 ::CVDash::GUI::_selection_changed]
 }
 proc ::CVDash::GUI::_selection_changed {} {
+    variable cvtree; variable btree; variable last_sel; variable tau_after
+    after cancel $tau_after
     set cvs [selected_colvars]
     set ids [selected_columns]
     set nb [lmap f [::CVDash::Core::failed] {expr {[lindex $f 1] in [concat $cvs [selected_biases]] ? $f : [continue]}}]
@@ -1496,23 +1547,54 @@ proc ::CVDash::GUI::_selection_changed {} {
         status "$name is in the configuration but was not built by the Colvars module: $msg (edit it to fix it)."
     } elseif {[llength $ids] == 1} {
         set id [lindex $ids 0]
-        set m [::CVDash::Core::meta_or_info $id]
-        set t "[dict get $m label]"
-        if {![catch {::CVDash::Core::stats $id} st] && [dict get $st n] > 0} {
-            set u [dict get $m unit]
-            append t [format ": mean %s, SD %s, from %s to %s%s; autocorrelation time %s frames, %d effective samples" \
-                [_fmt [dict get $st mean]] [_fmt [dict get $st sd]] [_fmt [dict get $st min]] [_fmt [dict get $st max]] \
-                [expr {$u ne "" ? " $u" : ""}] [_fmt [expr {[dict get $st tau] * [dict get $::CVDash::Core::analysis step]}]] \
-                [expr {int([dict get $st neff])}]]
-            if {[dict get $st periodic]} { append t " (circular statistics)" }
+        # (what takes time comes once the plots are drawn, if the row is
+        # still selected and nothing else was said meanwhile)
+        set slow [expr {![catch {::CVDash::Core::tau_slow $id} slow] && $slow}]
+        status [_column_summary $id $slow]
+        if {$slow} {
+            set tau_after [after idle [list ::CVDash::GUI::_tau_later $id $::CVDash::GUI::S(status) $::CVDash::Core::aserial]]
         }
-        status "$t."
     } elseif {[llength $cvs] > 1} {
         status "[llength $cvs] colvars selected."
     }
+    # (the tables filled again select the same rows: nothing new to draw)
+    set sel [list [$cvtree selection] [$btree selection]]
+    if {$sel eq $last_sel} return
+    set last_sel $sel
     ::CVDash::Viz::set_targets $cvs [selected_biases] [_selected_comps]
     _relevant
     redraw
+}
+
+# The statistics of a column, for the status line; part: without the
+# autocorrelation time.
+proc ::CVDash::GUI::_column_summary {id part} {
+    set m [::CVDash::Core::meta_or_info $id]
+    set t "[dict get $m label]"
+    if {![catch {::CVDash::Core::stats $id [expr {$part ? "range" : 1}]} st] && [dict get $st n] > 0} {
+        set u [dict get $m unit]
+        append t [format ": mean %s, SD %s, from %s to %s%s; autocorrelation time " \
+            [_fmt [dict get $st mean]] [_fmt [dict get $st sd]] [_fmt [dict get $st min]] [_fmt [dict get $st max]] \
+            [expr {$u ne "" ? " $u" : ""}]]
+        if {$part} {
+            append t "…"
+        } else {
+            append t [format "%s frames, %d effective samples" [_fmt [expr {[dict get $st tau] * [dict get $::CVDash::Core::analysis step]}]] \
+                [expr {int([dict get $st neff])}]]
+        }
+        if {[dict get $st periodic]} { append t " (circular statistics)" }
+    }
+    return [expr {[string index $t end] eq "…" ? $t : "$t."}]
+}
+proc ::CVDash::GUI::_tau_later {id said aserial {now 0}} {
+    variable S; variable w; variable tau_after
+    if {![winfo exists $w] || $S(status) ne $said || $::CVDash::Core::aserial != $aserial} return
+    if {!$now} {
+        # (the display is up to date; going through the rows is not slowed)
+        set tau_after [after 100 [list ::CVDash::GUI::_tau_later $id $said $aserial 1]]
+        return
+    }
+    status [_column_summary $id 0]
 }
 
 proc ::CVDash::GUI::_tree_menu {kind t x y X Y} {
@@ -1609,15 +1691,15 @@ proc ::CVDash::GUI::config_changed {{recompute 1}} {
     _series_summary
     if {$recompute && $S(auto_compute) && [llength [::CVDash::Core::colvars]]} {
         compute_later
-    } else {
-        redraw
     }
+    redraw
 }
 
 # After new series (computed, loaded or imported).
 proc ::CVDash::GUI::series_changed {} {
-    variable w; variable S
+    variable w; variable S; variable live
     if {![winfo exists $w]} return
+    set live ""
     # the frames and time per frame of the series in Options (they may come
     # from a script: cvdash -dt 2.0), so that the window keeps them
     if {[::CVDash::Core::has_data]} {
@@ -1644,10 +1726,17 @@ proc ::CVDash::GUI::_series_summary {} {
     set S(series_summary) $t
 }
 
+# F5: the module computes the current frame again (atoms may have been
+# moved), and the tables show its values until the frame changes.
 proc ::CVDash::GUI::refresh_all {} {
+    variable live
     catch {::CVDash::Core::sync}
+    set ::CVDash::Core::synced {}
+    set live [_mol_frame]
     config_changed 0
-    status [::CVDash::Core::summary]
+    set t [::CVDash::Core::summary]
+    if {$live ne ""} { append t " Frame [lindex $live 1] was recomputed." }
+    status $t
 }
 
 #---------------------------------------------------------------------------
@@ -1954,6 +2043,10 @@ proc ::CVDash::GUI::_track_changed {} {
     save_prefs
     if {$S(track_frame)} { _frame_changed }
 }
+proc ::CVDash::GUI::_source_changed {} {
+    save_prefs
+    update_now
+}
 
 #---------------------------------------------------------------------------
 # Frame tracking
@@ -1984,13 +2077,14 @@ proc ::CVDash::GUI::_frame_trace {name1 name2 op} {
 proc ::CVDash::GUI::_frame_changed {} {
     variable w; variable refresh_after; variable last_refresh
     set refresh_after ""
-    set last_refresh [clock milliseconds]
     if {![winfo exists $w]} return
     update_now
     set key [_current_tab]
     if {[info commands ::CVDash::Plots::cursor_$key] ne ""} {
         catch {::CVDash::Plots::cursor_$key $w.pw.right.nb.$key.c}
     }
+    # (from the end: slow colvars leave time for the window)
+    set last_refresh [clock milliseconds]
 }
 
 proc ::CVDash::GUI::_mol_trace {name1 name2 op} {
@@ -2003,6 +2097,7 @@ proc ::CVDash::GUI::_mol_changed {} {
         ::CVDash::Core::cancel_job
         set ::CVDash::Core::analysis {}
         set ::CVDash::Core::ext {}
+        ::CVDash::Core::_forget_stats
         ::CVDash::Core::sync
         status "The molecule of the Colvars module was deleted. Its configuration is kept: choose a molecule to attach it to, or save it."
         config_changed 0
@@ -2187,7 +2282,7 @@ proc ::CVDash::GUI::help {} {
         h "Files\n" \
         {} "Sessions (File ▸ Save session) keep the configuration, the series and the window. Export writes the configuration, the series and statistics (CSV), histograms, a colvars.traj file and metadata. Figures and movies of the plots and the 3D view need Ghostscript and ffmpeg. Import colvars.traj files shows a simulation's own output next to the colvars.\n" \
         h "Keys\n" \
-        {} "In the tables: Return or double-click edit, double-click in the empty part of the colvar table: new colvar, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. $m+1 … $m+6 the plots, F5 refresh.\n" \
+        {} "In the tables: Return or double-click edit, double-click in the empty part of the colvar table: new colvar, Delete delete, $m+D duplicate, $m+C copy the configuration, $m+V paste one. On a plot: ← → one frame, with Shift 10, with $m 50, Home and End. $m+1 … $m+6 the plots, F5 recompute the current frame (after moving atoms).\n" \
         h "Scripting\n" \
         code "cvdash config \$text   ;# or: cvdash load colvars.in\ncvdash -first 0 -last -1 -step 1\ncvdash stats d1\ncvdash view atoms on; cvdash view targets {d1}\ncvdash export results -prefix run1\ncvdash session save my.cvdash\ncvdash figures figs -sheet 1\n" \
         ] {
