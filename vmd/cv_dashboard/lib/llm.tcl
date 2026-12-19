@@ -685,6 +685,11 @@ proc ::CVDash::LLM::llm_parse_response { format response } {
 
 # Split a reply into its fenced code blocks and the remaining text (explanation)
 # Fences are lines starting with ```; a block left open runs to the end of the reply.
+# Within a block, any line starting with ``` closes it, whatever follows on that line.
+# Rationale: no line of a Colvars configuration starts with ```, so it cannot be content;
+# and some models repeat the language tag there (a reply with "```colvars" at both ends was
+# seen), which would otherwise put the explanation in the editor.
+# Other deviations are deliberately not guessed at.
 # Returns {blocks explanation}
 proc ::CVDash::LLM::llm_split_reply { text } {
   set blocks [list]
@@ -698,7 +703,7 @@ proc ::CVDash::LLM::llm_split_reply { text } {
       } else {
         lappend expl $line
       }
-    } elseif { [regexp {^\s*```\s*$} $line] } {
+    } elseif { [regexp {^\s*```} $line] } {
       set in_block 0
       lappend blocks "[join $block "\n"]\n"
     } else {
