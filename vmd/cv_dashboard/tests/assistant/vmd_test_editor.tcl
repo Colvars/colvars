@@ -11,7 +11,6 @@ set base [start_mock_server]
 set ::CVDash::LLM::llm_format anthropic
 set ::CVDash::LLM::llm_url $base/vmd/v1/messages
 set ::CVDash::LLM::llm_model test-model
-set ::CVDash::LLM::llm_privacy_ok 1
 
 set editor .cvdash.editor
 set panel $editor.main.l.nb.ai
