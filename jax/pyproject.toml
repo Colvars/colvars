@@ -22,3 +22,12 @@ minimum-version = "build-system.requires"
 wheel.packages = ["python/colvars_jax"]
 # The library is loaded with ctypes: one wheel per platform, for any Python 3 version
 wheel.py-api = "py3"
+
+[tool.uv]
+# Rebuild when these change (the Colvars library in ../src is not watched)
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "src/**/*" },
+    { file = "python/**/*.py" },
+]
