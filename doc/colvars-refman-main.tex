@@ -175,12 +175,13 @@ See section \ref{sec:dashboard_config_editor} for details.
 
 The left side of the window contains, from top to bottom:
 \begin{itemize}
-  \item the table of the currently defined colvars, with their values at the current frame, and their mean and standard deviation over the trajectory.
+  \item the table of the currently defined colvars, with their values at the current frame and, if ``Mean and SD in the table'' is checked in the plot options or the Series menu, their mean and standard deviation over the trajectory.
   Vector variables can be expanded to list their scalar elements.
   What is selected in this table is what the plots and the 3D view show; with nothing selected, the plots show every colvar;
-  \item buttons to create, edit, duplicate and delete colvars, and to add colvars automatically (section~\ref{sec:dashboard_auto_colvars}) or from trajectory files (section~\ref{sec:dashboard_custom_vars});
+  \item buttons to create, edit and delete colvars, and to add colvars automatically (section~\ref{sec:dashboard_auto_colvars}) or from trajectory files (section~\ref{sec:dashboard_custom_vars}).
+  The ``New'' menu also opens the AI assistant (section~\ref{sec:dashboard_ai_assistant}), and other actions, such as ``Duplicate'', are in the context menu of the table;
   \item ``Show in 3D'', which controls what is drawn in VMD's graphical window;
-  \item two tabs: \textit{3D options}, and \textit{Biases} (section~\ref{sec:dashboard_biases}).
+  \item ``Biases'', which shows or hides the list of the biases (section~\ref{sec:dashboard_biases}).
 \end{itemize}
 
 The right side shows the plots (section~\ref{sec:dashboard_visualization}), which have their own options panel.
@@ -284,7 +285,8 @@ Because the file contains all atoms, it can be used as reference for any atom gr
 
 \cvsubsec{The AI assistant}{sec:dashboard_ai_assistant}
 
-The \textit{AI} tab of the editor's side panel contains an assistant, where the desired configuration can be described in plain language (for example, ``distance between the centers of mass of the ligand heavy atoms and of the binding site residues, with a harmonic wall above 12~\AA'').
+The \textit{AI assistant} tab of the editor's side panel contains an assistant, where the desired configuration can be described in plain language (for example, ``distance between the centers of mass of the ligand heavy atoms and of the binding site residues, with a harmonic wall above 12~\AA'').
+It is shown when a new colvar is created; the first entry of the ``New'' menus opens it ready to type a request.
 Pressing ``Send'' (or Ctrl-Enter, Cmd-Enter on macOS) sends the request to a large language model, and the configuration that it returns \emph{replaces} the contents of the editor.
 The previous contents can be restored with Ctrl-z.
 The conversation is shown above the request box: requests, the model's explanations (the configurations themselves are only placed in the editor), and events such as errors when applying.
@@ -319,6 +321,7 @@ When a preset is chosen, or when the endpoint URL or API key is changed (on leav
 This also checks the connection: the line below the model name says whether the server could be reached with these settings (or why not), and whether it offers the selected model.
 The \textit{Test model} button sends a minimal request to the selected model, and shows the time it took to reply; this checks that the model can be used with this key (e.g. within the quota of the account), and loads it in memory on a local server.
 The API key can be typed in the settings (it is kept in memory only, and never written to preferences or session files), or set in the environment variable of the provider: \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY}, \texttt{GEMINI\_API\_KEY}, \texttt{MISTRAL\_API\_KEY} or \texttt{DEEPSEEK\_API\_KEY}.
+If the selected provider needs a key and none is set, the assistant's panel says which variable to set; it must be set before starting VMD.
 Each of these variables is only used for its own provider's endpoint, so that a key is never sent to another service; other services (such as a custom OpenAI-compatible endpoint) need the key to be typed in.
 Requests are sent using the \texttt{curl} program (included in Linux distributions, macOS, and Windows~10 or later).
 If \texttt{curl} is not found, requests to local servers with an \texttt{http://} address (such as Ollama) are sent with Tcl's built-in \texttt{http} package instead; online providers (\texttt{https://} addresses) require \texttt{curl}.
@@ -342,6 +345,7 @@ In all of them, clicking jumps to a frame of the trajectory, the left and right 
 A vertical bar indicates the current frame.
 The centers of harmonic restraints and the positions of harmonic walls are indicated.
 Scrolling zooms along the time axis, dragging moves the plot, and a double click shows all frames.
+When the current frame goes out of a zoomed plot, for instance while the trajectory is played, the range of frames shown moves along with it (it also applies to the other plots).
 
 \paragraph{Distribution} displays a histogram of the selected variables over the trajectory, or the corresponding free energy $-kT \ln P$, and optionally the cumulative distribution.
 Clicking in the plot jumps to the frame with the nearest value of the colvar.
@@ -350,14 +354,14 @@ In this plot, the arrow keys, Home and End go through the frames sorted by the v
 \paragraph{2D plots} are useful to identify correlation between variables: they show two scalar variables (or scalar components of vector variables) against each other, as one point per frame, as a density, or as a free energy.
 The current frame is indicated by a ring; clicking jumps to the nearest frame.
 
-\paragraph{Bias energy and forces} show the energies of the selected biases and their total, and the forces that the biases apply to the colvars or to the atoms.
-
 \paragraph{Correlation} shows the matrix of the correlation coefficients between variables (using circular statistics for periodic variables), or the autocorrelation function of each variable, with its integrated correlation time.
+
+\paragraph{Bias energy and forces} show the energies of the selected biases and their total, and the forces that the biases apply to the colvars or to the atoms.
 
 Note that the free energies and probabilities are those of the frames of the trajectory: they are not corrected for the effect of biases.
 
 \paragraph{3D view.} The ``Show in 3D'' controls create representations of the selected colvars and biases in VMD's graphical window, which follow the trajectory.
-Controls for rotations and volumetric maps appear when a colvar uses them, and the size, colors and material are set in the \textit{3D options} tab:
+Controls for rotations and volumetric maps appear when a colvar uses them, and the size, colors and material are set in the settings of the Dashboard, under ``3D options'':
 \begin{itemize}
   \item \emph{Atoms}: the atoms involved in the definition of the colvars; each atom group is shown in a different color, or all in the color of the colvar.
   \item \emph{Gradients}: the atomic gradients of the colvars, visualizing how the value of the collective variable would vary in response to a change in atomic coordinates.
@@ -368,7 +372,7 @@ Controls for rotations and volumetric maps appear when a colvar uses them, and t
   This shows the motion that the variable describes more clearly than arrows do.
   For a vector variable, select one of its components in the table.
   The coordinates are restored at the end of the animation.
-  \item \emph{Bias forces} (``Show forces'' in the \textit{Biases} tab): the forces applied to atoms by the selected biases, drawn in the same way as gradients.
+  \item \emph{Bias forces} (``Show forces'', below the list of the biases): the forces applied to atoms by the selected biases, drawn in the same way as gradients.
   \item \emph{Rotations}: for variables that represent rotations as unit quaternions, such as those based on an \texttt{orientation} component, an arrow representing the axis, and two arms separated by the angle of the rotation, between 0 and 180 degrees.
   \item \emph{Volumetric maps}: isosurfaces of the maps used by \texttt{mapTotal} components.
 \end{itemize}
@@ -376,7 +380,7 @@ Controls for rotations and volumetric maps appear when a colvar uses them, and t
 
 \cvsubsec{Biases in the Dashboard}{sec:dashboard_biases}
 
-The \textit{Biases} tab contains a list of currently defined biases, their current energy, and the colvars that they depend upon.
+Clicking ``Biases'', at the bottom left of the window, shows a list of currently defined biases, their current energy, and the colvars that they depend upon.
 A new harmonic restraint on a given set of colvars, centered on their current values, can be created by selecting the colvars and opening the context menu in the colvar table (right click or control-click).
 
 Computing the series of values over the trajectory updates the biases at every frame.
