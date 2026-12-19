@@ -38,7 +38,20 @@ proc ::CVDash::Fonts::init {} {
     foreach name {CvdMono CvdMonoBold CvdMonoItalic} {
         if {$name ni [font names]} { font create $name; set new 1 }
     }
+    _keep
     if {$new} { apply }
+}
+
+# Tk closes a font that no widget uses, and opens it again at each "font
+# measure" (about 1.5 ms): a plot redrawn on an emptied canvas then takes
+# 50 ms more. Labels that are never shown keep the plot fonts in use.
+proc ::CVDash::Fonts::_keep {} {
+    variable plot
+    if {[winfo exists .cvdash_fonts]} return
+    frame .cvdash_fonts
+    foreach {name spec} $plot {
+        label .cvdash_fonts.[string tolower $name] -font $name
+    }
 }
 
 # A fixed-width family that this Tk has.

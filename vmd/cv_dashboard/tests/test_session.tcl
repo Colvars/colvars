@@ -30,6 +30,7 @@ check "load: the configuration, comments included" {[cvdash text] eq $before_tex
 check "load: the colvars and biases" {$cvs eq {d1 ang phi dv} && $bs eq {h1 harmonicwalls1}}
 check "load: the series" {[cvdash series d1] eq $before_d1 && [::CVDash::Core::dt] == 1.5}
 check "load: the series are those of the configuration" {![::CVDash::Core::stale]}
+check "load: the values at a frame come from the module, not from the session's series" {[::CVDash::Core::_now_series] eq ""}
 check "load: the imported series" {[cvdash series traj:$tag:ang] eq $before_imp}
 check "load: the 3D settings" {$::CVDash::Viz::O(atom_radius) == 0.8 && $::CVDash::Viz::O(grad_mode) eq "scale" && $::CVDash::Viz::targets eq {d1}}
 check "load: the units" {[cvdash units] eq "real"}
@@ -43,6 +44,15 @@ lassign [cvdash session load $sf] mm
 check "load: a molecule of the same atoms (the series reach beyond its frames: not restored)" {$mm == $m2 && [cvdash list] eq {d1 ang phi dv} && ![::CVDash::Core::has_data]}
 cvdash -quiet 1
 check "   the series computed again on it" {[llength [::CVDash::Core::frames]] == 10}
+animate goto 2
+check "   which have the values at a frame" {[::CVDash::Core::_now_series] ne ""}
+# the same number of frames, read again without the window
+animate delete beg 0 end -1 $m2
+mol addfile $::dcd first 10 last 19 waitfor all molid $m2
+animate goto 2
+check "   not once other frames were read" {[molinfo $m2 get numframes] == 10 && [::CVDash::Core::_now_series] eq ""}
+check "   the module's then" {abs([dict get [::CVDash::Core::now 1] colvars d1] - [cvdash value d1]) < 1e-9 && [dict get [::CVDash::Core::now 1] colvars d1] != [lindex [cvdash series d1] 2]}
+cvdash -quiet 1
 
 # a session whose configuration does not fit: nothing changes
 set fh [open [file join $::out tiny.pdb] w]

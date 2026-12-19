@@ -23,7 +23,7 @@ script then unsets `DISPLAY`. Output files go to `CVDASH_OUT` (default `tests/ou
 - `test_fast.tcl`: optimized code gives the same results as plain code; more checks with the
   compiled backend
 - `test_gui.tcl`: the window
-- `profile_core.tcl`, `profile_gui.tcl`, `prof.tcl`: profiling
+- `profile_core.tcl`, `profile_gui.tcl`, `profile_scaling.tcl`, `prof.tcl`: profiling
 
 ## AI assistant
 

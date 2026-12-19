@@ -191,11 +191,19 @@ proc ::CVDash::Config::block_name {btext} {
 # The value of a first-level keyword of a block ("" when absent): the rest
 # of its line, without the comment. For display only (restraint centres,
 # walls, boundaries): the module is what reads the configuration.
-proc ::CVDash::Config::block_value {btext key} {
-    foreach seg [_level1 $btext] {
-        if {[regexp -nocase "^\\s*${key}\\s+(.*)\$" $seg -> v]} { return [string trim $v] }
+proc ::CVDash::Config::block_value {btext key} { lindex [block_values $btext [list $key]] 0 }
+# The values of several keywords, read in one pass.
+proc ::CVDash::Config::block_values {btext keys} {
+    set segs [_level1 $btext]
+    set out {}
+    foreach key $keys {
+        set val ""
+        foreach seg $segs {
+            if {[regexp -nocase "^\\s*${key}\\s+(.*)\$" $seg -> v]} { set val [string trim $v]; break }
+        }
+        lappend out $val
     }
-    return ""
+    return $out
 }
 
 # The component blocks of a colvar (distance, rmsd ...): their keywords.
@@ -204,6 +212,8 @@ proc ::CVDash::Config::components {btext} {
     set depth 0
     foreach line [split $btext \n] {
         set code [_code $line]
+        # (most lines of a long atom list have no brace)
+        if {[string first "\{" $code] < 0 && [string first "\}" $code] < 0} { append pre $code " "; continue }
         foreach ch [split $code ""] {
             if {$ch eq "\{"} {
                 if {$depth == 1 && [regexp {(\S+)\s*$} $pre -> kw]} { lappend out $kw }

@@ -64,7 +64,6 @@ proc ::CVDash::Stats::unwrap {xs period} {
 # statistical inefficiency g = 1 + 2 tau and the effective number of
 # samples n/g.
 proc ::CVDash::Stats::describe {xs {periodic 0} {period 360.0} {full 1}} {
-    variable pi
     set n [llength $xs]
     if {$n == 0} { return [dict create n 0] }
     set lo [lindex $xs 0]; set hi $lo
@@ -72,7 +71,27 @@ proc ::CVDash::Stats::describe {xs {periodic 0} {period 360.0} {full 1}} {
         if {$x < $lo} { set lo $x }
         if {$x > $hi} { set hi $x }
     }
-    set out [dict create n $n min $lo max $hi periodic $periodic]
+    set out [dict merge [dict create n $n min $lo max $hi] [mean_sd $xs $periodic $period]]
+    if {$periodic} {
+        # the median of the angles measured from the circular mean
+        set mean [dict get $out mean]
+        set d [lmap x $xs {expr {$x - $mean - $period * floor(($x - $mean + $period / 2.0) / $period)}}]
+        dict set out median [wrap [expr {$mean + [quantile [lsort -real $d] 0.5]}] $period $mean]
+    } else {
+        dict set out median [quantile [lsort -real $xs] 0.5]
+    }
+    # (without full: no autocorrelation, which costs the most)
+    if {!$full} { return $out }
+    with_tau $out [tau $xs $periodic $period]
+}
+
+# The part of describe that the colvar table shows, without the search for
+# the extremes and the sort: n periodic mean sd (and R).
+proc ::CVDash::Stats::mean_sd {xs {periodic 0} {period 360.0}} {
+    variable pi
+    set n [llength $xs]
+    if {$n == 0} { return [dict create n 0] }
+    set out [dict create n $n periodic $periodic]
     if {$periodic} {
         set k [expr {2 * $pi / $period}]
         set sc 0.0; set ss 0.0
@@ -92,16 +111,7 @@ proc ::CVDash::Stats::describe {xs {periodic 0} {period 360.0} {full 1}} {
         dict set out mean $mean
         dict set out sd [expr {$n > 1 ? sqrt($v / ($n - 1)) : 0.0}]
     }
-    if {$periodic} {
-        # the median of the angles measured from the circular mean
-        set d [lmap x $xs {expr {$x - $mean - $period * floor(($x - $mean + $period / 2.0) / $period)}}]
-        dict set out median [wrap [expr {$mean + [quantile [lsort -real $d] 0.5]}] $period $mean]
-    } else {
-        dict set out median [quantile [lsort -real $xs] 0.5]
-    }
-    # (without full: no autocorrelation, which costs the most)
-    if {!$full} { return $out }
-    with_tau $out [tau $xs $periodic $period]
+    return $out
 }
 
 # The q-quantile of a sorted list (linear interpolation).

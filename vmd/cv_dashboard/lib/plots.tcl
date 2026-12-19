@@ -336,14 +336,17 @@ proc ::CVDash::Plots::_click_time {c x y} {
     if {$k >= 0} { ::CVDash::GUI::goto_frame [lindex [::CVDash::Core::frames] $k] }
 }
 
-# Scroll: zoom the time axis about the pointer; drag: move it.
+# Scroll: zoom the time axis about the pointer; drag: move it. Several events
+# can come before the plot is drawn again (redraw_idle): the pointer is
+# placed in the range set by the last one, not on the axis still shown.
 proc ::CVDash::Plots::_wheel_time {c x y delta} {
     if {![::CVDash::Plot::inside $c $x $y]} return
     set fr [::CVDash::Core::frames]
     if {[llength $fr] < 3} return
     lassign [frame_range] k0 k1
     set a [lindex $fr $k0]; set b [lindex $fr $k1]
-    set f [xf [::CVDash::Plot::invX $c $x]]
+    lassign [::CVDash::Plot::area $c] x0 - x1
+    set f [expr {$a + ($x - $x0) / double($x1 - $x0) * ($b - $a)}]
     set k [expr {$delta > 0 ? 0.8 : 1.25}]
     set na [expr {$f - ($f - $a) * $k}]; set nb [expr {$f + ($b - $f) * $k}]
     set lo [lindex $fr 0]; set hi [lindex $fr end]
@@ -352,20 +355,21 @@ proc ::CVDash::Plots::_wheel_time {c x y delta} {
         set ::CVDash::GUI::S(win_from) [expr {int(max($lo, round($na)))}]
         set ::CVDash::GUI::S(win_to) [expr {int(min($hi, round($nb)))}]
     }
-    ::CVDash::GUI::redraw
+    ::CVDash::GUI::redraw_idle
 }
 proc ::CVDash::Plots::_drag_time {c phase x y shift} {
-    variable hit
+    variable drag    ;# (not in hit, which a redraw clears)
     switch -- $phase {
         start {
             lassign [frame_range] k0 k1
             set fr [::CVDash::Core::frames]
-            set hit($c,drag) [list $x [lindex $fr $k0] [lindex $fr $k1] \
+            set drag($c) [list $x [lindex $fr $k0] [lindex $fr $k1] \
                 [expr {([lindex $fr $k1] - [lindex $fr $k0]) / double(max(1, [lindex [::CVDash::Plot::area $c] 2] - [lindex [::CVDash::Plot::area $c] 0]))}]]
         }
         move - end {
-            if {![info exists hit($c,drag)]} return
-            lassign $hit($c,drag) x0 a b perpx
+            if {![info exists drag($c)]} return
+            lassign $drag($c) x0 a b perpx
+            if {$phase eq "end"} { unset drag($c) }
             set fr [::CVDash::Core::frames]
             set lo [lindex $fr 0]; set hi [lindex $fr end]
             set d [expr {-($x - $x0) * $perpx}]
@@ -374,8 +378,7 @@ proc ::CVDash::Plots::_drag_time {c phase x y shift} {
             if {$a == $lo && $b == $hi} return
             set ::CVDash::GUI::S(win_from) [expr {int(round($a + $d))}]
             set ::CVDash::GUI::S(win_to) [expr {int(round($b + $d))}]
-            ::CVDash::GUI::redraw
-            if {$phase eq "end"} { unset hit($c,drag) }
+            ::CVDash::GUI::redraw_idle
         }
     }
 }
@@ -977,23 +980,29 @@ proc ::CVDash::Plots::draw_pair {c} {
         set hit($c,grid) [list $g $nb $xlo $xhi $ylo $yhi $kT $mxc]
     }
     if {$show eq "points" || [S pair_path]} {
-        set step [expr {max(1, $n / 4000)}]
+        set points [expr {$show eq "points"}]; set path [S pair_path]
+        # At most 2000 points in the window (an item each, the slowest part);
+        # figures, drawn once, have up to 4000.
+        set most [expr {$points && [string match .cvdash.* $c] ? 2000 : 4000}]
+        set step [expr {max(1, ($n + $most - 1) / $most)}]
         set r [expr {[ps] * 1.3}]
+        set cx [expr {($xlo + $xhi) / 2.0}]; set cy [expr {($ylo + $yhi) / 2.0}]
+        set wx [expr {0.5 * ($x1 - $x0)}]; set wy [expr {0.5 * ($y1 - $y0)}]
         set line {}
         for {set k 0} {$k < $n} {incr k $step} {
             set x [lindex $xs $k]; set y [lindex $ys $k]
             if {$x eq "" || $y eq ""} continue
-            if {$xper} { set x [::CVDash::Stats::wrap $x $px [expr {($xlo + $xhi) / 2.0}]] }
-            if {$yper} { set y [::CVDash::Stats::wrap $y $py [expr {($ylo + $yhi) / 2.0}]] }
+            if {$xper} { set x [::CVDash::Stats::wrap $x $px $cx] }
+            if {$yper} { set y [::CVDash::Stats::wrap $y $py $cy] }
             set X [::CVDash::Plot::X $c $x]; set Y [::CVDash::Plot::Y $c $y]
-            if {[S pair_path]} {
-                if {[llength $line] && (abs($X - [lindex $line end-1]) > 0.5 * ($x1 - $x0) && $xper || abs($Y - [lindex $line end]) > 0.5 * ($y1 - $y0) && $yper)} {
+            if {$path} {
+                if {[llength $line] && (abs($X - [lindex $line end-1]) > $wx && $xper || abs($Y - [lindex $line end]) > $wy && $yper)} {
                     if {[llength $line] >= 4} { $c create line $line -fill #9ca3af -width 0.8 -tags path }
                     set line {}
                 }
                 lappend line $X $Y
             }
-            if {$show eq "points"} {
+            if {$points} {
                 set col [::CVDash::Cmap::at $cmap [expr {$n > 1 ? double($k) / ($n - 1) : 0.5}]]
                 $c create oval [expr {$X - $r}] [expr {$Y - $r}] [expr {$X + $r}] [expr {$Y + $r}] -fill $col -outline "" -tags points
                 lappend pick([expr {int($X) / $pickcell}],[expr {int($Y) / $pickcell}]) [expr {$k0 + $k}] $X $Y
@@ -1026,8 +1035,10 @@ proc ::CVDash::Plots::draw_pair {c} {
         }
     }
     set r [::CVDash::Stats::corr $xs $ys $xper $yper $px $py]
-    if {$r ne ""} {
-        $c create text [expr {$x1 - 4}] [expr {$y0 + 4}] -anchor ne -text "r = [format %.3f $r]" -font CvdSmall \
+    set note [expr {$r ne "" ? "r = [format %.3f $r]" : ""}]
+    if {$show eq "points" && $step > 1} { append note [expr {$note ne "" ? " · " : ""}] "1 frame in $step shown" }
+    if {$note ne ""} {
+        $c create text [expr {$x1 - 4}] [expr {$y0 + 4}] -anchor ne -text $note -font CvdSmall \
             -fill $::CVDash::Plot::theme(muted) -tags note
     }
     set hit($c,pair) [list $ix $iy $k0 $k1 $xper $yper $px $py $xlo $xhi $ylo $yhi]

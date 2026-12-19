@@ -25,6 +25,7 @@ namespace eval ::CVDash::Core {
     variable serial 0          ;# increases with every change of the configuration
     variable warnings {}       ;# of the last change
     variable analysis {}       ;# the published series (see prepare)
+    variable coords 0          ;# increases when VMD reads frames into a molecule
     variable aserial 0         ;# increases with every publication
     variable ext {}            ;# imported series: {file names data stride skip} ...
     variable job {}            ;# the series being computed
@@ -115,6 +116,7 @@ proc ::CVDash::Core::attach {m} {
     variable warnings $warn
     set analysis {}
     set ext {}
+    _forget_stats
     _changed
     return $m
 }
@@ -130,6 +132,12 @@ proc ::CVDash::Core::ensure {{m ""}} {
     attach $top
 }
 
+# Frames read by VMD, with or without the window: the series may not be
+# those of the trajectory any more (see _now_series).
+proc ::CVDash::Core::_frames_read {args} { variable coords; incr coords }
+catch {trace remove variable ::vmd_trajectory_read write ::CVDash::Core::_frames_read}
+trace add variable ::vmd_trajectory_read write ::CVDash::Core::_frames_read
+
 #---------------------------------------------------------------------------
 # The configuration
 #---------------------------------------------------------------------------
@@ -144,7 +152,18 @@ proc ::CVDash::Core::_changed {} {
     variable serial; variable synced; variable info_cache
     incr serial
     set synced {}
-    array unset info_cache
+    # (the statistics stay: they are those of the series, not of the
+    # configuration)
+    array unset info_cache cv,*
+    array unset info_cache b,*
+}
+
+# Forget the statistics of the series: all, or an import's columns (another
+# file can be imported under the same name).
+proc ::CVDash::Core::_forget_stats {{tag ""}} {
+    variable info_cache
+    array unset info_cache [expr {$tag eq "" ? "stats,*" : "stats,*,traj:$tag:*"}]
+    array unset ::CVDash::Plots::cache corr
 }
 
 proc ::CVDash::Core::whole_config {} {
@@ -659,6 +678,7 @@ proc ::CVDash::Core::reset {} {
     set globals {}; set blocks {}
     if {[_mol_exists $molid]} { cv molid $molid } else { set molid -1 }
     set analysis {}
+    _forget_stats
     _changed
 }
 
@@ -711,14 +731,15 @@ proc ::CVDash::Core::colvar_info {name} {
     set b [block colvar $name]
     set text [expr {$b eq "" ? "" : [dict get $b text]}]
     set period 360.0; set wrap 0.0
-    set p [::CVDash::Config::numbers [::CVDash::Config::block_value $text period]]
+    lassign [::CVDash::Config::block_values $text {period wrapAround lowerBoundary upperBoundary}] vp vw vl vu
+    set p [::CVDash::Config::numbers $vp]
     if {[llength $p]} { set period [lindex $p 0]; set per 1 }
-    set wa [::CVDash::Config::numbers [::CVDash::Config::block_value $text wrapAround]]
+    set wa [::CVDash::Config::numbers $vw]
     if {[llength $wa]} { set wrap [lindex $wa 0] }
     set width 1.0
     catch {set width [cv colvar $name width]}
-    set lo [::CVDash::Config::numbers [::CVDash::Config::block_value $text lowerBoundary]]
-    set hi [::CVDash::Config::numbers [::CVDash::Config::block_value $text upperBoundary]]
+    set lo [::CVDash::Config::numbers $vl]
+    set hi [::CVDash::Config::numbers $vu]
     set comps [::CVDash::Config::components $text]
     set vm {}
     if {![catch {cv colvar $name getvolmapids} ids]} { foreach i $ids { if {$i >= 0} { lappend vm $i } } }
@@ -802,8 +823,11 @@ proc ::CVDash::Core::sync_frame {{f ""}} {
 }
 
 # The values at VMD's current frame: {frame f colvars {name value ...}
-# biases {name energy ...} energy E forces {rms max maxid}}.
-proc ::CVDash::Core::now {} {
+# biases {name energy ...} energy E forces {rms max maxid}}. series 1: read
+# from the series when they have this frame (then without maxid), so that
+# the module is not updated.
+proc ::CVDash::Core::now {{series 0}} {
+    if {$series && [set r [_now_series]] ne ""} { return $r }
     set f [sync_frame]
     set cvs {}; set bs {}
     foreach c [colvars] { if {![catch {cv colvar $c value} v]} { dict set cvs $c $v } }
@@ -813,6 +837,32 @@ proc ::CVDash::Core::now {} {
     set fr {}
     catch {set fr [list [cv getatomappliedforcesrms] [cv getatomappliedforcesmax] [cv getatomappliedforcesmaxid]]}
     dict create frame $f colvars $cvs biases $bs energy $E forces $fr
+}
+
+# The same from the series, or "" when they are not those of this
+# configuration, molecule and trajectory, or do not have this frame.
+# (Atoms moved by hand are not noticed: F5 in the window updates the module.)
+proc ::CVDash::Core::_now_series {} {
+    variable analysis; variable molid; variable coords
+    if {![has_data] || [stale] || ![dict exists $analysis nframes]} { return "" }
+    if {![_mol_exists $molid] || [dict get $analysis molid] != $molid || [module_molid] != $molid} { return "" }
+    if {[dict get $analysis nframes] != [molinfo $molid get numframes] || [dict get $analysis coords] != $coords} { return "" }
+    set f [molinfo $molid get frame]
+    set k [frame_to_sample $f]
+    if {$k < 0 || [lindex [dict get $analysis frames] $k] != $f} { return "" }
+    set cvs {}; set bs {}; set E ""; set rms ""; set mx ""
+    foreach id [dict get $analysis ids] {
+        set m [dict get $analysis meta $id]
+        set v [lindex [dict get $analysis data $id] $k]
+        set name [dict get $m name]
+        switch -- [dict get $m kind] {
+            cv    { if {[dict get $m comp]} { dict lappend cvs $name $v } else { dict set cvs $name $v } }
+            bias  { dict set bs $name $v }
+            total { set E $v }
+            atoms { if {$name eq "rms"} { set rms $v } else { set mx $v } }
+        }
+    }
+    dict create frame $f colvars $cvs biases $bs energy $E forces [list $rms $mx]
 }
 
 #---------------------------------------------------------------------------
@@ -892,7 +942,7 @@ proc ::CVDash::Core::_range {a b} {
 # A job that computes the series over frames first..last every step:
 # advance it with step (a few frames at a time) or run it through.
 proc ::CVDash::Core::prepare {first last step {dt 0}} {
-    variable molid; variable serial; variable jobid
+    variable molid; variable serial; variable jobid; variable coords
     _check_free
     ensure
     set frames [frame_list $molid $first $last $step]
@@ -902,7 +952,7 @@ proc ::CVDash::Core::prepare {first last step {dt 0}} {
     foreach id $ids { dict set data $id {} }
     dict create id [incr jobid] molid $molid frames $frames first $first last $last step $step dt $dt \
         serial $serial ids $ids meta $meta data $data k 0 t0 [clock milliseconds] \
-        units [units] config [whole_config]
+        units [units] config [whole_config] nframes [molinfo $molid get numframes] coords $coords
 }
 
 # Compute frames of the job for about budget ms (all: -1). Returns the job,
@@ -1012,7 +1062,7 @@ proc ::CVDash::Core::finish {j} {
     dict create molid [dict get $j molid] frames [dict get $j frames] first [dict get $j first] \
         last [dict get $j last] step [dict get $j step] dt [dict get $j dt] serial [dict get $j serial] \
         ids [dict get $j ids] meta [dict get $j meta] data $data units [dict get $j units] \
-        config [dict get $j config] nonfinite $bad \
+        config [dict get $j config] nonfinite $bad nframes [dict get $j nframes] coords [dict get $j coords] \
         seconds [expr {([clock milliseconds] - [dict get $j t0]) / 1000.0}]
 }
 
@@ -1032,11 +1082,11 @@ proc ::CVDash::Core::run {first last step {dt 0} {progress ""}} {
 
 # Publish series: they replace the previous ones at once.
 proc ::CVDash::Core::publish {res} {
-    variable analysis; variable aserial; variable info_cache
+    variable analysis; variable aserial
     _check_free
     set analysis $res
     incr aserial
-    array unset info_cache stats,*
+    _forget_stats
     ::CVDash::Stats::clear
 }
 
@@ -1141,18 +1191,32 @@ proc ::CVDash::Core::frame_to_sample {f} {
     expr {$f - [lindex $fr $lo] <= [lindex $fr $hi] - $f ? $lo : $hi}
 }
 
-# Statistics of a column (cached with the series); full: with the
-# autocorrelation time and the effective number of samples.
-proc ::CVDash::Core::stats {id {full 1}} {
+# Statistics of a column (cached with the series). what: 1 all of
+# Stats::describe; range: without the autocorrelation time, which costs the
+# most; 0: what the table shows (Stats::mean_sd).
+proc ::CVDash::Core::stats {id {what 1}} {
     variable info_cache; variable aserial
-    set key stats,$aserial,$full,$id
-    if {[info exists info_cache($key)]} { return $info_cache($key) }
-    if {!$full && [info exists info_cache(stats,$aserial,1,$id)]} { return $info_cache(stats,$aserial,1,$id) }
-    set m [meta $id]
-    set v [lsearch -all -inline -not -exact [values $id] ""]
-    set s [::CVDash::Stats::describe $v [dict get $m periodic] [expr {[dict exists $m period] ? [dict get $m period] : 360.0}] 0]
-    if {$full} { set s [::CVDash::Stats::with_tau $s [tau $id]] }
-    set info_cache($key) $s
+    # (what includes the less complete ones)
+    foreach x [dict get {1 1 range {range 1} 0 {0 range 1}} $what] {
+        if {[info exists info_cache(stats,$aserial,$x,$id)]} { return $info_cache(stats,$aserial,$x,$id) }
+    }
+    if {$what eq "1"} {
+        set s [::CVDash::Stats::with_tau [stats $id range] [tau $id]]
+    } else {
+        set m [meta $id]
+        set v [lsearch -all -inline -not -exact [values $id] ""]
+        set per [dict get $m periodic]
+        set period [expr {[dict exists $m period] ? [dict get $m period] : 360.0}]
+        set s [expr {$what eq "range" ? [::CVDash::Stats::describe $v $per $period 0] : [::CVDash::Stats::mean_sd $v $per $period]}]
+    }
+    set info_cache(stats,$aserial,$what,$id) $s
+}
+
+# The autocorrelation time of a column takes a noticeable time to compute:
+# a long series, not done yet, without the compiled backend.
+proc ::CVDash::Core::tau_slow {id} {
+    variable info_cache; variable aserial
+    expr {!$::CVDash::Stats::native && [llength [values $id]] > 2000 && ![info exists info_cache(stats,$aserial,1,$id)]}
 }
 
 # The autocorrelation time {tau g} of a column, and its autocorrelation up
@@ -1236,6 +1300,7 @@ proc ::CVDash::Core::remove_import {tag} {
     variable ext
     _check_free
     set ext [lmap e $ext {expr {[dict get $e tag] eq $tag ? [continue] : $e}}]
+    _forget_stats $tag
 }
 proc ::CVDash::Core::imports {} { variable ext; return $ext }
 

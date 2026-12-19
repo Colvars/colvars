@@ -28,6 +28,9 @@ namespace eval ::CVDash::Viz {
     variable reps {}           ;# {molid repname} of the representations we made
     variable repkey ""         ;# what the representations show
     variable pending 0
+    variable cost 0            ;# ms taken by the last redraw of the graphics
+    variable slow 50           ;# above it, the graphics wait for VMD to stay on a frame
+    variable wait_after ""
     variable traced 0
     variable last_scale {}     ;# the arrow scale used last: {norm factor}
     variable reported {}       ;# failures already reported: {serial what name}
@@ -104,6 +107,9 @@ proc ::CVDash::Viz::_redraw {} {
 }
 
 proc ::CVDash::Viz::redraw {} {
+    variable cost; variable wait_after
+    after cancel $wait_after
+    set wait_after ""
     _traces
     set m [amol]
     if {![::CVDash::Core::_mol_exists $m] || [::CVDash::Core::module_molid] != $m} {
@@ -111,7 +117,15 @@ proc ::CVDash::Viz::redraw {} {
         return
     }
     _update_reps
+    set t0 [clock milliseconds]
     _update_graphics
+    set cost [expr {[clock milliseconds] - $t0}]
+}
+
+# Draw now what waits for VMD to stay on a frame (before rendering).
+proc ::CVDash::Viz::flush {} {
+    variable wait_after
+    if {$wait_after ne ""} { _redraw }
 }
 
 # The frame trace: installed while graphics follow the frames.
@@ -127,7 +141,15 @@ proc ::CVDash::Viz::_traces {} {
     }
 }
 proc ::CVDash::Viz::_frame_trace {name1 name2 op} {
+    variable cost; variable slow; variable wait_after
     if {$name2 ne "" && $name2 != [amol]} return
+    # Thousands of arrows take longer to draw than a frame is shown: they
+    # are drawn again once the frame stays, so that playback goes on.
+    if {$cost > $slow} {
+        after cancel $wait_after
+        set wait_after [after [expr {max(250, min(1000, $cost))}] ::CVDash::Viz::_redraw]
+        return
+    }
     schedule
 }
 
@@ -288,10 +310,13 @@ proc ::CVDash::Viz::_update_graphics {} {
     }
     if {$O(forces)} {
         set bs [lmap b $btargets {expr {$b in [::CVDash::Core::biases] ? $b : [continue]}}]
+        if {[catch {bias_forces $bs} all]} {
+            foreach b $bs { _report forces $b $all }
+            set bs {}
+        }
         foreach b $bs {
             set bi [lsearch [::CVDash::Core::biases] $b]
-            if {[catch {bias_forces $b} fv]} { _report forces $b $fv; continue }
-            lassign $fv ids vecs
+            lassign [dict get $all $b] ids vecs
             _arrows $m $ids $vecs [::CVDash::color_id $bi] 1.0 force
         }
     }
@@ -349,11 +374,14 @@ proc ::CVDash::Viz::gradient {c {comp 0}} {
     if {$easy} {
         set vecs [cv colvar $c getgradients]
     } else {
-        set all [cv getatomids]
+        set p 0
+        foreach a [cv getatomids] {
+            if {![info exists pos($a)]} { set pos($a) $p }
+            incr p
+        }
         foreach a $ids {
-            set p [lsearch -exact -integer $all $a]
-            if {$p < 0} { error "atom $a is not among the module's atoms" }
-            lappend map $p
+            if {![info exists pos($a)]} { error "atom $a is not among the module's atoms" }
+            lappend map $pos($a)
         }
         cv resetatomappliedforces
         cv colvar $c resetbiasforce
@@ -372,10 +400,18 @@ proc ::CVDash::Viz::gradient {c {comp 0}} {
     list $ids $vecs
 }
 
-# The forces one bias applies to the atoms: the other biases are switched
-# off for one update, then switched back on.
-proc ::CVDash::Viz::bias_forces {b} {
+# The forces that each of some biases applies to the atoms at the current
+# frame: {bias {atom indices {vector ...}} ...}. For each one the other
+# biases are switched off for one update; a last update puts back the forces
+# of all. A bias that is the only one: the module's forces are its own.
+proc ::CVDash::Viz::bias_forces {names} {
     set bs [::CVDash::Core::biases]
+    set out {}
+    if {![llength $names]} { return $out }
+    ::CVDash::Core::sync_frame
+    if {$names eq $bs && [llength $bs] == 1 && ![catch {cv bias [lindex $bs 0] get apply_force} on] && $on} {
+        return [dict create [lindex $bs 0] [list [cv getatomids] [cv getatomappliedforces]]]
+    }
     set was {}
     foreach x $bs {
         set on 1
@@ -383,16 +419,16 @@ proc ::CVDash::Viz::bias_forces {b} {
         dict set was $x $on
     }
     try {
-        foreach x $bs { catch {cv bias $x set apply_force [expr {$x eq $b}]} }
-        cv update
-        set forces [cv getatomappliedforces]
-        set ids [cv getatomids]
+        foreach b $names {
+            foreach x $bs { catch {cv bias $x set apply_force [expr {$x eq $b}]} }
+            cv update
+            dict set out $b [list [cv getatomids] [cv getatomappliedforces]]
+        }
     } finally {
         dict for {x on} $was { catch {cv bias $x set apply_force $on} }
-        catch {cv update}
-        set ::CVDash::Core::synced {}
+        if {[catch {cv update}]} { set ::CVDash::Core::synced {} }
     }
-    list $ids $forces
+    return $out
 }
 
 # Arrows on atoms: cylinders with a cone. The longest is O(grad_norm) Å, or

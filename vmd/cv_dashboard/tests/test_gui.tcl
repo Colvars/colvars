@@ -151,6 +151,81 @@ set a $::CVDash::GUI::S(win_from)
 ::CVDash::GUI::_release timeline $c [expr {$x + 60}] $y
 check "drag moves them" {$::CVDash::GUI::S(win_from) < $a}
 ::CVDash::GUI::zoom_all
+foreach k {1 2 3} { ::CVDash::Plots::wheel_timeline $c $x $y 120; update }
+set z [list $::CVDash::GUI::S(win_from) $::CVDash::GUI::S(win_to)]
+::CVDash::GUI::_press timeline $c $x $y 0
+set l {}
+foreach dx {40 80 120} { ::CVDash::GUI::_motion timeline $c [expr {$x + $dx}] $y; update; lappend l $::CVDash::GUI::S(win_from) }
+::CVDash::GUI::_release timeline $c [expr {$x + 120}] $y
+update
+check "a drag goes on after each redraw ($l)" {[lindex $l 0] > [lindex $l 1] && [lindex $l 1] > [lindex $l 2]}
+check "   and keeps the number of frames" {abs($::CVDash::GUI::S(win_to) - $::CVDash::GUI::S(win_from) - [lindex $z 1] + [lindex $z 0]) <= 1}
+# off centre, the steps one by one and at once
+set x2 [expr {$x0 + 0.25 * ($x1 - $x0)}]
+::CVDash::GUI::zoom_all; update
+foreach k {1 2 3 4} { ::CVDash::Plots::wheel_timeline $c $x2 $y 120; update }
+set z [list $::CVDash::GUI::S(win_from) $::CVDash::GUI::S(win_to)]
+::CVDash::GUI::zoom_all; update
+set ::ndraw 0
+trace add execution ::CVDash::Plots::draw_timeline enter {incr ::ndraw;#}
+foreach k {1 2 3 4} { ::CVDash::Plots::wheel_timeline $c $x2 $y 120 }
+update
+trace remove execution ::CVDash::Plots::draw_timeline enter {incr ::ndraw;#}
+check "scroll steps at once: one redraw ($::ndraw)" {$::ndraw == 1}
+check "   and the frames of steps one by one ($z)" {$z eq [list $::CVDash::GUI::S(win_from) $::CVDash::GUI::S(win_to)]}
+#--- the values of the table: from the series; F5: from the module
+cvdash -quiet 1
+update
+animate goto 20; after 200; update
+set tv .cvdash.pw.left.cvs.tf.t
+proc visit {f g} { foreach x [list $f $g] { animate goto $x; update; after 200; update } }
+set v0 [$tv set c:d1 now]
+set s [atomselect $m "index 4" frame 20]; set p0 [$s get {x y z}]
+$s moveby {25 0 0}
+visit 21 20
+check "atoms moved by hand: the table shows the series" {[$tv set c:d1 now] eq $v0}
+::CVDash::GUI::refresh_all; update
+set v1 [$tv set c:d1 now]
+check "   F5: the module's value ($v0, $v1)" {$v1 ne $v0 && [near $v1 [measure bond {4 199} molid $m frame 20] 1e-3]}
+visit 21 20
+check "   the series again after a change of frame" {[$tv set c:d1 now] eq $v0}
+set ::CVDash::GUI::S(series_values) 0
+::CVDash::GUI::_source_changed
+visit 21 20
+check "   the option off: the module's at every frame" {[$tv set c:d1 now] eq $v1}
+set ::CVDash::GUI::S(series_values) 1
+$s set {x y z} $p0; $s delete
+::CVDash::GUI::_source_changed
+#--- tables filled again: one redraw; a new selection is still drawn
+::CVDash::GUI::show_tab timeline; after 80; update
+set ::ndraw 0
+trace add execution ::CVDash::Plots::draw_timeline enter {incr ::ndraw;#}
+::CVDash::GUI::select_colvars {ang}; after 80; update; after 80; update
+check "a selection is drawn ($::ndraw)" {$::ndraw == 1}
+set ::ndraw 0
+::CVDash::GUI::series_changed; after 80; update; after 80; update
+check "new series: one redraw ($::ndraw)" {$::ndraw == 1}
+trace remove execution ::CVDash::Plots::draw_timeline enter {incr ::ndraw;#}
+#--- slow 3D graphics wait for the frame to stay
+::CVDash::GUI::select_colvars {d1}; after 80; update; after 80; update
+cvdash view grads on
+update
+set ::CVDash::Viz::slow -1
+set ::nviz 0
+trace add execution ::CVDash::Viz::_update_graphics enter {incr ::nviz;#}
+foreach f {30 31 32 33} { animate goto $f; update; after 20; update }
+set n1 $::nviz
+after 400; update
+check "slow 3D graphics: drawn once the frame stays ($n1, $::nviz)" {$n1 == 0 && $::nviz == 1}
+animate goto 34
+::CVDash::Viz::flush
+check "   or before rendering" {$::nviz == 2}
+trace remove execution ::CVDash::Viz::_update_graphics enter {incr ::nviz;#}
+set ::CVDash::Viz::slow 50
+cvdash view clear
+::CVDash::GUI::select_colvars {d1}; after 80; update
+check "the plot fonts stay in use" {[winfo exists .cvdash_fonts] && ![winfo ismapped .cvdash_fonts]}
+::CVDash::GUI::zoom_all
 check "double-click: all frames" {$::CVDash::GUI::S(win_from) eq ""}
 ::CVDash::GUI::show_tab dist
 update
@@ -525,6 +600,59 @@ set ::CVDash::GUI::S(show_left) 0
 ::CVDash::GUI::panels_changed
 update
 check "the left panel hidden" {![winfo ismapped .cvdash.pw.left]}
+
+# statistics that take time: the table's a few rows at a time, the
+# autocorrelation time after the plots (the same text in the end)
+set T .cvdash.pw.left.cvs.tf.t
+proc table_stats {} { global T; lmap it [concat [$T children {}] [concat {*}[lmap p [$T children {}] {$T children $p}]]] {list $it [$T set $it mean] [$T set $it sd]} }
+array unset ::CVDash::Core::info_cache stats,*
+::CVDash::GUI::update_stats; nap 300
+set all [table_stats]
+rename ::CVDash::Stats::mean_sd ::CVDash::Stats::real_mean_sd
+proc ::CVDash::Stats::mean_sd {args} { after 30; ::CVDash::Stats::real_mean_sd {*}$args }
+array unset ::CVDash::Core::info_cache stats,*
+set t0 [clock milliseconds]
+::CVDash::GUI::update_stats
+set dt [expr {[clock milliseconds] - $t0}]
+set nw [llength [lsearch -all [table_stats] *…*]]
+check "slow statistics: the first rows at once, the others later ($dt ms, $nw waiting)" {$nw > 0 && $dt < 150}
+::CVDash::GUI::populate
+set t0 [clock milliseconds]
+while {[clock milliseconds] - $t0 < 8000 && [lsearch [table_stats] *…*] >= 0} { nap 20 }
+check "   the table filled again meanwhile: complete, the same values" {[table_stats] eq $all}
+rename ::CVDash::Stats::mean_sd ""
+rename ::CVDash::Stats::real_mean_sd ::CVDash::Stats::mean_sd
+
+set keep $::CVDash::Core::analysis
+set a $keep
+set rep [expr {3000 / [llength [dict get $a frames]] + 1}]
+dict set a frames [concat {*}[lrepeat $rep [dict get $a frames]]]
+foreach id [dict get $a ids] { dict set a data $id [concat {*}[lrepeat $rep [dict get $a data $id]]] }
+set nat $::CVDash::Stats::native
+set ::CVDash::Stats::native 0
+::CVDash::Core::publish $a
+::CVDash::GUI::select_colvars {}; update
+$T selection set c:d1
+::CVDash::GUI::_selection_changed
+set s1 $::CVDash::GUI::S(status)
+check "long series: the status line without the autocorrelation time first ($s1)" {[string match "*mean*autocorrelation time …*" $s1]}
+nap 1500
+set s2 $::CVDash::GUI::S(status)
+check "   then with it ($s2)" {$s2 eq [::CVDash::GUI::_column_summary d1 0] && [string match "*effective samples*" $s2]}
+::CVDash::Core::publish $a
+::CVDash::GUI::_selection_changed
+::CVDash::GUI::status "something else"
+nap 1000
+check "   not over another message" {$::CVDash::GUI::S(status) eq "something else"}
+::CVDash::Core::publish $a
+::CVDash::GUI::_selection_changed
+$T selection set {}; ::CVDash::GUI::_selection_changed
+nap 500
+check "   not computed once another row is selected" {[array names ::CVDash::Core::info_cache stats,tau,*] eq ""}
+::CVDash::Core::publish $keep
+$T selection set c:d1; ::CVDash::GUI::_selection_changed
+check "short series: at once" {[string match "*effective samples*" $::CVDash::GUI::S(status)]}
+set ::CVDash::Stats::native $nat
 
 check "no unexpected dialogs" {[llength [lsearch -all -inline -not -glob $::dialogs {*Delete*}]] <= 3}
 puts "dialogs: $::dialogs"

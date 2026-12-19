@@ -8,7 +8,7 @@ namespace eval ::CVDash::GUI {
     # (a session file is data: every value is checked before it is used).
     variable session_keys {
         first {int 0 1e12}  last {int -1 1e12}  step {int 1 1e12}  dt {num 0 1e12}
-        auto_compute bool  track_frame bool  tab tab
+        auto_compute bool  track_frame bool  series_values bool  tab tab
         x_axis {one frame time}  tl_mode {one auto overlay stacked}  tl_avg {one 0 5 11 25 51 101}
         tl_restraints bool  tl_unwrap bool
         dist_show {one density counts pmf}  dist_bins {one auto 20 40 60 100}  dist_T {num 1 1e5}
