@@ -154,15 +154,15 @@ proc ::CVDash::Stats::histogram {xs nb lo hi {periodic 0} {period 360.0}} {
     return $c
 }
 
-# A number of bins for n samples (Freedman–Diaconis, between 10 and 120).
+# A number of bins for n samples (Freedman–Diaconis, between 20 and 120).
 proc ::CVDash::Stats::auto_bins {xs lo hi} {
     set n [llength $xs]
-    if {$n < 4} { return 10 }
+    if {$n < 4} { return 20 }
     set s [lsort -real $xs]
     set iqr [expr {[quantile $s 0.75] - [quantile $s 0.25]}]
-    if {$iqr <= 0} { return [expr {min(120, max(10, int(sqrt($n))))}] }
+    if {$iqr <= 0} { return [expr {min(120, max(20, int(sqrt($n))))}] }
     set h [expr {2.0 * $iqr / pow($n, 1.0 / 3)}]
-    expr {max(10, min(120, int(ceil(($hi - $lo) / $h))))}
+    expr {max(20, min(120, int(ceil(($hi - $lo) / $h))))}
 }
 
 # Probability density of counts (bins of width w).
