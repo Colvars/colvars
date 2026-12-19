@@ -115,6 +115,20 @@ CVSCRIPT(cv_bias,
          return COLVARS_OK;
          )
 
+CVSCRIPT(cv_buildfeatures,
+         "Get the list of optional features available in this build of Colvars\n"
+         "features : sequence of strings - Features (e.g. lepton, tcl, torch, cuda)",
+         0, 0,
+         "",
+         std::string result;
+         for (std::string const &feature : colvarmodule::build_features()) {
+           if (result.size()) result += " ";
+           result += feature;
+         }
+         script->set_result_str(result);
+         return COLVARS_OK;
+         )
+
 CVSCRIPT(cv_colvar,
          "Prefix for colvar-specific commands",
          0, 0,
