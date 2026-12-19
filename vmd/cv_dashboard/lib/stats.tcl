@@ -379,6 +379,7 @@ namespace eval ::CVDash::Stats {
     variable cost_fft 350.0     ;# ns per point and level (periodic: 1.4 times)
     variable native 0           ;# the compiled backend is used
     variable native_note "not loaded"
+    variable native_version 1.0 ;# (the version of the package cvdash_native it knows)
 }
 
 # Whether the compiled backend is used and has a command (a library built
@@ -396,29 +397,44 @@ proc ::CVDash::Stats::_dot {a b} {
     vecdot $a $b
 }
 
-# The compiled backend: native/cvdash_native-<os>-<machine>.<ext>,
-# built from native/ (see its CMakeLists.txt). Used when it loads and gives
-# the sums of the Tcl code on a test series; CVDASH_NATIVE=0 turns it off.
+# The compiled backend: native/cvdash_native-<os>-<machine>.<ext> when it
+# was built by hand (see native/CMakeLists.txt), else the package
+# cvdash_native installed with VMD's plugins (see the Makefile). Used when
+# it loads, has exactly the version expected here and gives the sums of the
+# Tcl code on a test series; CVDASH_NATIVE=0 turns it off.
 # native_note: why it is not used ("" when it is).
 proc ::CVDash::Stats::_load_native {} {
-    variable native; variable native_note
+    variable native; variable native_note; variable native_version
     set native 0
     if {[info exists ::env(CVDASH_NATIVE)] && [string is false -strict $::env(CVDASH_NATIVE)]} {
         set native_note "turned off (CVDASH_NATIVE)"
         return 0
     }
-    set plat "$::tcl_platform(os)-$::tcl_platform(machine)"
+    set plat [string map {" " ""} "$::tcl_platform(os)-$::tcl_platform(machine)"]
     if {![llength [info commands ::cvdash_native::acov]]} {
         set f [file join [file dirname $::CVDash::libdir] native cvdash_native-$plat[info sharedlibextension]]
-        if {![file exists $f]} { set native_note "not built for $plat"; return 0 }
-        if {[catch {load $f Cvdash_native} err]} {
-            if {[string match "*Team ID*" $err]} {
+        if {[file exists $f]} {
+            set bad [catch {load $f Cvdash_native} err]
+        } else {
+            set bad [catch {package require -exact cvdash_native $native_version} err]
+        }
+        if {$bad} {
+            if {[string match "can't find package*" $err]} {
+                set others [lsearch -all -inline -not -exact [package versions cvdash_native] $native_version]
+                set native_note [expr {[llength $others] ?
+                    "version $native_version not installed (found: [join $others {, }])" : "not installed for $plat"}]
+            } elseif {[string match "*Team ID*" $err]} {
                 set native_note "refused by macOS: this VMD's code signature allows only its own libraries"
             } else {
                 set native_note "not loadable: [string range [lindex [split $err \n] 0] 0 160]"
             }
             return 0
         }
+    }
+    set v [package provide cvdash_native]
+    if {$v ne $native_version} {
+        set native_note "of another version ($v, not $native_version)"
+        return 0
     }
     foreach per {0 1} {
         set xs {}

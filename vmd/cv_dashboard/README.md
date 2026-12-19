@@ -115,12 +115,13 @@ from the Colvars tree.
 Figures in formats other than EPS need Ghostscript, and movies need ffmpeg.
 
 Autocorrelations, plot lines and running means are computed in Tcl, or much faster by a small C++
-extension of Tcl, with the same results. To build it, with CMake and the headers and stubs library of
-Tcl 8.6 (e.g. the package `tcl8.6-dev`):
+extension of Tcl, with the same results. It is built with VMD's plugins, as the package `cvdash_native`
+(`plugins/<ARCH>/tcl/cvdash_native1.0`). To build it by hand, with CMake and the headers and stubs library
+of Tcl 8.6 (e.g. the package `tcl8.6-dev`):
 ```
 cmake -S native -B native/build && cmake --build native/build
 ```
-before installing the Dashboard. `cvdash info` says whether it is used and, if not, why.
+before installing the Dashboard with `Makefile.local`. `cvdash info` says whether it is used and, if not, why.
 `CVDASH_NATIVE=0` in the environment turns it off.
 
 See `DEVELOPERS.md` for the design of the code and its tests.

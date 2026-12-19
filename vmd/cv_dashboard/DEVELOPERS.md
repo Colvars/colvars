@@ -46,6 +46,15 @@ The Dashboard follows the principles of Diego Gomes's plugins DihedralView and D
   the values of a frame from the series when they have it, without updating the
   module; bursts of events make one redraw; 3D arrows that take more than 50 ms
   to draw wait for VMD to stay on a frame.
+- **The compiled backend is optional: slower without it, never wrong with it.**
+  It is a Tcl package of its own, `cvdash_native`, built with VMD's plugins
+  (`Makefile`, target `dynlibs`) and installed in `plugins/<ARCH>/tcl`, as
+  the dashboard itself is the same on every platform (`plugins/noarch/tcl`).
+  For development, a library built by hand in `native/` (`CMakeLists.txt`) is
+  used first. Each of its functions has a Tcl equivalent giving the same
+  numbers. The dashboard asks for exactly the version it knows
+  (`Stats::native_version`; increase it when a function changes), and tests
+  the library when it loads it; `cvdash info` says why it is not used.
 
 And, as in the original dashboard, **the module interprets the
 configuration, the dashboard does not.** It only splits the text into its
