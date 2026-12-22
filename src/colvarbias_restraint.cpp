@@ -197,6 +197,9 @@ int colvarbias_restraint_moving::init(std::string const &conf)
 
   if (b_chg_centers || b_chg_force_k || b_chg_walls) {
 
+    // The energy is not conserved, and other biases may need to know it (e.g. TI estimators)
+    enable(f_cvb_time_dependent);
+
     first_step = cvmodule->step_absolute();
 
     cvmodule->log("Initial step for restraint change: " + cvm::to_str(first_step) + "\n");

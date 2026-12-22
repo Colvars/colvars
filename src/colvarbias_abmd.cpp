@@ -29,6 +29,8 @@ int colvarbias_abmd::init(std::string const &conf)
   if (err != COLVARS_OK) return err;
 
   enable(f_cvb_apply_force);
+  // The restraint follows the variable as it moves towards the target
+  enable(f_cvb_history_dependent);
 
   if (num_variables() != 1) {
     return cvmodule->error("ABMD requires exactly one collective variable.\n", COLVARS_INPUT_ERROR);

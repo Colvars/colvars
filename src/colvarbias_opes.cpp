@@ -75,6 +75,7 @@ colvarbias_opes::colvarbias_opes(colvarmodule *cvmodule_in, char const *key):
 int colvarbias_opes::init(const std::string& conf) {
   int error_code = colvarbias::init(conf);
   enable(f_cvb_scalar_variables);
+  enable(f_cvb_history_dependent);
   get_keyval_feature(this, conf, "applyBias", f_cvb_apply_force, true);
   m_temperature = cvmodule->proxy->target_temperature();
   m_kbt = m_temperature * cvmodule->proxy->boltzmann();
