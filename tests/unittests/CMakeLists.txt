@@ -14,6 +14,7 @@ set(UNIT_TESTS
   ui_estimator
   external_param_boundaries
   restraint_init_errors
+  step_zero_restart
 )
 if(COLVARS_LEPTON)
   list(APPEND UNIT_TESTS periodic_custom_function)

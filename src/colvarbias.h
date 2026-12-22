@@ -321,6 +321,10 @@ protected:
   /// \brief Step number read from the last state file
   cvm::step_number         state_file_step;
 
+  /// \brief Whether a state was loaded for this bias: if so, step zero of the run repeats the last
+  /// step of the previous one, whose data are already in that state (see stepZeroData)
+  bool                     state_loaded = false;
+
   /// Flag used to tell if the state string being read is for this bias
   bool matching_state;
 

@@ -393,11 +393,15 @@ int colvarbias::update()
 bool colvarbias::can_accumulate_data()
 {
   colvarproxy *proxy = cvmodule->proxy;
-  if (((cvmodule->step_relative() > 0) && !proxy->simulation_continuing()) ||
-      is_enabled(f_cvb_step_zero_data)) {
+  if (proxy->simulation_continuing()) {
+    // This step was already computed (e.g. at the start of a new "run" command)
+    return false;
+  }
+  if (cvmodule->step_relative() > 0) {
     return true;
   }
-  return false;
+  // After a restart, step zero is the last step of the previous run, which is in the state already
+  return is_enabled(f_cvb_step_zero_data) && !state_loaded;
 }
 
 
@@ -654,6 +658,7 @@ template <typename IST> IST & colvarbias::read_state_template_(IST &is, colvarmo
     }
   }
 
+  state_loaded = true;
   cvmodule_in->log("Restarted " + bias_type + " bias \"" + name + "\" with step number " +
            cvm::to_str(state_file_step) + ".\n");
 
@@ -948,7 +953,8 @@ int colvarbias_ti::update_system_forces(std::vector<colvarvalue> const
              (*subtract_forces)[i] : previous_colvar_forces[i]);
         }
       }
-      if (cvmodule->step_relative() > 0 || is_enabled(f_cvb_step_zero_data)) {
+      // (after a restart, step zero repeats the last step of the previous run, already counted)
+      if (cvmodule->step_relative() > 0 || (is_enabled(f_cvb_step_zero_data) && !state_loaded)) {
         if (cvm::debug()) {
           cvmodule->log("Accumulating TI forces for bias \"" + name + "\".\n");
         }

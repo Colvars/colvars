@@ -5664,6 +5664,7 @@ All biasing and analysis methods implemented recognize the following options:
     This option is meaningful for biases that record and accumulate data during a simulation, such as ABF (\ref{sec:colvarbias_abf}), metadynamics (\ref{sec:colvarbias_meta}), histograms (\ref{sec:colvarbias_histogram}) and in general any bias that accumulates free-energy samples with thermodynamic integration, or TI (\ref{sec:colvarbias_ti}).
     % TODO: unclear how to handle ALB at the moment
     When this option is disabled (default), data will only be recorded into the bias after the first coordinate update: this is generally the correct choice in simulation runs.
+    When the bias continues from a state file, step 0 is the last step of the previous run, whose data are already in that state: they are not recorded a second time.
     Biasing energy and forces will always be computed for all active biases, regardless of this option.
     \cvnamdonly{Note that in some cases the bias may require data from previous simulation steps: for example, TI requires total atomic forces (see \refkey{outputTotalForce}{colvar|outputTotalForce}) which are only available at the following step in NAMD; turning on this flag in those cases will raise an error.}
   }
