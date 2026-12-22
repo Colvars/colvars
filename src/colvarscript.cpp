@@ -540,7 +540,8 @@ int colvarscript::proc_features(colvardeps *obj,
     colvardeps::feature *f = NULL;
     int fid = 0;
     for (fid = 0; fid < int(features.size()); fid++) {
-      if (features[fid]->description ==
+      // Case-insensitive: some names have capitals (e.g. "Langevin_dynamics")
+      if (colvarparse::to_lower_cppstr(features[fid]->description) ==
           colvarparse::to_lower_cppstr(req_feature)) {
         f = features[fid];
         break;
