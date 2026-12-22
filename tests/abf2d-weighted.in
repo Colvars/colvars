@@ -1,0 +1,10 @@
+# Weighted Poisson integration of the 2D PMF, from synthetic gradients and sample counts
+abf {
+    colvars        phi2 phi3
+    grid {
+        widths 30.0 30.0
+    }
+    fullSamples    2
+    inputPrefix    abf_input/phi2-phi3
+    integrateWeighted on
+}

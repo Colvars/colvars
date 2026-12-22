@@ -1,0 +1,12 @@
+# Single replica: tests the file-based communication setup without MPI
+metadynamics {
+    colvars        one
+    hillWeight     0.1
+    hillWidth      2.0
+    newHillFrequency 1
+    multipleReplicas on
+    replicaID      r1
+    replicasRegistry distance-grid_metadynamics-replicas/replicas.registry.txt
+    replicaUpdateFrequency 2
+    writePartialFreeEnergyFile on
+}

@@ -1,0 +1,8 @@
+# ABF with a capped biasing force and hidden Jacobian, from recorded gradients
+abf {
+    colvars one
+    fullSamples 2
+    inputPrefix abf_input/distance-grid
+    maxForce 0.5
+    hideJacobian on
+}
