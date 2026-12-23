@@ -342,7 +342,7 @@ def test_inactive_calls(device):
 
 
 def test_errors():
-    with pytest.raises(ColvarsError, match="(?i)keyword|colvar"):
+    with pytest.raises(ColvarsError, match="no valid components"):
         Colvars("colvar { nonsense }", masses=MASSES)
     with pytest.raises(ColvarsError, match="5 atoms"):
         Colvars("colvar {\n distance {\n group1 { atomNumbers 9 }\n group2 { atomNumbers 1 }\n }\n}",
