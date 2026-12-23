@@ -953,8 +953,8 @@ int colvarbias_ti::update_system_forces(std::vector<colvarvalue> const
              (*subtract_forces)[i] : previous_colvar_forces[i]);
         }
       }
-      // (after a restart, step zero repeats the last step of the previous run, already counted)
-      if (cvmodule->step_relative() > 0 || (is_enabled(f_cvb_step_zero_data) && !state_loaded)) {
+      // Same policy as other biases (stepZeroData, restarts, repeated steps)
+      if (can_accumulate_data()) {
         if (cvm::debug()) {
           cvmodule->log("Accumulating TI forces for bias \"" + name + "\".\n");
         }
