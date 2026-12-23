@@ -7,12 +7,17 @@ forces of the atoms used by Colvars are copied.
 
 ## Installation
 
+In an environment where JAX is installed, from the root of the Colvars repository:
+
 ```
-pip install ./jax        # from the root of the Colvars repository
+pip install scikit-build-core
+pip install --no-build-isolation ./jax
 ```
 
-This builds Colvars and the interface against the headers of `jaxlib`; neither CUDA headers nor
-`nvcc` are needed. To include Lepton (for `customFunction`), give the path of its source code:
+This builds Colvars and the interface against the headers of the installed `jaxlib`; neither CUDA
+headers nor `nvcc` are needed. Without `--no-build-isolation`, pip would build them with the newest
+`jaxlib`, and an older one refuses to load the result (an error about the XLA FFI API version).
+With uv, use `extra-build-dependencies` with `match-runtime = true` for `jaxlib`. To include Lepton (for `customFunction`), give the path of its source code:
 `--config-settings=cmake.define.LEPTON_DIR=<openmm>/libraries/lepton`.
 
 ## Use
@@ -56,7 +61,7 @@ loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colv
 - **Errors** on a GPU cannot interrupt the loop: the forces become NaN, and `cv.check()` raises the
   error.
 - **Restarts**: save `cv.state()` with the state of the dynamics, and give it to `cv.load_state()`.
-  The first call must then repeat the step that was saved. ABF counts that sample a second time.
+  The first call must then repeat the step that was saved, whose data biases do not record again.
 - On a GPU, a thread polls for the requests of Colvars, and keeps one CPU core busy during the MD
   loop. Set `COLVARS_JAX_HOST_FUNC=1` to use CUDA host functions instead: the core is then free,
   but each step takes 0.1 to 0.2 ms more.
