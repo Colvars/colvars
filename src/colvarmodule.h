@@ -314,6 +314,13 @@ public:
     return it;
   }
 
+  /// \brief Whether the current evaluation is a new point of the trajectory
+  ///
+  /// False if the engine repeats a step that was already computed, e.g. at the
+  /// start of a new "run" command. Biases record data only from new points;
+  /// each bias adds its own rules for step zero (colvarbias::can_accumulate_data()).
+  bool evaluating_new_step() const;
+
   bool binary_restart;
 
   /// \brief Finite difference step size (if there is no dynamics, or
