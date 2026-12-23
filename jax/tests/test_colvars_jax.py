@@ -295,6 +295,31 @@ metadynamics {
     np.testing.assert_allclose(run(second, range(30, 60))[1:], full[31:], rtol=1e-10, atol=1e-14)
 
 
+@pytest.mark.parametrize("step_zero", ["off", "on"])
+def test_abf_restart_counts(device, tmp_path, step_zero):
+    """ABF counts each step once across a restart, including the repeated one (stepZeroData)."""
+    config = distance() + f"abf {{\n  colvars d\n  fullSamples 1\n  stepZeroData {step_zero}\n}}\n"
+    path = np.cumsum(np.random.default_rng(2).normal(scale=0.02, size=(40, 5, 3)), axis=0) + X0
+    total = np.random.default_rng(3).normal(size=(40, 5, 3))
+
+    def run(name, steps, state=None):
+        cv = Colvars(config, masses=MASSES, output_prefix=tmp_path / name, log_file=tmp_path / f"{name}.log")
+        if state is not None:
+            cv.load_state(state)
+        evaluate = jax.jit(lambda x, f, i: cv.forces(x, f, step=i))
+        for i in steps:
+            jax.block_until_ready(evaluate(jnp.asarray(path[i]), jnp.asarray(total[i]), i))
+        cv.check()
+        cv.write_output()
+        return cv, np.loadtxt(tmp_path / f"{name}.count")[:, 1]
+
+    _, full = run("full", range(40))
+    first, _ = run("first", range(21))
+    _, rest = run("rest", range(20, 40), first.state())
+    assert full.sum() == (40 if step_zero == "on" else 39)
+    np.testing.assert_array_equal(rest, full)
+
+
 def test_wrapped_start(device):
     """Atoms that are wrapped at the first step, with reference positions."""
     box, x = 12.0, X0 - 0.5  # atoms 1 and 2 are on two sides of the boundary
