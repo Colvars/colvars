@@ -108,4 +108,6 @@ COLVARS_JAX_LIBRARY=$PWD/jax/build/libcolvars_jax.so python -m pytest jax/tests
 ```
 
 The tests run on the CPU, and on the GPU if there is one. They include some of the library's
-reference tests. `benchmarks/call_overhead.py` measures the time taken by the call itself.
+reference tests. With `--full`, they also compute the free energy of a double well with ABF and
+well-tempered metadynamics (about 1.5 min). `benchmarks/call_overhead.py` measures the time taken
+by the call itself.

@@ -30,3 +30,20 @@ def _devices():
 def device(request):
     with jax.default_device(request.param):
         yield request.param
+
+
+def pytest_addoption(parser):
+    parser.addoption("--full", action="store_true", help="also run the tests marked slow")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: long test, run only with --full")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--full"):
+        return
+    skip = pytest.mark.skip(reason="slow test: run with --full")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)

@@ -47,4 +47,4 @@ jobs:
       - name: Run tests
         env:
           COLVARS_JAX_INSTALLED: "1"
-        run: python -m pytest jax/tests -v
+        run: python -m pytest jax/tests -v --full
