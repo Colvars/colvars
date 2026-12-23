@@ -1,7 +1,8 @@
 // -*- c++ -*-
 
 // After a restart, step zero repeats the last step of the previous run: biases with stepZeroData
-// must not count its data a second time. Also checks the time_dependent feature of moving
+// must not count its data a second time, nor those of a step repeated within a run (e.g. at the
+// start of a new "run" command in NAMD). Also checks the time_dependent feature of moving
 // restraints, which tells other objects that the energy is not conserved.
 
 #include <fstream>
@@ -74,6 +75,12 @@ harmonic {
   targetNumSteps 100
 }
 )";
+
+/// Stub proxy that can mark a step as a repetition of the previous one
+class repeating_proxy : public colvarproxy_stub {
+public:
+  void set_continuing(bool flag) { b_simulation_continuing = flag; }
+};
 
 /// Run steps first to last (included), at positions that depend only on the step
 void run(colvarproxy_stub &proxy, int first, int last)
@@ -170,6 +177,28 @@ void check_restart(std::string const &name, std::string const &config,
   }
 }
 
+/// Steps 0-20, with step 10 computed twice as a continuation (as NAMD does at the start of a new
+/// "run" command): the counts must be those of a single pass
+void check_repeated_step(std::string const &name, std::string const &config,
+                         std::vector<std::string> const &files)
+{
+  repeating_proxy proxy;
+  proxy.set_unit_system("real", false);
+  proxy.set_output_prefix("step_zero_restart_" + name + "_repeated");
+  proxy.cvmodule->setup_output();
+  report(proxy.cvmodule->read_config_string(config) == COLVARS_OK, name + ": configuration");
+  run(proxy, 0, 10);
+  proxy.set_continuing(true);
+  run(proxy, 10, 10);
+  proxy.set_continuing(false);
+  run(proxy, 11, 20);
+  std::vector<double> const counts = write_counts(proxy, files);
+  for (size_t i = 0; i < files.size(); i++) {
+    std::cout << "  " << files[i] << " (step 10 computed twice): " << counts[i] << '\n';
+    report(counts[i] == 21.0, name + ": " + files[i] + " counts a repeated step once");
+  }
+}
+
 } // namespace
 
 
@@ -177,6 +206,8 @@ int main()
 {
   check_restart("abf", abf_histogram, {".count", ".hist.dat"});
   check_restart("ti", ti, {".ti.ti.count"});
+  check_repeated_step("abf", abf_histogram, {".count", ".hist.dat"});
+  check_repeated_step("ti", ti, {".ti.ti.count"});
 
   {
     colvarproxy_stub proxy;
