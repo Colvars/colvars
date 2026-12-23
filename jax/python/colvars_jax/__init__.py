@@ -20,7 +20,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-__all__ = ["Colvars", "ColvarsError"]
+__all__ = ["Colvars", "ColvarsError", "__version__"]
+
+try:
+    from importlib.metadata import PackageNotFoundError, version as _version
+    __version__ = _version("colvars-jax")
+except PackageNotFoundError:   # source tree, not installed
+    __version__ = "unknown"
 
 _TARGET = "colvars_jax_step"
 _HEADER = 11
