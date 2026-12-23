@@ -188,7 +188,9 @@ void check_repeated_step(std::string const &name, std::string const &config,
   proxy.cvmodule->setup_output();
   report(proxy.cvmodule->read_config_string(config) == COLVARS_OK, name + ": configuration");
   run(proxy, 0, 10);
+  report(proxy.cvmodule->evaluating_new_step(), name + ": a normal step is new");
   proxy.set_continuing(true);
+  report(!proxy.cvmodule->evaluating_new_step(), name + ": a continuing step is not new");
   run(proxy, 10, 10);
   proxy.set_continuing(false);
   run(proxy, 11, 20);

@@ -951,6 +951,12 @@ cvm::real colvarmodule::energy_difference(std::string const &bias_name,
 }
 
 
+bool colvarmodule::evaluating_new_step() const
+{
+  return !proxy->simulation_continuing();
+}
+
+
 int colvarmodule::calc()
 {
   try {

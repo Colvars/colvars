@@ -62,8 +62,11 @@ public:
   /// Some implementations may use calc_energy() and calc_forces()
   virtual int update();
 
-  /// Returns true if the current step represent a valid increment, whose data
-  /// can be recorded (as opposed to e.g. a continuation step from a restart)
+  /// \brief Whether this bias records data (samples, hills...) from the current evaluation
+  ///
+  /// Only from new points of the trajectory (colvarmodule::evaluating_new_step()).
+  /// Step zero is recorded only with stepZeroData, and not after this bias has
+  /// loaded a state, since that step is then the last one of the previous run.
   virtual bool can_accumulate_data();
 
   /// Compute the energy of the bias
