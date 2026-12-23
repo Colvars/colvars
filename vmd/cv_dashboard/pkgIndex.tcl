@@ -16,4 +16,4 @@ close $version_file
 # Convert to Tcl-style package version number
 set CV_DASHBOARD_TCL_VERSION [string map { "-" "." } $CV_DASHBOARD_VERSION]
 
-package ifneeded cv_dashboard $CV_DASHBOARD_TCL_VERSION "set env(CV_DASHBOARD_DIR) [list $dir]; [list source [file join $dir cv_dashboard.tcl]]"
+package ifneeded cv_dashboard $CV_DASHBOARD_TCL_VERSION [list source -encoding utf-8 [file join $dir cv_dashboard.tcl]]
