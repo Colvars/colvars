@@ -44,7 +44,9 @@ cv.write_output()
 ```
 
 `cv.forces(position, force, box, step, active)` is the function under `wrap_force()`, for other MD
-loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colvar phi value`.
+loops. `cv.colvar_value("phi")` gives the value of a variable at the last step, and
+`cv.script("colvar", "phi", "value")` runs any scripting command, here `cv colvar phi value`.
+`colvars_jax.colvars_version` is the version of the Colvars library.
 
 - **Units** are those of `metal`: Å, eV, amu and K, with the time step in fs.
 - **Positions** are Cartesian. Give `reference_positions` with whole molecules if those of the MD
@@ -65,6 +67,8 @@ loops. `cv.script("colvar", "phi", "value")` runs the scripting command `cv colv
   error.
 - **Restarts**: save `cv.state()` with the state of the dynamics, and give it to `cv.load_state()`.
   The first call must then repeat the step that was saved, whose data biases do not record again.
+  `cv.load_state()` also reads a `.colvars.state` file, e.g. to continue the biases of a run made
+  with another engine.
 - On a GPU, a thread polls for the requests of Colvars, and keeps one CPU core busy during the MD
   loop. Set `COLVARS_JAX_HOST_FUNC=1` to use CUDA host functions instead: the core is then free,
   but each step takes 0.1 to 0.2 ms more.
@@ -102,6 +106,14 @@ for first in range(1, 100001, 1000):
 `jnp.where` is used rather than `jax.lax.cond`, for which a GPU would wait for the CPU at each step.
 
 Not supported yet: several GPUs, AMD GPUs, multiple replicas.
+
+### API stability
+
+The names documented here (`Colvars` and its arguments, `forces`, `forces_and_strain`,
+`wrap_force`, `run_cycle`, `colvar_value`, `script`, `state`, `load_state`, `check`, `write_output`,
+`energy`, `step`, `atom_ids`, `ColvarsError`, `colvars_version`) are meant to stay, although they
+may still change before version 1.0. Names starting with an underscore and the C functions of the
+library are internal.
 
 ## Development
 

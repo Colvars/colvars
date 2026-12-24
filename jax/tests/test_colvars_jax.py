@@ -295,6 +295,29 @@ metadynamics {
     np.testing.assert_allclose(run(second, range(30, 60))[1:], full[31:], rtol=1e-10, atol=1e-14)
 
 
+@pytest.mark.parametrize("form", ["text", "binary"])
+def test_restart_from_state_file(tmp_path, form):
+    """A state file, as written by any engine, continues the biases like state()."""
+    config = distance() + "metadynamics {\n  colvars d\n  hillWeight 0.01\n  hillWidth 2.0\n  newHillFrequency 5\n}\n"
+    path = np.cumsum(np.random.default_rng(4).normal(scale=0.1, size=(40, 5, 3)), axis=0) + X0
+
+    def run(cv, steps):
+        evaluate = jax.jit(lambda x, i: cv.forces(x, jnp.zeros_like(x), step=i))
+        return [np.asarray(evaluate(jnp.asarray(path[i]), i)[0]) for i in steps]
+
+    full = run(Colvars(config, masses=MASSES), range(40))
+    first = Colvars(config, masses=MASSES)
+    run(first, range(21))
+    if form == "text":
+        (tmp_path / "saved.colvars.state").write_text(first.script("savetostring"))
+    else:
+        (tmp_path / "saved.colvars.state").write_bytes(first.state()["colvars_state"].tobytes())
+    second = Colvars(config, masses=MASSES)
+    second.load_state(tmp_path / "saved.colvars.state")
+    assert second.step == 20
+    np.testing.assert_allclose(run(second, range(20, 40))[1:], full[21:], rtol=1e-10, atol=1e-14)
+
+
 @pytest.mark.parametrize("step_zero", ["off", "on"])
 def test_abf_restart_counts(device, tmp_path, step_zero):
     """ABF counts each step once across a restart, including the repeated one (stepZeroData)."""
@@ -351,6 +374,32 @@ def test_errors():
     with pytest.raises(ColvarsError):
         cv.script("colvar", "missing", "value")
     cv.check()
+
+
+def test_colvar_value():
+    """A float for a scalar variable, an array for a vector."""
+    config = distance() + """
+colvar {
+  name v
+  distanceVec {
+    group1 { atomNumbers 1 2 }
+    group2 { atomNumbers 4 }
+  }
+}
+"""
+    cv = Colvars(config, masses=MASSES)
+    cv.forces(jnp.asarray(X0), jnp.zeros_like(jnp.asarray(X0)))
+    com = (MASSES[:2, None] * X0[:2]).sum(0) / MASSES[:2].sum()
+    d = cv.colvar_value("d")
+    assert isinstance(d, float) and d == pytest.approx(np.linalg.norm(X0[3] - com), rel=1e-10)
+    np.testing.assert_allclose(cv.colvar_value("v"), X0[3] - com, rtol=1e-10)
+
+
+def test_colvars_version():
+    import re
+    import colvars_jax
+    header = (Path(__file__).resolve().parents[2] / "src" / "colvars_version.h").read_text()
+    assert colvars_jax.colvars_version == re.search(r'COLVARS_VERSION "([^"]+)"', header).group(1)
 
 
 def test_custom_function():

@@ -356,6 +356,13 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(colvars_jax_step_cuda, step_cuda,
 
 extern "C" {
 
+/// Version of the Colvars library, e.g. "2026-12-23"
+char const *colvars_jax_colvars_version()
+{
+  return COLVARS_VERSION;
+}
+
+
 std::int64_t colvars_jax_create(std::int64_t num_atoms, double const *masses,
                                 double const *charges, double temperature, double timestep,
                                 std::uint64_t seed, char const *output_prefix,
@@ -477,6 +484,19 @@ int colvars_jax_set_state(std::int64_t handle, std::int64_t size, unsigned char 
   if (!self) return COLVARS_ERROR;
   std::lock_guard<std::mutex> lock(self->proxy->mutex);
   int code = self->proxy->cvmodule->set_input_state_buffer(size, data);
+  code |= self->proxy->cvmodule->setup_input();
+  self->proxy->set_restarted();
+  return code | self->proxy->cvmodule->get_error();
+}
+
+
+/// Load a state file, text or binary, as written by any engine
+int colvars_jax_load_state_file(std::int64_t handle, char const *path)
+{
+  auto const self = find_instance(handle);
+  if (!self) return COLVARS_ERROR;
+  std::lock_guard<std::mutex> lock(self->proxy->mutex);
+  int code = self->proxy->set_input_prefix(path);
   code |= self->proxy->cvmodule->setup_input();
   self->proxy->set_restarted();
   return code | self->proxy->cvmodule->get_error();
