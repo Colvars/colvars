@@ -44,6 +44,12 @@ option(COLVARS_LEPTON "Build and link the Lepton library" ${COLVARS_LEPTON_DEFAU
 
 file(GLOB COLVARS_SOURCES ${COLVARS_SOURCE_DIR}/src/[^.]*.cpp)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND BUILD_SHARED_LIBS)
+  # Avoid having to export all the symbols used by tools and tests
+  message(STATUS "Building Colvars as a static library with Visual Studio")
+  set(BUILD_SHARED_LIBS OFF)
+endif()
+
 add_library(colvars ${COLVARS_SOURCES})
 if(BUILD_SHARED_LIBS)
   set_property(TARGET colvars PROPERTY POSITION_INDEPENDENT_CODE 1)
@@ -150,12 +156,6 @@ endif()
 option(BUILD_TOOLS "Build standalone tools" ON)
 
 option(BUILD_TESTS "Build tests" ON)
- 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-  # TODO fix linkage errors with Visual Studio...
-  set(BUILD_TOOLS OFF)
-  set(BUILD_TESTS OFF)
-endif()
 
 option(BUILD_UNITTESTS "Build unit tests" ${BUILD_TESTS})
 
