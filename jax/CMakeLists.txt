@@ -27,6 +27,8 @@ endif()
 
 set(BUILD_TOOLS OFF CACHE BOOL "Build standalone tools")
 set(BUILD_TESTS OFF CACHE BOOL "Build tests")
+# Lepton, for customFunction: downloaded from a pinned OpenMM commit unless LEPTON_DIR gives its sources
+set(COLVARS_LEPTON_FETCH ON CACHE BOOL "Download Lepton if LEPTON_DIR does not exist")
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../cmake colvars EXCLUDE_FROM_ALL)
 
 add_library(colvars_jax MODULE src/colvarproxy_jax.cpp src/colvars_jax.cpp)

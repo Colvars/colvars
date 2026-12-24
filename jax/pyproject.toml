@@ -10,7 +10,9 @@ name = "colvars-jax"
 version = "0.2.0"
 description = "Colvars interface for molecular dynamics in JAX"
 readme = "README.md"
-license = "LGPL-3.0-only"
+license = "LGPL-3.0-only AND MIT"
+# Lepton, from OpenMM, is MIT-licensed
+license-files = ["LICENSES/*"]
 requires-python = ">=3.10"
 dependencies = ["jax>=0.5", "numpy"]
 
