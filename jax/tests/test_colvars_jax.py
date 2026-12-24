@@ -353,6 +353,25 @@ def test_errors():
     cv.check()
 
 
+def test_custom_function():
+    # Lepton is part of every build (downloaded if needed)
+    config = """
+colvar {
+  name d2
+  customFunction d^2
+  distance {
+    name d
+    group1 { atomNumbers 1 2 }
+    group2 { atomNumbers 4 }
+  }
+}
+"""
+    cv = Colvars(config, masses=MASSES)
+    cv.forces(jnp.asarray(X0), jnp.zeros_like(jnp.asarray(X0)))
+    com = (MASSES[:2, None] * X0[:2]).sum(0) / MASSES[:2].sum()
+    assert float(cv.script("colvar", "d2", "value")) == pytest.approx(np.sum((X0[3] - com) ** 2), rel=1e-6)
+
+
 def test_independent_objects(device):
     """Closing an object leaves the others usable, and its own calls fail cleanly."""
     first, second = (Colvars(distance() + HARMONIC, masses=MASSES) for _ in range(2))

@@ -17,7 +17,10 @@ pip install --no-build-isolation ./jax
 This builds Colvars and the interface against the headers of the installed `jaxlib`; neither CUDA
 headers nor `nvcc` are needed. Without `--no-build-isolation`, pip would build them with the newest
 `jaxlib`, and an older one refuses to load the result (an error about the XLA FFI API version).
-With uv, use `extra-build-dependencies` with `match-runtime = true` for `jaxlib`. To include Lepton (for `customFunction`), give the path of its source code:
+With uv, use `extra-build-dependencies` with `match-runtime = true` for `jaxlib`.
+
+The build downloads the Lepton library (for `customFunction`) from a fixed OpenMM commit. To use a
+local copy instead, e.g. without network access, give the path of its sources:
 `--config-settings=cmake.define.LEPTON_DIR=<openmm>/libraries/lepton`.
 
 ## Use
