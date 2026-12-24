@@ -20,7 +20,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-__all__ = ["Colvars", "ColvarsError", "__version__"]
+__all__ = ["Colvars", "ColvarsError", "__version__", "colvars_version"]
 
 try:
     from importlib.metadata import PackageNotFoundError, version as _version
@@ -32,6 +32,12 @@ _TARGET = "colvars_jax_step"
 _HEADER = 11
 _lib = None
 _lib_lock = threading.Lock()
+
+
+def __getattr__(name):
+    if name == "colvars_version":   # version of the Colvars library, e.g. "2026-12-23"
+        return _load().colvars_jax_colvars_version().decode()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ColvarsError(RuntimeError):
@@ -48,6 +54,7 @@ def _load():
         lib = ctypes.CDLL(str(path))
         i64, dbl, txt, ptr = ctypes.c_int64, ctypes.c_double, ctypes.c_char_p, ctypes.c_void_p
         for name, restype, argtypes in (
+            ("colvars_version", txt, []),
             ("create", i64, [i64, ptr, ptr, dbl, dbl, ctypes.c_uint64, txt, txt]),
             ("delete", None, [i64]),
             ("error", txt, [i64]),
@@ -60,6 +67,7 @@ def _load():
             ("current_step", i64, [i64]),
             ("get_state", i64, [i64, ctypes.POINTER(ptr)]),
             ("set_state", ctypes.c_int, [i64, i64, txt]),
+            ("load_state_file", ctypes.c_int, [i64, txt]),
             ("unwrapped_positions", i64, [i64, ctypes.c_int, ptr]),
             ("write_output", ctypes.c_int, [i64]),
         ):
@@ -266,6 +274,12 @@ class Colvars:
             raise ColvarsError(result.strip())
         return result
 
+    def colvar_value(self, name):
+        """Value of a collective variable at the last step: a float, or a NumPy array for a
+        vector."""
+        values = self.script("colvar", name, "value").strip("() \n").replace(",", " ").split()
+        return float(values[0]) if len(values) == 1 else np.array([float(v) for v in values])
+
     @property
     def energy(self):
         """Energy of the biases at the last step (eV)."""
@@ -288,8 +302,15 @@ class Colvars:
                 "colvars_positions": positions}
 
     def load_state(self, state):
-        """Restore the result of state(). Call this before the first evaluation, which must
-        repeat the last step before saving (number cv.step)."""
+        """Restore the result of state(), or a Colvars state file (.colvars.state) written by
+        any engine. Call this before the first evaluation, which must repeat the last step before
+        saving (number cv.step).
+
+        A state file has no unwrapped positions: give reference_positions to the constructor if
+        the positions of the first step are wrapped."""
+        if isinstance(state, (str, os.PathLike)):
+            self._check(self._lib.colvars_jax_load_state_file(self._handle, os.fspath(state).encode()))
+            return
         data = np.asarray(state["colvars_state"], np.uint8).tobytes()
         positions = np.asarray(state["colvars_positions"], np.float64)
         if positions.shape not in ((0, 3), (self.atom_ids.size, 3)):
