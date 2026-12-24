@@ -5,7 +5,7 @@ if(BUILD_TESTS)
 
   if(DEFINED CMAKE_SYSTEM_NAME)
 
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")
 
       # Create a separate target for copying test files
       add_custom_target(copy_test_files ALL
@@ -29,6 +29,16 @@ if(BUILD_TESTS)
         list(REMOVE_ITEM TEST_CONFIG_FILES ${COLVARS_SOURCE_DIR}/tests/input_files/scripted-tcl/test.in)
       endif()
 
+      if(CMAKE_HOST_WIN32)
+        # Use the bash that comes with Git: the one in the PATH may be the WSL launcher
+        find_package(Git QUIET)
+        get_filename_component(GIT_BIN_DIR "${GIT_EXECUTABLE}" DIRECTORY)
+        find_program(BASH_EXECUTABLE bash
+          PATHS ${GIT_BIN_DIR}/../bin ${GIT_BIN_DIR}/../../bin NO_DEFAULT_PATH)
+      else()
+        set(BASH_EXECUTABLE bash)
+      endif()
+
       foreach(TEST_CONFIG_FILE ${TEST_CONFIG_FILES})
         get_filename_component(TEST_NAME ${TEST_CONFIG_FILE} DIRECTORY)
         get_filename_component(TEST_NAME ${TEST_NAME} NAME)
@@ -42,7 +52,7 @@ if(BUILD_TESTS)
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
         add_test(NAME "${TEST_NAME}_spiff"
-          COMMAND bash compare_test.sh ${TEST_NAME}
+          COMMAND ${BASH_EXECUTABLE} compare_test.sh ${TEST_NAME}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
         # Compare outputs only after they are written (also under ctest --parallel);
@@ -69,6 +79,11 @@ if(BUILD_TESTS)
           endif()
           set_tests_properties(${TEST_RUNS} PROPERTIES ENVIRONMENT
             "LSAN_OPTIONS=suppressions=${COLVARS_SOURCE_DIR}/tests/lsan_suppressions.txt")
+        endif()
+        if(TARGET spiff)
+          # Requires CMake 3.22 or later
+          set_tests_properties("${TEST_NAME}_spiff" PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:spiff>")
         endif()
       endforeach()
 
