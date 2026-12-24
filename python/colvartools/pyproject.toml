@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "colvartools"
+dynamic = ["version"]
+description = "Python utilities to prepare and analyze Colvars simulations"
+readme = "README.md"
+license = "LGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+pandas = ["pandas"]
+multimap = ["scipy", "MDAnalysis"]
+nn = ["tensorflow"]
+test = ["pytest"]
+
+[project.scripts]
+plot-colvars-traj = "colvartools.plot_colvars_traj:main"
+gen-multimap = "colvartools.gen_multimap:main"
+extract-weights-biases = "colvartools.extract_weights_biases:main"
+
+[project.urls]
+Homepage = "https://colvars.github.io"
+Documentation = "https://colvars.github.io/colvars-refman-namd/colvars-refman-namd.html"
+Source = "https://github.com/Colvars/colvars"
+Issues = "https://github.com/Colvars/colvars/issues"
+
+[tool.hatch.version]
+path = "src/colvartools/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/colvartools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
