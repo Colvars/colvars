@@ -148,7 +148,9 @@ int colvarproxy::remove_file(char const *filename)
   while ((rename_exit_code = std::rename(filename,
                                          renamed_file.c_str())) != 0) {
     if (errno == EINTR) continue;
-    error_code |= COLVARS_FILE_ERROR;
+    if (errno != ENOENT) {
+      error_code |= COLVARS_FILE_ERROR;
+    }
     break;
   }
   // Ask to remove filename.old, but ignore any errors raised
