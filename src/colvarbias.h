@@ -139,9 +139,6 @@ public:
   /// \brief Delete everything
   virtual int clear();
 
-  /// \brief Delete only the allocatable data (save memory)
-  virtual int clear_state_data();
-
   /// Destructor
   virtual ~colvarbias();
 

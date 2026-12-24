@@ -329,13 +329,6 @@ int colvarbias::clear()
 }
 
 
-int colvarbias::clear_state_data()
-{
-  // no mutable content to delete for base class
-  return COLVARS_OK;
-}
-
-
 int colvarbias::add_colvar(std::string const &cv_name)
 {
   if (colvar *cv = cvmodule->colvar_by_name(cv_name)) {

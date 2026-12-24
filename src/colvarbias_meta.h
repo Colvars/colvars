@@ -48,8 +48,6 @@ public:
   int init_well_tempered_params(std::string const &conf);
   int init_ebmeta_params(std::string const &conf);
 
-  int clear_state_data() override;
-
   int update() override;
   int update_grid_params();
   int update_bias();

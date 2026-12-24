@@ -336,18 +336,9 @@ int colvarbias_meta::init_ebmeta_params(std::string const &conf)
 
 colvarbias_meta::~colvarbias_meta()
 {
-  colvarbias_meta::clear_state_data();
   colvarproxy *proxy = cvmodule->proxy;
   proxy->close_output_stream(replica_hills_file);
   proxy->close_output_stream(hills_traj_file_name());
-}
-
-
-int colvarbias_meta::clear_state_data()
-{
-  hills.clear();
-  hills_off_grid.clear();
-  return COLVARS_OK;
 }
 
 
