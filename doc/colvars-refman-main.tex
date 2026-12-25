@@ -8440,7 +8440,8 @@ please be aware that \emph{several of these tutorials are not actively maintaine
 \item \textbf{Colvars version 2026-XX-XX or later.}\\
   The keyword \texttt{outputTotalForce} has been replaced by \refkey{outputMeasuredForce}{colvar|outputMeasuredForce}, the corresponding trajectory label \texttt{ft\_} by \texttt{fm\_}, and the scripting command \texttt{gettotalforce} by \texttt{getmeasuredforce}.
   The option \refkey{subtractAppliedForce}{colvar|subtractAppliedForce} is now \texttt{on} by default: when several biases are applied to the same variable, the free energy computed by ABF or thermodynamic integration does not include the contribution of the other biases any more.
-  Set this option to \texttt{off} to continue a simulation started with an older version in that case.
+  In that case, the state file of a simulation started with an older version is rejected unless \texttt{subtractAppliedForce} is set explicitly, to the value used previously (\texttt{off} if it was not set).
+  Grid files read by ABF through \texttt{inputPrefix} do not contain a version number: their compatibility cannot be checked.
 
 \end{itemize}
 
