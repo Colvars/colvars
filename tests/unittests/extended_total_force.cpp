@@ -34,7 +34,8 @@ bool close(double a, double b) { return std::fabs(a - b) < 1.e-9 * (1.0 + std::f
 
 class test_proxy : public colvarproxy_stub {
 public:
-  test_proxy(bool same_step) : same_step_(same_step)
+  /// The first total forces are normally those of step 0
+  test_proxy(bool same_step, int first_force = 0) : same_step_(same_step), first_force_(first_force)
   {
     b_simulation_running = true;
     set_target_temperature(300.0);
@@ -71,7 +72,7 @@ public:
       }
       fa[i] = cvm::rvector(0.0, 0.0, 0.0);
     }
-    if (total_force_requested && (same_step_ || step > 0)) {
+    if (total_force_requested && (same_step_ || step > first_force_)) {
       set_total_forces_valid();
     }
     cvmodule->it = step;
@@ -131,6 +132,7 @@ public:
 
 private:
   bool same_step_;
+  int first_force_;
 };
 
 /// Configuration of a variable; "subtract" is the value of subtractAppliedForce
@@ -172,10 +174,10 @@ struct result {
   std::string bias_state;
 };
 
-result run(bool same_step, std::string const &config, int num_steps = 30)
+result run(bool same_step, std::string const &config, int num_steps = 30, int first_force = 0)
 {
   result r;
-  test_proxy proxy(same_step);
+  test_proxy proxy(same_step, first_force);
   r.error |= proxy.cvmodule->read_config_string(config);
   r.error |= proxy.cvmodule->get_error();
   if (r.error != COLVARS_OK) return r;
@@ -216,6 +218,19 @@ bool same_data(result const &a, result const &b)
     words++;
   }
   return words > 10 && !(is_b >> word_b);
+}
+
+/// Total number of samples in the first bias
+int num_samples(result const &r)
+{
+  std::istringstream is(r.bias_state);
+  std::string word;
+  while (is >> word) {
+    if (word == "samples" || word == "histogram") break;
+  }
+  int sum = 0, n = 0;
+  while (is >> n) sum += n;
+  return sum;
 }
 
 /// Data from engines providing previous forces, over one more step to collect the same samples
@@ -401,6 +416,23 @@ int main()
       ok = ok && std::fabs(r.measured[step] - expected) < 1.e-3;
     }
     check("standard variable with timeStepFactor: current force", ok);
+  }
+
+  // Engines that do not provide total forces for step 0 (e.g. LAMMPS)
+  for (auto const &method : methods) {
+    for (std::string const &subtract : {"on", "off"}) {
+      std::string const name = "no total force for step 0, " + method.name + ", subtractAppliedForce " +
+        subtract + ": ";
+      std::string const config = variable("d", false, subtract) + on(method.bias, "d");
+      check(name + "step 0 is sampled if available", num_samples(run(false, config, 30, 0)) == 29);
+      check(name + "step 0 is not sampled", num_samples(run(false, config, 30, 1)) == 28);
+      std::string const other = standard(subtract) + on(method.bias, "s");
+      check(name + "same data if step 0 is out of the grid",
+            same_data(run(false, other, 30, 1), run(false, other, 30, 0)));
+      std::string const extended = variable("d", true, subtract) + on(method.bias, "d");
+      check(name + "same data for an extended variable",
+            same_data(run(false, extended, 30, 1), run(false, extended, 30, 0)));
+    }
   }
 
   // Keywords replaced by outputMeasuredForce

@@ -404,7 +404,7 @@ int colvarbias_abf::update()
     replica_share();
   }
 
-  if (can_accumulate_data() && is_enabled(f_cvb_history_dependent)) {
+  if (can_accumulate_data() && is_enabled(f_cvb_history_dependent) && sampled_forces_valid()) {
 
     if (cvmodule->step_relative() > 0 || cvmodule->proxy->total_forces_same_step()) {
       // Note: this will skip step 0 data when available in some cases (extended system),

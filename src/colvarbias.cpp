@@ -413,6 +413,20 @@ void colvarbias::log_sampled_forces() const
 }
 
 
+bool colvarbias::sampled_forces_valid() const
+{
+  if (cvmodule->proxy->total_forces_valid()) return true;
+  for (colvar const *cv : colvars) {
+    // Forces on extended coordinates do not come from the engine
+    if (!cv->is_enabled(f_cv_measured_force_current_step) &&
+        !cv->is_enabled(f_cv_extended_Lagrangian)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+
 int colvarbias::check_state_forces() const
 {
   if (!cvmodule->restart_total_forces() || !is_enabled(f_cvb_get_total_force)) {
@@ -1006,7 +1020,8 @@ int colvarbias_ti::update_system_forces(std::vector<colvarvalue> const
   }
 
   // Collect total colvar forces
-  if ((cvmodule->step_relative() > 0) || (proxy->total_forces_same_step() && !extended)) {
+  if (((cvmodule->step_relative() > 0) || (proxy->total_forces_same_step() && !extended)) &&
+      sampled_forces_valid()) {
     if (ti_avg_forces->index_ok(ti_bin)) {
       for (i = 0; i < num_variables(); i++) {
         if (variables(i)->is_enabled(f_cv_subtract_applied_force)) {
