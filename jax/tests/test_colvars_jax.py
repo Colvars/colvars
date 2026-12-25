@@ -16,7 +16,7 @@ colvarsTrajFrequency {freq}
 colvar {{
   name d
   width 0.1
-  outputTotalForce {total}
+  outputMeasuredForce {total}
   lowerBoundary 0.0
   upperBoundary 20.0
   distance {{
@@ -251,7 +251,7 @@ def test_total_force(device):
     u /= np.linalg.norm(u)
     f[3], f[0] = 0.7 * u, -0.7 * u
     jax.block_until_ready(jax.jit(cv.forces)(jnp.asarray(X0), jnp.asarray(f)))
-    assert float(cv.script("colvar", "d", "gettotalforce")) == pytest.approx(0.7, rel=1e-10)
+    assert float(cv.script("colvar", "d", "getmeasuredforce")) == pytest.approx(0.7, rel=1e-10)
 
 
 def test_step_numbers(device):
