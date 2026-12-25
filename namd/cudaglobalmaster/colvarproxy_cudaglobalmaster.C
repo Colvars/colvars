@@ -351,17 +351,19 @@ void colvarproxy_impl::copy_cudagm_data_from_device() {
       cudaCheck(cudaEventRecord(get_event(colvarproxy::event_type::update_lattice), mStream));
     }
   }
+#if CUDAGM_VERSION >= 3
+  // This is also needed without atoms: the forces on extended-system parameters
+  // (alchLambda, temperatureScaling) come from the NAMD Controller
+  if (mClient->requestUpdateAtomTotalForces()) {
+    if (mClient->isStartupStep()) {
+      set_total_forces_invalid();
+    } else {
+      set_total_forces_valid();
+    }
+  }
+#endif
   // The following memcpy operations are supposed to be overlapped with the NB kernel
   if (numAtoms > 0) {
-#if CUDAGM_VERSION >= 3
-    if (mClient->requestUpdateAtomTotalForces()) {
-      if (mClient->isStartupStep()) {
-        set_total_forces_invalid();
-      } else {
-        set_total_forces_valid();
-      }
-    }
-#endif
     if (!has_gpu_support()) {
       // Transform the arrays for Colvars
       auto &colvars_pos = *(modify_atom_positions());
