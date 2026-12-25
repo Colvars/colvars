@@ -5,22 +5,22 @@ configuration {
 
 colvar {
   name one
-  x       3.1758939206034
+  x       3.1803678932907
 }
 
 abf {
   configuration {
-step 40
-name abf1
+    step 40
+    name abf1
   }
 
 samples
- 0 0 0 0 0 0 40 0
+ 0 0 0 0 0 0 38 0
  0 0 0 0 0 0 0 0
  0 0 0 0
 
 gradient
- 0 0 0 0 0 0 -8.6637911275798 0
+ 0 0 0 0 0 0 -8.4976446998397 0
  0 0 0 0 0 0 0 0
  0 0 0 0
 }

@@ -77,6 +77,10 @@ public:
   /// samples_current_step(); if it is a total force, it includes the force applied by this bias
   colvarvalue const &sampled_force(size_t i) const;
 
+  /// Whether the engine has provided the forces of the previous step, if this bias samples them
+  /// (e.g. LAMMPS does not at the first step of a run)
+  bool sampled_forces_valid() const;
+
   /// Raise an error if the state being read contains total forces that were affected by other
   /// biases, whereas this bias now samples system forces only because the default has changed
   int check_state_forces() const;
