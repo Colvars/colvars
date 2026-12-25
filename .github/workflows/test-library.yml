@@ -99,6 +99,12 @@ jobs:
         working-directory: build_fetch
         run: ctest --output-on-failure -R custom
 
+      - name: Download Lepton with the standalone script (used by update-colvars-code.sh)
+        run: |
+          cmake -D OPENMM_SOURCE_DIR=lepton-download -P cmake/fetchLepton.cmake
+          test -s lepton-download/libraries/lepton/include/Lepton.h
+          test -s lepton-download/libraries/lepton/src/Parser.cpp
+
 
   build-doc:
     name: Build documentation
