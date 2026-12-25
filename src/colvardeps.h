@@ -349,8 +349,8 @@ public:
     f_cv_output_velocity,
     /// \brief Output the applied force to the trajectory file
     f_cv_output_applied_force,
-    /// \brief Output the total force to the trajectory file
-    f_cv_output_total_force,
+    /// \brief Output the measured force to the trajectory file
+    f_cv_output_measured_force,
     /// \brief A lower boundary is defined
     f_cv_lower_boundary,
     /// \brief An upper boundary is defined

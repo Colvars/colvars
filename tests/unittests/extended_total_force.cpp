@@ -402,5 +402,13 @@ int main()
     check("standard variable with timeStepFactor: current force", ok);
   }
 
+  // Keywords replaced by outputMeasuredForce
+  for (std::string const keyword : {"outputTotalForce", "outputSystemForce"}) {
+    check(keyword + ": error",
+          run(false, with(variable("d", false, "on"), keyword + " on")).error != COLVARS_OK);
+  }
+  check("outputMeasuredForce: no error",
+        run(false, with(variable("d", false, "on"), "outputMeasuredForce on")).error == COLVARS_OK);
+
   return failures ? 1 : 0;
 }

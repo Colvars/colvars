@@ -4799,8 +4799,8 @@ Some of these parameters can be set directly within a bias configuration by inse
     section~\ref{sec:colvarbias_abf}) are written to the trajectory
     file under the label ``\texttt{fs\_}$<$\texttt{name}$>$''.
     For extended Lagrangian colvars, the ``total force'' felt by the extended degree of freedom
-    is simply the force from the harmonic spring at the current step: it does not include the forces of biases.
-    \cvnamdonly{For other colvars, due to design constraints, the total force reported by NAMD to Colvars was computed at the previous simulation step.}
+    is simply the force from the harmonic spring.
+    \cvnamdonly{Due to design constraints, the total force reported by NAMD to Colvars was computed at the previous simulation step.}
     \cvlammpsonly{This force includes all of the forces computed by the force field, as well as any forces by fixes defined prior to \texttt{fix colvars}.}
     \textbf{Note:} not all components support this option.  The
     physical unit for this force is \energyunit/\textit{(colvar unit)}.}

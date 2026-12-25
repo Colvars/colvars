@@ -14,7 +14,7 @@ colvar {
   extendedLangevinDamping 0.0 # suppress random friction term
 
   outputAppliedForce on
-  outputTotalForce on
+  outputMeasuredForce on
   outputVelocity     on
 
   torchann {
