@@ -7,6 +7,7 @@
 // If you wish to distribute your changes, please submit them to the
 // Colvars repository at GitHub.
 
+#include <algorithm>
 #include <iostream>
 #include <cstring>
 
@@ -412,6 +413,32 @@ void colvarbias::log_sampled_forces() const
 }
 
 
+int colvarbias::check_state_forces() const
+{
+  if (!cvmodule->restart_total_forces() || !is_enabled(f_cvb_get_total_force)) {
+    return COLVARS_OK;
+  }
+
+  for (colvar const *cv : colvars) {
+    if (!cv->system_force_by_default) continue;
+    for (colvarbias const *other : cvmodule->biases) {
+      if (other == this || !other->is_enabled(f_cvb_apply_force) ||
+          std::find(other->colvars.begin(), other->colvars.end(), cv) == other->colvars.end()) {
+        continue;
+      }
+      return cvmodule->error("Error: the state file of bias \"" + name + "\" was written by an older "
+                             "version of Colvars, where the forces sampled on colvar \"" + cv->name +
+                             "\" included by default those of other biases, such as \"" +
+                             other->name + "\". These are now excluded by default.\n"
+                             "To continue this simulation, set subtractAppliedForce explicitly for "
+                             "this colvar, to the value used previously (\"off\" if it was not set).\n",
+                             COLVARS_INPUT_ERROR);
+    }
+  }
+  return COLVARS_OK;
+}
+
+
 bool colvarbias::can_accumulate_data()
 {
   if (!cvmodule->evaluating_new_step()) {
@@ -662,6 +689,8 @@ template <typename IST> IST & colvarbias::read_state_template_(IST &is, colvarmo
     is.seekg(start_pos);
     return is;
   }
+
+  check_state_forces();
 
   if ((set_state_params(conf) != COLVARS_OK) || !read_state_data(is)) {
     raise_error_rewind(is, start_pos, bias_type, name, cvmodule_in);

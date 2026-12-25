@@ -823,7 +823,9 @@ int colvar::init_measured_force(std::string const &conf)
   // engines that provide atomic forces before Colvars forces are applied
   bool const system_force_only = is_enabled(f_cv_external) || (same_step && !extended);
 
-  get_keyval_feature(this, conf, "subtractAppliedForce", f_cv_subtract_applied_force, true);
+  bool const user_choice =
+    get_keyval_feature(this, conf, "subtractAppliedForce", f_cv_subtract_applied_force, true);
+  system_force_by_default = !user_choice && !system_force_only;
   bool const system_force = is_enabled(f_cv_subtract_applied_force);
 
   if (system_force_only && !system_force) {

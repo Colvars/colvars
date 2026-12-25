@@ -341,6 +341,14 @@ int colvarbias_abf::init(std::string const &conf)
 
   if (update_bias) {
     log_sampled_forces();
+    for (colvar const *cv : colvars) {
+      if (input_prefix.size() > 0 && cv->system_force_by_default) {
+        cvmodule->log("Warning: files read through inputPrefix must contain system forces for colvar \"" +
+                      cv->name + "\". If they were written by a Colvars version older than 2026-12-27, "
+                      "they also include the forces of other biases, unless subtractAppliedForce "
+                      "was on.\n");
+      }
+    }
   }
 
   cvmodule->log("Finished ABF setup.\n");

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "colvarmodule.h"
+#include "colvars_memstream.h"
 #include "colvarbias.h"
 #include "colvarproxy.h"
 #include "colvarproxy_stub.h"
@@ -409,6 +410,81 @@ int main()
   }
   check("outputMeasuredForce: no error",
         run(false, with(variable("d", false, "on"), "outputMeasuredForce on")).error == COLVARS_OK);
+
+  {
+    // State files written before subtractAppliedForce was on by default. Write a state with one
+    // configuration, change its version stamp, and read it with another one
+    // Returns 0 if accepted, 1 if rejected, -1 if the test itself failed
+    auto restart = [](bool same_step, std::string const &first, std::string const &second,
+                      std::string const &version, bool unformatted = false) {
+      std::string state;
+      {
+        test_proxy proxy(same_step);
+        proxy.cvmodule->read_config_string(first);
+        for (int step = 0; step < 5; step++) proxy.run_step(step);
+        if (unformatted) {
+          std::vector<unsigned char> buffer;
+          proxy.cvmodule->write_state_buffer(buffer);
+          state.assign(buffer.begin(), buffer.end());
+        } else {
+          std::ostringstream os;
+          proxy.cvmodule->write_state(os);
+          state = os.str();
+        }
+        size_t const pos = state.find(proxy.cvmodule->version());
+        if (proxy.cvmodule->get_error() || pos == std::string::npos) return -1;
+        if (version.size()) state.replace(pos, version.size(), version);
+      }
+      test_proxy proxy(same_step);
+      proxy.cvmodule->read_config_string(second);
+      if (proxy.cvmodule->get_error()) return -1;
+      if (unformatted) {
+        cvm::memory_stream is(state.size(), reinterpret_cast<unsigned char *>(&state[0]));
+        proxy.cvmodule->read_state(is);
+      } else {
+        std::istringstream is(state);
+        proxy.cvmodule->read_state(is);
+      }
+      return proxy.cvmodule->get_error() ? 1 : 0;
+    };
+    std::string const old = "2026-12-23", current = "";
+
+    for (bool extended : {false, true}) {
+      std::string const type = extended ? "extended variable" : "standard variable";
+      std::string const set_on = variable("d", extended, "on"), set_off = variable("d", extended, "off");
+      std::string not_set = set_on;
+      std::string const line = " subtractAppliedForce on\n";
+      not_set.erase(not_set.find(line), line.size());
+      std::string const walls_d = on(walls, "d");
+
+      for (auto const &method : methods) {
+        std::string const bias = on(method.bias, "d"), both = bias + walls_d;
+        std::string const other_cv = not_set + standard("on") + bias + on(walls, "s");
+        std::string const name = "restart, " + method.name + ", " + type + ": ";
+        for (bool unformatted : {false, true}) {
+          std::string const format = unformatted ? " (binary)" : "";
+          check(name + "old state with another bias rejected" + format,
+                restart(false, not_set + both, not_set + both, old, unformatted) == 1);
+          check(name + "new state accepted" + format,
+                restart(false, not_set + both, not_set + both, current, unformatted) == 0);
+          check(name + "old state accepted with subtractAppliedForce off" + format,
+                restart(false, set_off + both, set_off + both, old, unformatted) == 0);
+        }
+        check(name + "old state accepted with subtractAppliedForce on",
+              restart(false, set_on + both, set_on + both, old) == 0);
+        check(name + "old state accepted without other biases",
+              restart(false, not_set + bias, not_set + bias, old) == 0);
+        check(name + "old state accepted with a bias on another variable",
+              restart(false, other_cv, other_cv, old) == 0);
+        check(name + "old state from a same-step engine",
+              restart(true, not_set + both, not_set + both, old) == (extended ? 1 : 0));
+      }
+      check("restart, " + type + ": old state accepted if ABF is a new bias",
+            restart(false, not_set + walls_d, not_set + abf + walls_d, old) == 0);
+    }
+    std::string const driven = parameter(true) + abf + on(walls, "d");
+    check("restart, driven parameter: old state accepted", restart(false, driven, driven, old) == 0);
+  }
 
   return failures ? 1 : 0;
 }

@@ -87,6 +87,10 @@ public:
   /// step or of the previous one; used by biases whose variables do not all have current forces
   colvarvalue const & measured_force_previous_step() const;
 
+  /// True if the system force is measured by default (without setting subtractAppliedForce), where
+  /// versions before 2026-12-27 would measure the total force
+  bool system_force_by_default = false;
+
   /// \brief Typical fluctuation amplitude for this collective
   /// variable (e.g. local width of a free energy basin)
   ///

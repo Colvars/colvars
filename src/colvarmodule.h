@@ -932,6 +932,9 @@ protected:
   /// Integer version of the most recent state file read
   int restart_version_int;
 
+  /// True while reading a state file written before system forces were sampled by default
+  bool restart_total_forces_ = false;
+
   /// Counter for the current depth in the object hierarchy (useg e.g. in output)
   size_t depth_s;
 
@@ -955,6 +958,9 @@ public:
   {
     return restart_version_str;
   }
+
+  /// Whether the state file being read was written before system forces were sampled by default
+  inline bool restart_total_forces() const { return restart_total_forces_; }
 
   /// Integer version of the most recent state file read
   inline int restart_version_number() const
