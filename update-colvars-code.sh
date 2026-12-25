@@ -151,15 +151,16 @@ copy_lepton() {
   fi
 
   if [ -z "${OPENMM_SOURCE}" ] ; then
-    # Create a temp folder and download OpenMM into it
-    OPENMM_SOURCE=$(mktemp -d /tmp/openmm-source-XXXXXX)
+    # Create a temp folder and download Lepton into a new subfolder
+    OPENMM_SOURCE=$(mktemp -d /tmp/openmm-source-XXXXXX)/openmm
   fi
 
   # Download Lepton if needed
   if [ ! -d ${OPENMM_SOURCE}/libraries/lepton ] ; then
-    if [ -n "${GIT}" ] ; then
+    if hash cmake >& /dev/null ; then
       echo "Downloading Lepton library (used in Colvars) via the OpenMM repository"
-      ${GIT} clone --depth=1 https://github.com/openmm/openmm.git ${OPENMM_SOURCE}
+      # In case of failure, print the error message below
+      cmake -D OPENMM_SOURCE_DIR=${OPENMM_SOURCE} -P ${source}/cmake/fetchLepton.cmake || true
     fi
   fi
 
@@ -167,7 +168,7 @@ copy_lepton() {
   if [ -d ${OPENMM_SOURCE}/libraries/lepton ] ; then
     cp -f -p -R ${OPENMM_SOURCE}/libraries/lepton ${target_path}
   else
-    echo "ERROR: could not download the Lepton library automatically." >&2
+    echo "ERROR: could not download the Lepton library automatically (this requires CMake 3.18 or later)." >&2
     echo "       Please clone the OpenMM repository (https://github.com/openmm/openmm) " >&2
     echo "       in a directory of your choice, and set the environment variable OPENMM_SOURCE " >&2
     echo "       to the absolute path of that directory." >&2
