@@ -114,6 +114,8 @@ public:
   bool total_forces_same_step() const override { return false; };
   int setup() override;
   int set_unit_system(std::string const &units_in, bool check_only) override;
+  bool accelMD_enabled() const override { return simParams->accelMDOn; }
+  cvm::real get_accelMD_factor() const override { return amd_weight_factor; }
   int check_replicas_enabled() override;
   int replica_index() override;
   int num_replicas() override;
@@ -227,6 +229,7 @@ private:
   void allocateDeviceTransposeArrays();
   void deallocateDeviceTransposeArrays();
   int update_target_temperature();
+  void update_accelMD_info();
   double* d_mPositions;
   double* d_mAppliedForces;
   double* d_mTotalForces;
@@ -248,6 +251,7 @@ private:
   std::vector<std::string> mConfigFiles;
   const SimParameters* simParams;
   Controller const *controller;
+  cvm::real amd_weight_factor;
   CudaGlobalMasterColvars* mClient;
   ScriptTcl* mScriptTcl;
   int m_device_id;
@@ -270,7 +274,7 @@ colvarproxy_impl::colvarproxy_impl(
   mBiasEnergy(0), mStream(0),
   mAtomsChanged(false),
   first_timestep(true), previous_NAMD_step(0),
-  simParams(s), controller(nullptr), mScriptTcl(t) {
+  simParams(s), controller(nullptr), amd_weight_factor(1.0), mScriptTcl(t) {
   // colvars = nullptr;
   cvmodule = nullptr;
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
@@ -389,6 +393,12 @@ int colvarproxy_impl::update_target_temperature()
     error_code |= set_target_temperature(0.0);
   }
   return error_code;
+}
+
+// Copied from colvarproxy_namd.C
+void colvarproxy_impl::update_accelMD_info() {
+  // This aMD factor is from previous step!
+  amd_weight_factor = std::exp(controller->accelMDdV / (target_temperature() * boltzmann()));
 }
 
 int colvarproxy_impl::init_atom(int atom_number) {
@@ -871,6 +881,7 @@ void colvarproxy_impl::calculate() {
     }
   }
   previous_NAMD_step = step;
+  if (accelMD_enabled()) update_accelMD_info();
   // Run Colvars
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
   nvtxRangePushEx(&mEventAttrib);
