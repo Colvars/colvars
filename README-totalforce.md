@@ -46,3 +46,12 @@ case, we recommend beginning a new simulation.
 ABF, but no other forces are applied to their atoms: you may use the
 subtractAppliedForce keyword inside the corresponding colvars to
 continue the previous simulation.
+
+
+### LATER CHANGE: MEASURED FORCES
+
+In more recent versions, `outputTotalForce` is replaced by
+`outputMeasuredForce`, and `subtractAppliedForce` is on by default: the
+forces applied by Colvars to a variable are excluded from the force
+measured on that same variable. All other forces are still included, as
+described above. See the documentation of both keywords for details.
