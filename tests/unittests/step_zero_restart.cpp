@@ -3,7 +3,8 @@
 // After a restart, step zero repeats the last step of the previous run: biases with stepZeroData
 // must not count its data a second time, nor those of a step repeated within a run (e.g. at the
 // start of a new "run" command in NAMD). Also checks the time_dependent feature of moving
-// restraints, which tells other objects that the energy is not conserved.
+// restraints, which tells other objects that the energy is not conserved, and that TI estimators
+// are checked against all time-dependent biases, in any order of initialization.
 
 #include <fstream>
 #include <iostream>
@@ -73,6 +74,25 @@ harmonic {
   forceConstant 1.0
   targetCenters 2.0
   targetNumSteps 100
+}
+)";
+
+std::string const metadynamics = R"(
+metadynamics {
+  name meta
+  colvars d
+  hillWeight 0.1
+  hillWidth 2.0
+}
+)";
+
+std::string const opes = R"(
+opes_metad {
+  name opes
+  colvars d
+  barrier 5.0
+  gaussianSigma 0.2
+  newHillFrequency 10
 }
 )";
 
@@ -201,6 +221,29 @@ void check_repeated_step(std::string const &name, std::string const &config,
   }
 }
 
+/// A TI estimator needs subtractAppliedForce when there are other time-dependent biases, even if
+/// these are initialized after it, or in a separate configuration
+void check_ti_compatibility(std::string const &name, std::string const &other)
+{
+  auto const configure = [](std::string const &first, std::string const &second) {
+    colvarproxy_stub proxy;
+    proxy.set_unit_system("real", false);
+    proxy.set_target_temperature(300.0);
+    int const error_code = proxy.cvmodule->read_config_string(first);
+    if (second.empty()) return error_code;
+    report(error_code == COLVARS_OK, "  (first configuration)");
+    return proxy.cvmodule->read_config_string(second);
+  };
+  std::string ti_subtract = ti;
+  ti_subtract.insert(ti.find("  width"), "  subtractAppliedForce on\n");
+  report(configure(ti + other, "") != COLVARS_OK, "TI with " + name + ": error");
+  report(configure(ti, other) != COLVARS_OK, "TI, then " + name + " added later: error");
+  report(configure(ti_subtract + other, "") == COLVARS_OK,
+         "TI with " + name + " and subtractAppliedForce: accepted");
+  report(configure(ti_subtract, other) == COLVARS_OK,
+         "TI, then " + name + " added later, and subtractAppliedForce: accepted");
+}
+
 } // namespace
 
 
@@ -234,6 +277,18 @@ int main()
     report(proxy.cvmodule->time_dependent_biases().size() == 1,
            "the module lists it among time-dependent biases");
   }
+  {
+    // The forces of the estimator's own bias are known
+    colvarproxy_stub proxy;
+    proxy.set_unit_system("real", false);
+    std::string config = moving;
+    config.insert(config.find("  targetCenters"), "  writeTISamples on\n");
+    report(proxy.cvmodule->read_config_string(config) == COLVARS_OK,
+           "TI samples of a moving restraint alone: accepted");
+  }
+  check_ti_compatibility("a moving restraint", moving.substr(variable.size()));
+  check_ti_compatibility("metadynamics", metadynamics);
+  check_ti_compatibility("OPES", opes);
   {
     // Feature names are case-insensitive, also those written with capitals
     colvarproxy_stub proxy;
