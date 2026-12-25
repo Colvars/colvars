@@ -136,6 +136,9 @@ protected:
 
 public:
 
+  /// Check that this bias is compatible with all others, once they are all initialized
+  virtual int check_other_biases() { return COLVARS_OK; }
+
   /// \brief Delete everything
   virtual int clear();
 
@@ -347,6 +350,9 @@ public:
   virtual int init(std::string const &conf);
   virtual int init_grids();
   virtual int update();
+
+  /// TI samples would include the forces of other time-dependent biases, unless subtracted
+  virtual int check_other_biases();
 
   /// Subtract applied forces (either last forces or argument) from the total
   /// forces

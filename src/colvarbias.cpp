@@ -848,6 +848,18 @@ int colvarbias_ti::init(std::string const &conf)
                       COLVARS_NOT_IMPLEMENTED);
   }
 
+  error_code |= colvarbias_ti::init_grids();
+
+  if (is_enabled(f_cvb_write_ti_pmf) || is_enabled(f_cvb_write_ti_samples)) {
+    cvmodule->cite_feature("Internal-forces free energy estimator");
+  }
+
+  return error_code;
+}
+
+
+int colvarbias_ti::check_other_biases()
+{
   if (is_enabled(f_cvb_calc_ti_samples)) {
     std::vector<std::string> const time_biases =
       cvmodule->time_dependent_biases();
@@ -864,14 +876,7 @@ int colvarbias_ti::init(std::string const &conf)
       }
     }
   }
-
-  error_code |= colvarbias_ti::init_grids();
-
-  if (is_enabled(f_cvb_write_ti_pmf) || is_enabled(f_cvb_write_ti_samples)) {
-    cvmodule->cite_feature("Internal-forces free energy estimator");
-  }
-
-  return error_code;
+  return COLVARS_OK;
 }
 
 

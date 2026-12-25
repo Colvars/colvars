@@ -753,6 +753,11 @@ int colvarmodule::parse_biases(std::string const &conf)
              "Please ensure that their forces do not counteract each other.\n");
   }
 
+  // Includes the biases defined by previous configurations
+  for (colvarbias *bias : biases) {
+    bias->check_other_biases();
+  }
+
   if (num_biases() || use_scripted_forces) {
     this->log(line_marker);
     this->log("Collective variables biases initialized, "+
