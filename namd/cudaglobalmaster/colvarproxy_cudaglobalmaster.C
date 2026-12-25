@@ -489,10 +489,11 @@ void colvarproxy_impl::set_lattice() {
   const cvm::rvector a1(h_mLattice[0], h_mLattice[1], h_mLattice[2]);
   const cvm::rvector a2(h_mLattice[3], h_mLattice[4], h_mLattice[5]);
   const cvm::rvector a3(h_mLattice[6], h_mLattice[7], h_mLattice[8]);
-  const int p1 = ( a1.norm2() ? 1 : 0 );
-  const int p2 = ( a2.norm2() ? 1 : 0 );
-  const int p3 = ( a3.norm2() ? 1 : 0 );
-  boundaries_.set_boundaries(p1, p2, p3, a1, a2, a3);
+  // NAMD sets the vectors of the non-periodic dimensions to unit vectors, so
+  // the periodicity (constant during a simulation) can't be inferred from them
+  const Lattice &lattice = simparams->lattice;
+  boundaries_.set_boundaries(lattice.a_p(), lattice.b_p(), lattice.c_p(),
+                             a1, a2, a3);
 }
 
 CudaGlobalMasterColvars::CudaGlobalMasterColvars():
