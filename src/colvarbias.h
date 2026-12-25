@@ -69,6 +69,17 @@ public:
   /// loaded a state, since that step is then the last one of the previous run.
   virtual bool can_accumulate_data();
 
+  /// \brief Whether measured forces are sampled at the current step, i.e. all variables provide them;
+  /// otherwise values and measured forces of all variables are sampled at the previous step
+  bool samples_current_step() const;
+
+  /// \brief Measured force of the i-th variable at the step being sampled, see
+  /// samples_current_step(); if it is a total force, it includes the force applied by this bias
+  colvarvalue const &sampled_force(size_t i) const;
+
+  /// Write to the log the type of force sampled for each variable, and the step it comes from
+  void log_sampled_forces() const;
+
   /// Compute the energy of the bias
   /// Uses the vector of colvar values provided if not NULL, and the values
   /// currently cached in the bias instance otherwise

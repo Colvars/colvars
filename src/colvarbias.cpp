@@ -383,6 +383,35 @@ int colvarbias::update()
 }
 
 
+bool colvarbias::samples_current_step() const
+{
+  for (colvar const *cv : colvars) {
+    if (!cv->is_enabled(f_cv_measured_force_current_step)) return false;
+  }
+  return true;
+}
+
+
+colvarvalue const &colvarbias::sampled_force(size_t i) const
+{
+  return samples_current_step() ? colvars[i]->measured_force() :
+    colvars[i]->measured_force_previous_step();
+}
+
+
+void colvarbias::log_sampled_forces() const
+{
+  for (colvar const *cv : colvars) {
+    cvmodule->log("Bias \"" + name + "\" will sample the " +
+                  (cv->is_enabled(f_cv_subtract_applied_force) ?
+                   "system force (without applied forces)" :
+                   "total force (including the forces of other biases)") +
+                  " on colvar \"" + cv->name + "\", from the " +
+                  (samples_current_step() ? "current" : "previous") + " step.\n");
+  }
+}
+
+
 bool colvarbias::can_accumulate_data()
 {
   if (!cvmodule->evaluating_new_step()) {
@@ -850,6 +879,10 @@ int colvarbias_ti::init(std::string const &conf)
 
   error_code |= colvarbias_ti::init_grids();
 
+  if (is_enabled(f_cvb_calc_ti_samples)) {
+    log_sampled_forces();
+  }
+
   if (is_enabled(f_cvb_write_ti_pmf) || is_enabled(f_cvb_write_ti_samples)) {
     cvmodule->cite_feature("Internal-forces free energy estimator");
   }
@@ -928,23 +961,31 @@ int colvarbias_ti::update_system_forces(std::vector<colvarvalue> const
     cvmodule->log("TI bin for bias \"" + name + "\" = " + cvm::to_str(ti_bin) + ".\n");
   }
 
-  for (i = 0; i < num_variables(); i++) {
-    if (variables(i)->is_enabled(f_cv_total_force_current_step)) {
+  // Bins and forces of all variables must come from the same step
+  bool const current_step = samples_current_step();
+  if (current_step) {
+    for (i = 0; i < num_variables(); i++) {
       ti_bin[i] = ti_avg_forces->current_bin_scalar(i);
     }
   }
 
+  // Extended coordinates start at the value of the colvar: their total force is zero at step 0
+  bool extended = false;
+  for (i = 0; i < num_variables(); i++) {
+    extended = extended || (variables(i)->is_enabled(f_cv_extended_Lagrangian) &&
+                            !variables(i)->is_enabled(f_cv_external));
+  }
+
   // Collect total colvar forces
-  if ((cvmodule->step_relative() > 0) || proxy->total_forces_same_step()) {
+  if ((cvmodule->step_relative() > 0) || (proxy->total_forces_same_step() && !extended)) {
     if (ti_avg_forces->index_ok(ti_bin)) {
       for (i = 0; i < num_variables(); i++) {
-        if (variables(i)->is_enabled(f_cv_subtract_applied_force) ||
-          (cvmodule->proxy->total_forces_same_step() && !variables(i)->is_enabled(f_cv_external))) {
-          // this colvar is already subtracting all applied forces
-          // or the "total force" is really a system force at current step
-          ti_system_forces[i] = variables(i)->total_force();
+        if (variables(i)->is_enabled(f_cv_subtract_applied_force)) {
+          // System force: does not include any applied force
+          ti_system_forces[i] = sampled_force(i);
         } else {
-          ti_system_forces[i] = variables(i)->total_force() -
+          // Total force: subtract the force applied by this bias at the previous step
+          ti_system_forces[i] = sampled_force(i) -
             ((subtract_forces != NULL) ?
              (*subtract_forces)[i] : previous_colvar_forces[i]);
         }
@@ -959,9 +1000,9 @@ int colvarbias_ti::update_system_forces(std::vector<colvarvalue> const
     }
   }
 
-  for (i = 0; i < num_variables(); i++) {
-    if (!variables(i)->is_enabled(f_cv_total_force_current_step)) {
-      // Set the index for use in the next iteration, when total forces come in
+  if (!current_step) {
+    // Set the index for use in the next iteration, when total forces come in
+    for (i = 0; i < num_variables(); i++) {
       ti_bin[i] = ti_avg_forces->current_bin_scalar(i);
     }
   }
