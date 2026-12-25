@@ -3,7 +3,10 @@
 #include "colvarproxy_cudaglobalmaster.h"
 #include "colvarproxy_cudaglobalmaster_kernel.h"
 #include "colvarproxy.h"
+#include "Controller.h"
 #include "Molecule.h"
+#include "NamdState.h"
+#include "Node.h"
 #include "InfoStream.h"
 #include "fstream_namd.h"
 #include "CudaUtils.h"
@@ -243,6 +246,7 @@ private:
   cvm::step_number previous_NAMD_step;
   std::vector<std::string> mConfigFiles;
   const SimParameters* simParams;
+  Controller const *controller;
   CudaGlobalMasterColvars* mClient;
   ScriptTcl* mScriptTcl;
   int m_device_id;
@@ -265,7 +269,7 @@ colvarproxy_impl::colvarproxy_impl(
   mBiasEnergy(0), mStream(0),
   mAtomsChanged(false),
   first_timestep(true), previous_NAMD_step(0),
-  simParams(s), mScriptTcl(t) {
+  simParams(s), controller(nullptr), mScriptTcl(t) {
   // colvars = nullptr;
   cvmodule = nullptr;
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
@@ -825,6 +829,10 @@ void colvarproxy_impl::calculate() {
     cvmodule->update_engine_parameters();
     cvmodule->setup_input();
     cvmodule->setup_output();
+    // Controller is only available after full startup phase, so now.
+    // Node::state is only set on PE 0, but this function runs on the master PE
+    // of the GPU (a CudaGlobalMaster simulation has a single process).
+    controller = &Node::ObjectOnPe(0)->state->getController();
     first_timestep = false;
   } else {
     if ( step - previous_NAMD_step == 1 ) {
