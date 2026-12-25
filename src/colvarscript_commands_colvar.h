@@ -143,7 +143,7 @@ CVSCRIPT(colvar_gettotalforce,
          "force : float - Total force; matches the colvar dimensionality",
          0, 0,
          "",
-         script->set_result_colvarvalue(this_colvar->total_force());
+         script->set_result_colvarvalue(this_colvar->measured_force());
          return COLVARS_OK;
          )
 

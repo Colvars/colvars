@@ -12,6 +12,7 @@ set(UNIT_TESTS
   empty_group_ref_positions
   reflection
   ui_estimator
+  extended_total_force
   external_param_boundaries
   restraint_init_errors
   step_zero_restart

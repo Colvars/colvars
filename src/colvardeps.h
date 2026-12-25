@@ -317,9 +317,11 @@ public:
     /// \brief Calculate total force from atomic forces
     /// or get it from the back-end for an external parameter
     f_cv_total_force_calc,
-    /// \brief Total force is that of current time step
-    f_cv_total_force_current_step,
-    /// \brief Subtract the applied force from the total force
+    /// \brief The measured force is that of the current time step (see colvar::measured_force())
+    f_cv_measured_force_current_step,
+    /// \brief The measured force is a system force, i.e. without the force applied to this colvar,
+    /// rather than the total force (see colvar::measured_force()); this only selects the type of
+    /// force, and does not request its calculation
     f_cv_subtract_applied_force,
     /// \brief Estimate Jacobian derivative
     f_cv_Jacobian,
