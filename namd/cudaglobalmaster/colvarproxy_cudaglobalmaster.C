@@ -404,8 +404,10 @@ void colvarproxy_impl::calculate() {
     cvmodule->setup_input();
     cvmodule->setup_output();
     // Controller is only available after full startup phase, so now
-    // (used for the energy derivatives of alchLambda and temperatureScaling)
-    controller = &Node::Object()->state->getController();
+    // (used for the energy derivatives of alchLambda and temperatureScaling).
+    // Node::state is only set on PE 0, but this function runs on the master PE
+    // of the GPU (a CudaGlobalMaster simulation has a single process).
+    controller = &Node::ObjectOnPe(0)->state->getController();
     first_timestep = false;
   } else {
     if ( NAMD_step - previous_NAMD_step == 1 ) {
