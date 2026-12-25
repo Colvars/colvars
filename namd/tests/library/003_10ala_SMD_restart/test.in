@@ -6,7 +6,7 @@ indexFile ../Common/da.ndx
 colvar {
     name rmsd
 
-    outputTotalForce on
+    outputMeasuredForce on
     outputAppliedForce on
     width 0.01
 

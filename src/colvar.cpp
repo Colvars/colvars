@@ -863,16 +863,18 @@ int colvar::init_output_flags(std::string const &conf)
     }
   }
 
-  {
+  for (std::string const old_keyword : {"outputSystemForce", "outputTotalForce"}) {
     bool temp;
-    if (get_keyval(conf, "outputSystemForce", temp, false, colvarparse::parse_silent)) {
-      cvmodule->error("Option outputSystemForce is deprecated: only outputTotalForce is supported instead.\n"
-                 "The two are NOT identical: see https://colvars.github.io/totalforce.html.\n", COLVARS_INPUT_ERROR);
-      return COLVARS_INPUT_ERROR;
+    if (get_keyval(conf, old_keyword.c_str(), temp, false, colvarparse::parse_silent)) {
+      return cvmodule->error("Error: keyword " + old_keyword + " is no longer supported: please use "
+                             "outputMeasuredForce instead.\n"
+                             "By default, the force measured on a colvar does not include the force "
+                             "applied to it by Colvars, unless subtractAppliedForce is off.\n",
+                             COLVARS_INPUT_ERROR);
     }
   }
 
-  get_keyval_feature(this, conf, "outputTotalForce", f_cv_output_total_force, false);
+  get_keyval_feature(this, conf, "outputMeasuredForce", f_cv_output_measured_force, false);
   get_keyval_feature(this, conf, "outputAppliedForce", f_cv_output_applied_force, false);
 
   return COLVARS_OK;
@@ -1305,8 +1307,8 @@ int colvar::init_dependencies() {
 
     init_feature(f_cv_output_applied_force, "output_applied_force", f_type_user);
 
-    init_feature(f_cv_output_total_force, "output_total_force", f_type_user);
-    require_feature_self(f_cv_output_total_force, f_cv_total_force);
+    init_feature(f_cv_output_measured_force, "output_measured_force", f_type_user);
+    require_feature_self(f_cv_output_measured_force, f_cv_total_force);
 
     // This is a choice of the type of force: it does not require its calculation
     init_feature(f_cv_subtract_applied_force, "subtract_applied_force_from_total_force", f_type_user);
@@ -2834,7 +2836,7 @@ std::istream & colvar::read_traj(std::istream &is)
     }
   }
 
-  if (is_enabled(f_cv_output_total_force)) {
+  if (is_enabled(f_cv_output_measured_force)) {
     is >> ft;
     fm_reported = ft;
   }
@@ -2948,8 +2950,8 @@ std::ostream & colvar::write_traj_label(std::ostream & os)
        << cvmodule->wrap_string(this->name, this_cv_width-3);
   }
 
-  if (is_enabled(f_cv_output_total_force)) {
-    os << " ft_"
+  if (is_enabled(f_cv_output_measured_force)) {
+    os << " fm_"
        << cvmodule->wrap_string(this->name, this_cv_width-3);
   }
 
@@ -2990,7 +2992,7 @@ std::ostream & colvar::write_traj(std::ostream &os)
   }
 
 
-  if (is_enabled(f_cv_output_total_force)) {
+  if (is_enabled(f_cv_output_measured_force)) {
     os << " " << std::setw(cvmodule->en_width) << fm_reported;
   }
 

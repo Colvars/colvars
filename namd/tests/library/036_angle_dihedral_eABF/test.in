@@ -6,7 +6,7 @@ indexFile ../Common/da.ndx
 colvar {
     name angle
 
-    outputTotalForce on
+    outputMeasuredForce on
     outputAppliedForce on
     width 6.0 
 
@@ -34,7 +34,7 @@ colvar {
 colvar {
     name dihedral
 
-    outputTotalForce on
+    outputMeasuredForce on
     outputAppliedForce on
     width 6.0 
 

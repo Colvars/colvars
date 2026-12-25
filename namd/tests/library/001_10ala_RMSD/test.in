@@ -4,7 +4,7 @@ colvarsTrajFrequency 1
 colvar {
     name rmsdA
 
-    outputTotalForce on
+    outputMeasuredForce on
     #  outputAppliedForce on
     width 1.0 
 
@@ -29,7 +29,7 @@ colvar {
 colvar {
     name rmsdB
 
-    outputTotalForce on
+    outputMeasuredForce on
 
     width 1.0 
 
@@ -57,7 +57,7 @@ colvar {
 colvar {
     name rmsdC
 
-    outputTotalForce on
+    outputMeasuredForce on
 
     width 1.0 
 
@@ -84,7 +84,7 @@ colvar {
 colvar {
     name rmsdD
 
-    outputTotalForce on
+    outputMeasuredForce on
 
     width 1.0 
 
@@ -111,7 +111,7 @@ colvar {
 colvar {
     name rmsdE
 
-    outputTotalForce on
+    outputMeasuredForce on
 
     width 1.0 
 
