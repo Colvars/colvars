@@ -880,9 +880,10 @@ Aside from the biasing methods already implemented within Colvars (\ref{sec:colv
 \cvvmdonly{Note that in VMD, any forces applied via \texttt{addforce} do not have any effect on the movement of atoms: this feature is only available for compatibility.}
 
 For certain types of variable, the force applied directly on a colvar may be combined with those acting \emph{indirectly} on it via the interatomic force field, making up the \emph{total force}.
-When the \refkey{outputTotalForce}{colvar|outputTotalForce} keyword is enabled, or when a biasing method that makes explicit use of the total force is enabled,  the total force may be obtained as:
-\cvscriptexampleinputcolvar{gettotalforce}{}{"xi"}
-\noindent{}Note that not all types of variable support total-force computation, and the value of the total force may not be available immediately within the same simulation step: see the documentation of \refkey{outputTotalForce}{colvar|outputTotalForce} for more details.
+When the \refkey{outputMeasuredForce}{colvar|outputMeasuredForce} keyword is enabled, or when a biasing method that makes explicit use of this force is enabled, the force measured on the variable may be obtained as:
+\cvscriptexampleinputcolvar{getmeasuredforce}{}{"xi"}
+\noindent{}By default, this force does not include the one applied directly on the colvar.
+Note that not all types of variable support its computation, and that it may not be available immediately within the same simulation step: see the documentation of \refkey{outputMeasuredForce}{colvar|outputMeasuredForce} for more details.
 
 \ifdefined\cvscriptcmdapi{See \ref{sec:cvscript_cmdline_colvar} for a complete list of scripting commands used to manage collective variables.}\fi
 
@@ -4391,7 +4392,7 @@ computed considering the closest of the two symmetric images.
 
 Non-scalar components carry the following restrictions:
 \begin{itemize}
-\item Calculation of total forces (\texttt{outputTotalForce} option)
+\item Calculation of total forces (\texttt{outputMeasuredForce} option)
   is currently not implemented.
 \item Each colvar can only contain one non-scalar component.
 \item Binning on a grid (\texttt{abf}, \texttt{histogram} and
@@ -4408,7 +4409,7 @@ Non-scalar components carry the following restrictions:
 \cvsubsubsec{Calculating total forces}{sec:cvc_sys_forces}
 In addition to the restrictions due to the type of value computed (scalar or non-scalar),
 a final restriction can arise when calculating total force
-(\texttt{outputTotalForce} option or application of a \texttt{abf}
+(\texttt{outputMeasuredForce} option or application of a \texttt{abf}
 bias).  total forces are available currently only for the following
 components: \texttt{distance}, \texttt{distanceZ},
 \texttt{distanceXY}, \texttt{angle}, \texttt{dihedral}, \texttt{rmsd},
@@ -4784,26 +4785,47 @@ Some of these parameters can be set directly within a bias configuration by inse
     ``\texttt{Ep\_}$<$\texttt{name}$>$''.}
 
 \item %
-  \labelkey{colvar|outputTotalForce}
+  \labelkey{colvar|outputMeasuredForce}
   \keydef
-    {outputTotalForce}{%
+    {outputMeasuredForce}{%
     \texttt{colvar}}{%
-    Output a total force trajectory for this
+    Output a trajectory of the force measured on this
     colvar}{%
     boolean}{%
     \texttt{off}}{%
-    If \texttt{colvarsTrajFrequency} is defined, the total force on this
-    colvar (i.e.~the projection of all atomic total forces
-    onto this colvar --- see
-    equation~(\ref{eq:gradient_vector}) in
-    section~\ref{sec:colvarbias_abf}) are written to the trajectory
-    file under the label ``\texttt{fs\_}$<$\texttt{name}$>$''.
-    For extended Lagrangian colvars, the ``total force'' felt by the extended degree of freedom
-    is simply the force from the harmonic spring.
-    \cvnamdonly{Due to design constraints, the total force reported by NAMD to Colvars was computed at the previous simulation step.}
+    If \texttt{colvarsTrajFrequency} is defined, the force measured on this
+    colvar is written to the trajectory
+    file under the label ``\texttt{fm\_}$<$\texttt{name}$>$''.
+    This is the force sampled by the ABF bias (\ref{sec:colvarbias_abf}) and by thermodynamic
+    integration (\ref{sec:colvarbias_ti}).
+    It is obtained from the projection of all atomic total forces onto this colvar: see
+    equation~(\ref{eq:gradient_vector}) in section~\ref{sec:colvarbias_abf}.
+    By default, the force applied to this colvar by Colvars is subtracted, giving a \emph{system force};
+    if \refkey{subtractAppliedForce}{colvar|subtractAppliedForce} is \texttt{off}, the \emph{total force} is written instead.
+    \cvnamdonly{Due to design constraints, NAMD provides the atomic total forces of the previous simulation step.}
     \cvlammpsonly{This force includes all of the forces computed by the force field, as well as any forces by fixes defined prior to \texttt{fix colvars}.}
+    For extended Lagrangian colvars, the system force is that of the harmonic spring acting on the extended degree of freedom, at the current step; the total force also includes the forces of biases, and is that of the previous step.
     \textbf{Note:} not all components support this option.  The
     physical unit for this force is \energyunit/\textit{(colvar unit)}.}
+
+\item %
+  \labelkey{colvar|subtractAppliedForce}
+  \keydef
+    {subtractAppliedForce}{%
+    \texttt{colvar}}{%
+    Exclude the force applied to this colvar from the measured force?}{%
+    boolean}{%
+    \texttt{on}}{%
+    If this option is \texttt{on}, the force measured on this colvar does not include the force applied to it by Colvars.
+    Free energies computed by ABF or thermodynamic integration are then those of the system without any of the biases applied to the same colvar, such as walls or metadynamics.
+    If it is \texttt{off}, the measured force is the total force.
+    ABF and thermodynamic integration only subtract the force that they apply themselves, and the effect of other biases is included in the free energy.
+    This choice is useful when another bias is meant to be part of the system under study.
+    When only one bias is applied to the colvar, its free-energy estimate does not depend on this option\cvnamdonly{, except when using extended Lagrangian dynamics, where the measured force is available one step later if the option is \texttt{off}}.\\
+    This option only concerns forces applied to this very colvar.
+    \cvnamdonly{Forces applied to its atoms by other means, including biases on other colvars, are always part of the total atomic forces provided by NAMD, and are never subtracted.}
+    \cvlammpsonly{Forces applied to its atoms by other means, including biases on other colvars, are never subtracted.}
+    This option cannot be disabled when the total force is not available, i.e.\ for parameters controlled by the simulation engine, or with engines that provide atomic forces before those of Colvars are applied.}
 
 \item %
   \labelkey{colvar|outputAppliedForce}
@@ -4983,27 +5005,6 @@ upon collision, the particle is reflected with opposite momentum.}
 \end{itemize}
 
 \cvnamdonly{\textbf{Note:} in NAMD, the default value of this keyword is given by the \texttt{globalMasterFrequency} keyword, which also sets the lowest possible value.}
-
-
-\cvsubsec{Backward-compatibility}{sec:colvar_compatibility}
-
-\begin{itemize}
-
-\item %
-  \keydef
-    {subtractAppliedForce}{%
-    \texttt{colvar}}{%
-    Do not include biasing forces in the total force for this colvar}{%
-    boolean}{%
-    \texttt{off}}{%
-    If the colvar supports total force calculation (see \ref{sec:cvc_sys_forces}), all forces applied to this colvar by biases will be removed from the total force.
-    This keyword allows to recover some of the ``system force'' calculation available in the Colvars module     before version 2016-08-10.
-    Please note that removal of \emph{all} other external forces (including biasing forces applied to a         different colvar) is \emph{no longer supported}, due to changes in the underlying simulation engines (primarily NAMD).
-    This option may be useful when continuing a previous simulation where the removal of external/applied forces is essential.
-    \emph{For all new simulations, the use of this option is not recommended.}
-}
-
-\end{itemize}
 
 
 \cvsubsec{Statistical analysis}{sec:colvar_acf}
@@ -5666,7 +5667,7 @@ All biasing and analysis methods implemented recognize the following options:
     When this option is disabled (default), data will only be recorded into the bias after the first coordinate update: this is generally the correct choice in simulation runs.
     When the bias continues from a state file, step 0 is the last step of the previous run, whose data are already in that state: they are not recorded a second time.
     Biasing energy and forces will always be computed for all active biases, regardless of this option.
-    \cvnamdonly{Note that in some cases the bias may require data from previous simulation steps: for example, TI requires total atomic forces (see \refkey{outputTotalForce}{colvar|outputTotalForce}) which are only available at the following step in NAMD; turning on this flag in those cases will raise an error.}
+    \cvnamdonly{Note that in some cases the bias may require data from previous simulation steps: for example, TI requires total atomic forces (see \refkey{outputMeasuredForce}{colvar|outputMeasuredForce}) which are only available at the following step in NAMD; turning on this flag in those cases will raise an error.}
   }
 
 \item %
@@ -5768,9 +5769,9 @@ Most types of restraints (\ref{sec:colvarbias_harmonic}, \ref{sec:colvarbias_har
     Write the PMF computed by thermodynamic integration}{%
     boolean}{%
     \texttt{off}}{%
-    If the bias is applied to a variable that supports the calculation of total forces (see \refkey{outputTotalForce}{sec:colvar} and \ref{sec:cvc_sys_forces}), this option allows calculating the corresponding PMF by thermodynamic integration, and writing it to the file \outputName{}\texttt{.$<$name$>$.ti.pmf}, where \texttt{$<$name$>$} is the name of the bias and the contents of the file are in multicolumn text format (\ref{sec:colvar_multicolumn_grid}).
-    The total force includes the forces applied to the variable by all bias, except those from this bias itself.
-    If any bias applies time-dependent forces besides the one using this option, an error is raised.
+    If the bias is applied to a variable that supports the calculation of total forces (see \refkey{outputMeasuredForce}{colvar|outputMeasuredForce} and \ref{sec:cvc_sys_forces}), this option allows calculating the corresponding PMF by thermodynamic integration, and writing it to the file \outputName{}\texttt{.$<$name$>$.ti.pmf}, where \texttt{$<$name$>$} is the name of the bias and the contents of the file are in multicolumn text format (\ref{sec:colvar_multicolumn_grid}).
+    By default, the forces applied to the variable by all biases are excluded; if \refkey{subtractAppliedForce}{colvar|subtractAppliedForce} is \texttt{off}, only those from this bias are.
+    In the latter case, if any bias applies time-dependent forces besides the one using this option, an error is raised.
 }
 
 
@@ -5786,7 +5787,7 @@ Most types of restraints (\ref{sec:colvarbias_harmonic}, \ref{sec:colvarbias_har
     The names of the files containing the variables' histogram and mean thermodynamic forces are \outputName\texttt{.$<$name$>$.ti.count} and \outputName\texttt{.$<$name$>$.ti.force}, respectively: these can be used by \texttt{abf\_integrate} (see \ref{sec:colvarbias_abf_post}) or similar utility.
     Note that because the \texttt{.force} file contains mean forces instead of free-energy gradients, \texttt{abf\_integrate $<$filename$>$ -s -1.0} should be used.
     This option is on by default when \texttt{writeTIPMF} is on, but can be enabled separately if the bias is applied to more than one variable, making not possible the direct integration of the PMF at runtime.
-    If any bias applies time-dependent forces besides the one using this option, an error is raised.
+    If \refkey{subtractAppliedForce}{colvar|subtractAppliedForce} is \texttt{off} and any bias applies time-dependent forces besides the one using this option, an error is raised.
 }
 
 \end{itemize}
@@ -5877,6 +5878,7 @@ In the framework of ABF,
 ${\bf F}_\xi$ is accumulated in bins of finite size $\delta \xi$,
 thereby providing an estimate of the free energy gradient
 according to equation~({\ref{eq:gradient}}).
+By default, ${\bf F}_\xi$ does not include the forces applied to the variables by Colvars, including those of other biases: see \refkey{subtractAppliedForce}{colvar|subtractAppliedForce}.
 The biasing force applied along the collective variables
 to overcome free energy barriers is calculated as:
 
@@ -6239,7 +6241,7 @@ steps is chosen based on the size of the grid, and the integration runs until a 
 criterion is satisfied (based on the RMSD between the target gradient and the real PMF gradient)
 \item \texttt{-t}: temperature for M-C sampling; expects kcal/mol as energy unit (unrelated to the simulation temperature)
   [500~K]
-\item \texttt{-s}: scaling factor for the gradients; when using a histogram of total forces obtained from \refkey{outputTotalForce}{colvar|outputTotalForce} or the \texttt{.force} file written by \refkey{writeTISamples}{colvarbias|writeTISamples}, a scaling factor of -1 should be used [1.0]
+\item \texttt{-s}: scaling factor for the gradients; when using a histogram of forces obtained from \refkey{outputMeasuredForce}{colvar|outputMeasuredForce} or the \texttt{.force} file written by \refkey{writeTISamples}{colvarbias|writeTISamples}, a scaling factor of -1 should be used [1.0]
 \item \texttt{-m}: use metadynamics-like biased sampling? (0 = false) [1]
 \item \texttt{-h}: increment for the history-dependent bias (``hill height'') [0.01~kcal/mol]
 \item \texttt{-f}: if non-zero, this factor is used to scale the increment stepwise in the
@@ -8405,7 +8407,7 @@ please be aware that \emph{several of these tutorials are not actively maintaine
   The legacy keyword \texttt{refPositionsGroup} has been renamed \refkey{fittingGroup}{atom-group|fittingGroup} for clarity (the legacy version is still supported).
 
 \item \textbf{Colvars version 2016-08-10 or later \cvnamdonly{(NAMD version 2.12b1 or later)}\cvvmdonly{(VMD version 1.9.3 or later)}\cvlammpsonly{(LAMMPS version 15Sep2016 or later)}.}\\
-  ``System forces'' have been replaced by ``total forces'' (see for example \refkey{outputTotalForce}{colvar|outputTotalForce}).
+  ``System forces'' have been replaced by ``total forces'' (see also the more recent change of \texttt{outputTotalForce} into \refkey{outputMeasuredForce}{colvar|outputMeasuredForce} below).
   See the following page for more information:\\
   \url{https://colvars.github.io/README-totalforce.html}
 
@@ -8434,6 +8436,11 @@ please be aware that \emph{several of these tutorials are not actively maintaine
 
 \item \textbf{Colvars version 2026-XX-XX or later.}\\
   Periodic boundary conditions are handled internally, rather than using code by \MDENGINE{} to compute the minimum-image convention (see \ref{sec:cvc_pbcs}).
+
+\item \textbf{Colvars version 2026-XX-XX or later.}\\
+  The keyword \texttt{outputTotalForce} has been replaced by \refkey{outputMeasuredForce}{colvar|outputMeasuredForce}, the corresponding trajectory label \texttt{ft\_} by \texttt{fm\_}, and the scripting command \texttt{gettotalforce} by \texttt{getmeasuredforce}.
+  The option \refkey{subtractAppliedForce}{colvar|subtractAppliedForce} is now \texttt{on} by default: when several biases are applied to the same variable, the free energy computed by ABF or thermodynamic integration does not include the contribution of the other biases any more.
+  Set this option to \texttt{off} to continue a simulation started with an older version in that case.
 
 \end{itemize}
 
