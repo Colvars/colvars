@@ -12,6 +12,11 @@
 
 #include "colvarbias_restraint.h"
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4250) // Silence diamond inheritance warning
+#endif
+
 
 /// \brief Adiabatic Bias MD
 class colvarbias_abmd
@@ -68,5 +73,9 @@ protected:
   cvm::real k = 0.;
 };
 
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 #endif
