@@ -424,6 +424,7 @@ void colvarproxy_impl::calculate() {
     }
   }
   previous_NAMD_step = NAMD_step;
+  if (accelMDOn) update_accelMD_info();
   copy_cudagm_data_from_device();
 
   // Run Colvars
