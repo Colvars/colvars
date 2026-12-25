@@ -54,12 +54,6 @@ public:
   void add_energy(cvm::real energy) override { mBiasEnergy += energy; }
   void clear_atom(int index) override;
   int setup() override;
-  int check_replicas_enabled() override;
-  int replica_index() override;
-  int num_replicas() override;
-  void replica_comm_barrier() override;
-  int replica_comm_recv(char* msg_data, int buf_len, int src_rep) override;
-  int replica_comm_send(char* msg_data, int msg_len, int dest_rep) override;
   void initialize_from_cudagm(
     CudaGlobalMasterColvars *client,
     SimParameters *s,
@@ -301,30 +295,6 @@ void colvarproxy_impl::deallocateDeviceTransposeArrays() {
   deallocate_device<cvm::real>(&d_trans_mCharges);
 }
 
-
-int colvarproxy_impl::check_replicas_enabled() {
-  return mClient->replica_enabled();
-}
-
-int colvarproxy_impl::replica_index() {
-  return mClient->replica_index();
-}
-
-int colvarproxy_impl::num_replicas() {
-  return mClient->num_replicas();
-}
-
-void colvarproxy_impl::replica_comm_barrier() {
-  return mClient->replica_comm_barrier();
-}
-
-int colvarproxy_impl::replica_comm_recv(char* msg_data, int buf_len, int src_rep) {
-  return mClient->replica_comm_recv(msg_data, buf_len, src_rep);
-}
-
-int colvarproxy_impl::replica_comm_send(char* msg_data, int msg_len, int dest_rep) {
-  return mClient->replica_comm_send(msg_data, msg_len, dest_rep);
-}
 
 void colvarproxy_impl::onBuffersUpdated() {
   const size_t numAtoms = atoms_ids.size();
