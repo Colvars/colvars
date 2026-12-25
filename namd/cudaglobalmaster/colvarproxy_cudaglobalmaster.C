@@ -4,6 +4,7 @@
 #include "colvarproxy_cudaglobalmaster_kernel.h"
 #include "colvarproxy.h"
 #include "Controller.h"
+#include "DataExchanger.h"
 #include "Molecule.h"
 #include "NamdState.h"
 #include "Node.h"
@@ -704,28 +705,45 @@ void colvarproxy_impl::deallocateDeviceTransposeArrays() {
 }
 
 
+// The replica functions are copied from colvarproxy_namd.C, because NAMD declares
+// those of CudaGlobalMasterClient but does not define them as class members
 int colvarproxy_impl::check_replicas_enabled() {
-  return mClient->replica_enabled();
+#if CMK_HAS_PARTITION
+  return COLVARS_OK;
+#else
+  return COLVARS_NOT_IMPLEMENTED;
+#endif
 }
 
 int colvarproxy_impl::replica_index() {
-  return mClient->replica_index();
+  return CmiMyPartition();
 }
 
 int colvarproxy_impl::num_replicas() {
-  return mClient->num_replicas();
+  return CmiNumPartitions();
 }
 
 void colvarproxy_impl::replica_comm_barrier() {
-  return mClient->replica_comm_barrier();
+  replica_barrier();
 }
 
 int colvarproxy_impl::replica_comm_recv(char* msg_data, int buf_len, int src_rep) {
-  return mClient->replica_comm_recv(msg_data, buf_len, src_rep);
+  DataMessage *recvMsg = NULL;
+  replica_recv(&recvMsg, src_rep, CkMyPe());
+  CmiAssert(recvMsg != NULL);
+  int retval = recvMsg->size;
+  if (buf_len >= retval) {
+    memcpy(msg_data, recvMsg->data, retval);
+  } else {
+    retval = 0;
+  }
+  CmiFree(recvMsg);
+  return retval;
 }
 
 int colvarproxy_impl::replica_comm_send(char* msg_data, int msg_len, int dest_rep) {
-  return mClient->replica_comm_send(msg_data, msg_len, dest_rep);
+  replica_send(msg_data, msg_len, dest_rep, CkMyPe());
+  return msg_len;
 }
 
 void colvarproxy_impl::onBuffersUpdated() {
