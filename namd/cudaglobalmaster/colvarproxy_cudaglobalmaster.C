@@ -3,7 +3,10 @@
 #include "colvarproxy_cudaglobalmaster.h"
 #include "colvarproxy_cudaglobalmaster_kernel.h"
 #include "colvarproxy_namd.h"
+#include "Controller.h"
 #include "Molecule.h"
+#include "NamdState.h"
+#include "Node.h"
 #include "CudaUtils.h"
 #include "Random.h"
 #include "colvarparse.h"
@@ -428,6 +431,9 @@ void colvarproxy_impl::calculate() {
     cvmodule->update_engine_parameters();
     cvmodule->setup_input();
     cvmodule->setup_output();
+    // Controller is only available after full startup phase, so now
+    // (used for the energy derivatives of alchLambda and temperatureScaling)
+    controller = &Node::Object()->state->getController();
     first_timestep = false;
   } else {
     if ( NAMD_step - previous_NAMD_step == 1 ) {
