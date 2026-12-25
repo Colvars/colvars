@@ -40,7 +40,7 @@ colvar {
 }
 )";
 
-// ABF is history-dependent: TI samples of another bias would need subtractAppliedForces
+// ABF is history-dependent: TI samples of another bias need subtractAppliedForce
 std::string const abf_histogram = variable + R"(
 abf {
   name abf1
@@ -221,12 +221,18 @@ void check_repeated_step(std::string const &name, std::string const &config,
   }
 }
 
-/// A TI estimator needs subtractAppliedForce when there are other time-dependent biases, even if
-/// these are initialized after it, or in a separate configuration
+/// Stub proxy with total forces of the previous step, required by "subtractAppliedForce off"
+class previous_step_proxy : public colvarproxy_stub {
+public:
+  bool total_forces_same_step() const override { return false; }
+};
+
+/// A TI estimator needs subtractAppliedForce (on by default) when there are other time-dependent
+/// biases, even if these are initialized after it, or in a separate configuration
 void check_ti_compatibility(std::string const &name, std::string const &other)
 {
   auto const configure = [](std::string const &first, std::string const &second) {
-    colvarproxy_stub proxy;
+    previous_step_proxy proxy;
     proxy.set_unit_system("real", false);
     proxy.set_target_temperature(300.0);
     int const error_code = proxy.cvmodule->read_config_string(first);
@@ -234,14 +240,18 @@ void check_ti_compatibility(std::string const &name, std::string const &other)
     report(error_code == COLVARS_OK, "  (first configuration)");
     return proxy.cvmodule->read_config_string(second);
   };
-  std::string ti_subtract = ti;
-  ti_subtract.insert(ti.find("  width"), "  subtractAppliedForce on\n");
-  report(configure(ti + other, "") != COLVARS_OK, "TI with " + name + ": error");
-  report(configure(ti, other) != COLVARS_OK, "TI, then " + name + " added later: error");
-  report(configure(ti_subtract + other, "") == COLVARS_OK,
-         "TI with " + name + " and subtractAppliedForce: accepted");
-  report(configure(ti_subtract, other) == COLVARS_OK,
-         "TI, then " + name + " added later, and subtractAppliedForce: accepted");
+  // stepZeroData requires total forces of the current step
+  std::string const step_zero = "  stepZeroData on\n";
+  std::string ti_system = ti;
+  ti_system.erase(ti.find(step_zero), step_zero.size());
+  std::string ti_total = ti_system;
+  ti_total.insert(ti_total.find("  width"), "  subtractAppliedForce off\n");
+  report(configure(ti_total + other, "") != COLVARS_OK,
+         "TI with " + name + " and subtractAppliedForce off: error");
+  report(configure(ti_total, other) != COLVARS_OK,
+         "TI, then " + name + " added later, and subtractAppliedForce off: error");
+  report(configure(ti_system + other, "") == COLVARS_OK, "TI with " + name + ": accepted");
+  report(configure(ti_system, other) == COLVARS_OK, "TI, then " + name + " added later: accepted");
 }
 
 } // namespace
