@@ -1591,6 +1591,17 @@ int colvar::calc_cvc_values(int first_cvc, size_t num_cvcs)
 int colvar::collect_cvc_values()
 {
   int error_code = COLVARS_OK;
+
+  if (!cvmodule->trial_evaluation()) {
+    has_trial_values = false;
+  } else if (!has_trial_values) {
+    // The state file must contain the values of the last real step
+    x_last_step = x;
+    x_reported_last_step = x_reported;
+    v_reported_last_step = v_reported;
+    has_trial_values = true;
+  }
+
   x.reset();
 
   // combine them appropriately, using either a scripted function or a polynomial
@@ -1924,7 +1935,9 @@ int colvar::collect_cvc_Jacobians()
 
 int colvar::calc_colvar_properties()
 {
-  if (is_enabled(f_cv_fdiff_velocity)) {
+  bool const trial = cvmodule->trial_evaluation();
+
+  if (is_enabled(f_cv_fdiff_velocity) && !trial) {
     // calculate the velocity by finite differences
     if (cvmodule->step_relative() == 0) {
       x_old = x;
@@ -1940,7 +1953,11 @@ int colvar::calc_colvar_properties()
     // initialize the restraint center in the first step to the value
     // just calculated from the cvcs
     // Do the same if no simulation is running (eg. VMD postprocessing)
-    if ((cvmodule->step_relative() == 0 && !after_restart) || x_ext.type() == colvarvalue::type_notset || !cvmodule->proxy->simulation_running()) {
+    // A trial may come first, and use its own value, but it does not count as the first step
+    bool const first_step = !after_restart && (cvmodule->step_relative() == 0 || prev_timestep < 0);
+    bool const step_done = cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep;
+    if ((first_step || x_ext.type() == colvarvalue::type_notset || !cvmodule->proxy->simulation_running()) &&
+        !(trial && step_done)) {
       x_ext = x;
       cvmodule->log("Initializing extended coordinate to colvar value.\n");
       if (is_enabled(f_cv_reflecting_lower_boundary) && x_ext < lower_boundary) {
@@ -1957,8 +1974,7 @@ int colvar::calc_colvar_properties()
 
     // Special case of a repeated timestep (eg. multiple NAMD "run" statements)
     // revert values of the extended coordinate and velocity prior to latest integration
-    if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep &&
-        !cvmodule->trial_evaluation()) {
+    if (step_done && !trial) {
       // Detect jumps due to discrete changes in coordinates (eg. in replica exchange schemes)
       cvm::real const jump2 = dist2(x, x_old) / (width*width);
       if (jump2 > 0.25) {
@@ -1998,7 +2014,7 @@ int colvar::calc_colvar_properties()
   }
 
   // At the end of the first update after a restart, we can reset the flag
-  if (!cvmodule->trial_evaluation()) after_restart = false;
+  if (!trial) after_restart = false;
   return COLVARS_OK;
 }
 
@@ -2695,6 +2711,7 @@ int colvar::check_matching_state(std::string const &conf)
 int colvar::set_state_params(std::string const &conf)
 {
   int error_code = COLVARS_OK;
+  has_trial_values = false;
   if ( !(get_keyval(conf, "x", x, x, colvarparse::parse_silent)) ) {
     error_code |= cvmodule->error("Error: restart file does not contain "
                              "the value of the colvar \""+
@@ -2860,6 +2877,11 @@ std::string const colvar::get_state_params() const
 {
   std::ostringstream os;
 
+  // Trial evaluations do not belong to the trajectory
+  colvarvalue const &x_state = has_trial_values ? x_last_step : x;
+  colvarvalue const &x_reported_state = has_trial_values ? x_reported_last_step : x_reported;
+  colvarvalue const &v_reported_state = has_trial_values ? v_reported_last_step : v_reported;
+
   os << "  name " << name << "\n"
      << "  x "
      << std::setprecision(cvmodule->cv_prec)
@@ -2867,27 +2889,27 @@ std::string const colvar::get_state_params() const
   if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
     // For an external colvar, x is one timestep in the future after integration
     // write x at beginning of timestep
-    os << x_reported << "\n";
+    os << x_reported_state << "\n";
   } else {
-    os << x << "\n";
+    os << x_state << "\n";
   }
 
   if (is_enabled(f_cv_output_velocity)) {
     os << "  v "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << v_reported << "\n";
+       << v_reported_state << "\n";
   }
 
   if (is_enabled(f_cv_extended_Lagrangian)) {
     os << "  extended_x "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << x_reported << "\n"
+       << x_reported_state << "\n"
        << "  extended_v "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << v_reported << "\n";
+       << v_reported_state << "\n";
   }
 
   return os.str();

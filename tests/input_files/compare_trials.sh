@@ -1,5 +1,5 @@
 #!/bin/bash
-# Repeat a test with trial evaluations at perturbed coordinates before each frame:
+# Repeat a test with trial evaluations at perturbed coordinates before and after each frame:
 # they must not change any output file of the normal run
 # Usage: compare_trials.sh <directory> <test|test.restart> [options of run_colvars_test]
 
