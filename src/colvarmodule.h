@@ -605,6 +605,8 @@ public:
   int write_restart_file(std::string const &out_name);
   /// Write all other output files
   int write_output_files();
+  /// Write the output files of all biases once to the given prefix, without affecting later output
+  int write_output_files(std::string const &prefix);
   /// Backup a file before writing it
   int backup_file(char const *filename);
 
