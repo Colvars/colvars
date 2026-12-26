@@ -72,6 +72,40 @@ jobs:
       #     bash ${GITHUB_WORKSPACE}/devel-tools/cleanup-gh-cache.sh ${{ runner.os }}-build-basic-
 
 
+  lepton-fetch:
+    name: Lepton downloaded by CMake
+    runs-on: ubuntu-latest
+    if: ${{ !github.event.repository.private }}
+    needs: basicchecks
+
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - name: Get small downloadable packages
+        uses: actions/checkout@v7
+        with:
+          repository: 'Colvars/build-tools-packages'
+          ref: 'master'
+          path: 'devel-tools/packages'
+
+      - name: Build library with COLVARS_LEPTON_FETCH, without a Lepton source tree
+        run: |
+          cmake -S cmake -B build_fetch -D COLVARS_LEPTON_FETCH=ON -D LEPTON_DIR=${GITHUB_WORKSPACE}/no-lepton -D WARNINGS_ARE_ERRORS=ON
+          grep -q '^COLVARS_LEPTON:BOOL=ON' build_fetch/CMakeCache.txt
+          cmake --build build_fetch -j $(nproc)
+
+      - name: Run the tests of custom functions
+        working-directory: build_fetch
+        run: ctest --output-on-failure -R custom
+
+      - name: Download Lepton with the standalone script (used by update-colvars-code.sh)
+        run: |
+          cmake -D OPENMM_SOURCE_DIR=lepton-download -P cmake/fetchLepton.cmake
+          test -s lepton-download/libraries/lepton/include/Lepton.h
+          test -s lepton-download/libraries/lepton/src/Parser.cpp
+
+
   build-doc:
     name: Build documentation
     runs-on: ubuntu-latest

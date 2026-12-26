@@ -1,3 +1,8 @@
+if(COLVARS_LEPTON AND COLVARS_LEPTON_FETCH AND (NOT EXISTS ${LEPTON_DIR}))
+  include(fetchLepton)
+  set(LEPTON_DIR ${OPENMM_SOURCE_DIR}/libraries/lepton)
+endif()
+
 if(COLVARS_LEPTON)
 
   if(NOT EXISTS ${LEPTON_DIR})
