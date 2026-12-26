@@ -19,7 +19,7 @@ if(EXISTS "/opt/libtorch")
 endif()
 
 if(NOT DEFINED CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE RelWithDebinfo)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
 if(TRAP_FPE)
@@ -67,6 +67,13 @@ if(EXISTS "${COLVARS_SOURCE_DIR}/devel-tools/packages")
     if(${CMAKE_HOST_SYSTEM_NAME} STREQUAL "Windows")
       set(TCL_DIR "${COLVARS_SOURCE_DIR}/devel-tools/packages/tcl8.5.9-win64")
       set(TCL_LIBRARY "tcl85.lib")
+      # Let the tests find the Tcl DLL (to run ctest manually, add this folder to the PATH)
+      set(ENV{PATH} "${TCL_DIR}/bin;$ENV{PATH}")
+      if(COLVARS_TCL AND NOT EXISTS "$ENV{SystemRoot}/System32/msvcr100.dll")
+        # Required by the Tcl DLL: without it, each test hangs on a Windows error dialog
+        message(WARNING "The Visual C++ 2010 runtime is not installed: building without Tcl")
+        set(COLVARS_TCL OFF)
+      endif()
     endif()
   endif()
 endif()
@@ -94,6 +101,11 @@ if(COLVARS_LEPTON)
     endif()
     message(STATUS "Using Lepton library from: ${LEPTON_DIR}")
   endif()
+endif()
+
+if((CMAKE_HOST_WIN32 OR CMAKE_HOST_APPLE) AND NOT EXISTS "${COLVARS_SOURCE_DIR}/devel-tools/spiff")
+  # Same folder as get_spiff, but here spiff is built together with the tests
+  execute_process(COMMAND git clone --depth=1 https://github.com/Colvars/spiff.git "${COLVARS_SOURCE_DIR}/devel-tools/spiff")
 endif()
 
 if(DEFINED ENV{CMAKE_BUILD_DIR})
@@ -174,6 +186,7 @@ if(BUILD_TARGETS)
   execute_process(
     COMMAND ${CMAKE_COMMAND}
     --build ${BUILD_DIR}
+    --config ${CMAKE_BUILD_TYPE}
     --parallel
     RESULT_VARIABLE result
   )
@@ -186,7 +199,7 @@ if(NOT result EQUAL 0)
 else()
   if(RUN_TESTS)
     execute_process(
-      COMMAND ${CMAKE_CTEST_COMMAND} --build-config ${CMAKE_BUILD_TYPE}
+      COMMAND ${CMAKE_CTEST_COMMAND} --build-config ${CMAKE_BUILD_TYPE} --output-on-failure
       WORKING_DIRECTORY ${BUILD_DIR}
       RESULT_VARIABLE result
     )

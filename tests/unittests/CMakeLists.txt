@@ -43,17 +43,24 @@ if(COLVARS_TCL)
   add_test(NAME embedded_tcl COMMAND embedded_tcl)
 endif()
 
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+  # Creating symbolic links requires special privileges on Windows
+  set(LINK_FILE_COMMAND copy_if_different)
+else()
+  set(LINK_FILE_COMMAND create_symlink)
+endif()
+
 add_custom_command(
         TARGET link_files POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E create_symlink
+        COMMAND ${CMAKE_COMMAND} -E ${LINK_FILE_COMMAND}
                 ${CMAKE_CURRENT_SOURCE_DIR}/index.ndx
                 ${CMAKE_CURRENT_BINARY_DIR}/index.ndx
-        COMMAND ${CMAKE_COMMAND} -E create_symlink
+        COMMAND ${CMAKE_COMMAND} -E ${LINK_FILE_COMMAND}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test.in
                 ${CMAKE_CURRENT_BINARY_DIR}/test.in
-        COMMAND ${CMAKE_COMMAND} -E create_symlink
+        COMMAND ${CMAKE_COMMAND} -E ${LINK_FILE_COMMAND}
                 ${CMAKE_CURRENT_SOURCE_DIR}/da-traj.xyz
                 ${CMAKE_CURRENT_BINARY_DIR}/da-traj.xyz
-        COMMAND ${CMAKE_COMMAND} -E create_symlink
+        COMMAND ${CMAKE_COMMAND} -E ${LINK_FILE_COMMAND}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test_error.in
                 ${CMAKE_CURRENT_BINARY_DIR}/test_error.in)
