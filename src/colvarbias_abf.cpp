@@ -478,9 +478,7 @@ int colvarbias_abf::update()
   }
 
   /// Compute the bias energy
-  int error_code = calc_energy(NULL);
-
-  return error_code;
+  return calc_energy(NULL);
 }
 
 
@@ -1107,6 +1105,11 @@ int colvarbias_abf::write_output_files()
 int colvarbias_abf::calc_energy(std::vector<colvarvalue> const *values)
 {
   bias_energy = 0.0; // default value, overridden if a value can be calculated
+
+  // Without a biasing force, the bias must not contribute to the total energy
+  if (!is_enabled(f_cvb_apply_force)) {
+    return COLVARS_OK;
+  }
 
   if (num_variables() > 1 || values != NULL) {
     // Use simple estimate: neglect effect of fullSamples,
