@@ -109,7 +109,13 @@ public:
   int init_atom(int atom_number) override;
   void clear_atom(int index) override;
   int check_atom_id(int atom_number) override;
-  void request_total_force(bool yesno) override {total_force_requested = yesno;}
+  void request_total_force(bool yesno) override {
+    // The buffers of the total forces are allocated together with those of the
+    // atoms: mark the atoms as changed, also when none was added since the last
+    // run (e.g. when the first ABF bias is defined between two runs)
+    if (yesno && !total_force_requested) mAtomsChanged = true;
+    total_force_requested = yesno;
+  }
   bool total_forces_enabled() const override { return total_force_requested; };
   bool total_forces_same_step() const override { return false; };
   int setup() override;
