@@ -119,8 +119,7 @@ int colvarbias_abf::init(std::string const &conf)
       colvars[i]->enable(f_cv_hide_Jacobian);
     }
 
-    if (colvars[i]->is_enabled(f_cv_external) &&
-        colvars[i]->is_enabled(f_cv_extended_Lagrangian)) {
+    if (colvars[i]->is_enabled(f_cv_extended_driven)) {
       auto const *param =
         dynamic_cast<colvar::external_parameter const *>(colvars[i]->get_cvcs()[0].get());
       if (param && param->get_param_name() == "temperatureScaling") {
@@ -129,30 +128,8 @@ int colvarbias_abf::init(std::string const &conf)
     }
 
     // If any colvar is extended-system (restrained, not driven external param), we are running eABF
-    if (colvars[i]->is_enabled(f_cv_extended_Lagrangian)
-        && !colvars[i]->is_enabled(f_cv_external)) {
+    if (colvars[i]->is_enabled(f_cv_extended_coupled)) {
       enable(f_cvb_extended);
-      // Extended coordinates start at the value of the colvar: the force at step 0 is always zero
-      provide(f_cvb_step_zero_data, false);
-    }
-
-    if (!colvars[i]->is_enabled(f_cv_measured_force_current_step)) {
-      // If any colvar does not have current-step total force, then
-      // we can't do step 0 data
-      provide(f_cvb_step_zero_data, false);
-      // This ABF implementation assumes that the total force available at one time step (where ABF
-      // runs) is that from the previous timestep where ABF ran So we cannot do MTS with a different
-      // factor than the global proxy MTS factor (That would require the colvar to update its total
-      // force at a time step where it doesn't run or to remember its value from the timestep when
-      // the total force is collected)
-      if (time_step_factor != cvmodule->proxy->time_step_factor()) {
-        return cvmodule->error(
-            "ABF cannot use timeStepFactor == " + cvm::to_str(time_step_factor) +
-            " because the MD engine is sharing total forces every " +
-            cvm::to_str(cvmodule->proxy->time_step_factor()) + " steps; therefore, the colvar " +
-            colvars[i]->description +
-            " cannot provide total-force estimates for the timestep when ABF runs");
-      }
     }
 
     // Here we could check for orthogonality of the Cartesian coordinates
@@ -177,6 +154,19 @@ int colvarbias_abf::init(std::string const &conf)
   if (update_bias) {
     enable(f_cvb_history_dependent);
     enable(f_cvb_get_total_force);
+    // This ABF implementation assumes that the total force available at one time step (where ABF
+    // runs) is that from the previous timestep where ABF ran. So we cannot do MTS with a different
+    // factor than the global proxy MTS factor (that would require the colvars to update their total
+    // force at a time step where they don't run or to remember their value from the timestep when
+    // the total force is collected)
+    if (is_enabled(f_cvb_sample_previous_step) &&
+        time_step_factor != cvmodule->proxy->time_step_factor()) {
+      return cvmodule->error(
+          "ABF cannot use timeStepFactor == " + cvm::to_str(time_step_factor) +
+          " because the forces on its variables are only available for the previous step, and the "
+          "MD engine is sharing total forces every " +
+          cvm::to_str(cvmodule->proxy->time_step_factor()) + " steps.\n", COLVARS_INPUT_ERROR);
+    }
   } else {
     cvmodule->log("WARNING: ABF biases will *not* be updated!\n");
   }
@@ -377,7 +367,7 @@ int colvarbias_abf::update()
 
   // Bins and forces of all variables must come from the same step: the current one if all
   // variables have current total forces, otherwise the previous one
-  bool const current_step = samples_current_step();
+  bool const current_step = is_enabled(f_cvb_sample_current_step);
   auto update_z_bin = [this]() {
     for (size_t j = 0; j < num_variables(); j++) {
       z_bin[j] = z_samples->current_bin_scalar(j);
@@ -406,38 +396,34 @@ int colvarbias_abf::update()
 
   if (can_accumulate_data() && is_enabled(f_cvb_history_dependent) && sampled_forces_valid()) {
 
-    if (cvmodule->step_relative() > 0 || cvmodule->proxy->total_forces_same_step()) {
-      // Note: this will skip step 0 data when available in some cases (extended system),
-      // but not doing so would make the code more complex
-      if (samples->index_ok(force_bin)) {
-        // Only if requested and within bounds of the grid...
+    if (samples->index_ok(force_bin)) {
+      // Only if requested and within bounds of the grid...
 
-        // get total force and subtract previous ABF force if necessary
+      // get total force and subtract previous ABF force if necessary
+      update_system_force();
+
+      gradients->acc_force(force_bin, system_force);
+      if ( b_integrate ) {
+        pmf->update_div_neighbors(force_bin);
+      }
+    }
+
+    if ( z_gradients ) {
+      if ( z_samples->index_ok(z_bin) ) {
+        // If we are outside the range of z, the force has not been obtained above
+        // the function is just an accessor, so cheap to call again anyway
         update_system_force();
-
-        gradients->acc_force(force_bin, system_force);
-        if ( b_integrate ) {
-          pmf->update_div_neighbors(force_bin);
-        }
+        z_gradients->acc_force(z_bin, system_force);
       }
+    }
 
-      if ( z_gradients ) {
-        if ( z_samples->index_ok(z_bin) ) {
-          // If we are outside the range of z, the force has not been obtained above
-          // the function is just an accessor, so cheap to call again anyway
-          update_system_force();
-          z_gradients->acc_force(z_bin, system_force);
-        }
-      }
-
-      if ( pabf_freq && cvmodule->step_relative() % pabf_freq == 0 ) {
-        cvm::real err;
-        int iter = pmf->integrate(integrate_iterations, integrate_tol, err);
-        if ( iter == integrate_iterations ) {
-          cvmodule->log("Warning: PMF integration did not converge to " + cvm::to_str(integrate_tol)
-            + " in " + cvm::to_str(integrate_iterations)
-            + " steps. Residual error: " +  cvm::to_str(err));
-        }
+    if ( pabf_freq && cvmodule->step_relative() % pabf_freq == 0 ) {
+      cvm::real err;
+      int iter = pmf->integrate(integrate_iterations, integrate_tol, err);
+      if ( iter == integrate_iterations ) {
+        cvmodule->log("Warning: PMF integration did not converge to " + cvm::to_str(integrate_tol)
+          + " in " + cvm::to_str(integrate_iterations)
+          + " steps. Residual error: " +  cvm::to_str(err));
       }
     }
   }
@@ -515,14 +501,8 @@ int colvarbias_abf::update_system_force()
   // System force from atomic forces (or extended Lagrangian if applicable)
 
   for (i = 0; i < num_variables(); i++) {
-    if (colvars[i]->is_enabled(f_cv_subtract_applied_force)) {
-      // System force: does not include any applied force
-      system_force[i] = sampled_force(i).real_value;
-    } else {
-      // Total force: subtract the force applied by this bias at the previous step
-      system_force[i] = sampled_force(i).real_value
-        - colvar_forces[i].real_value;
-    }
+    // At this point, colvar_forces are still those of the previous step
+    system_force[i] = sampled_system_force(i, colvar_forces[i]).real_value;
   }
   return COLVARS_OK;
 }
