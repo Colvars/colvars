@@ -7,6 +7,7 @@
 // If you wish to distribute your changes, please submit them to the
 // Colvars repository at GitHub.
 
+#include <algorithm>
 #include <iostream>
 #include <cstring>
 
@@ -316,6 +317,9 @@ int colvarbias::clear()
       break;
     }
   }
+  // ...also from the list for this step, if deleted by a script during calc()
+  std::vector<colvarbias *> &active = *(cvmodule->biases_active());
+  active.erase(std::remove(active.begin(), active.end(), this), active.end());
 
   if (biasing_force_scaling_factors != NULL) {
     delete biasing_force_scaling_factors;

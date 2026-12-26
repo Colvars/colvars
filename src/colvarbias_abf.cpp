@@ -201,7 +201,8 @@ int colvarbias_abf::init(std::string const &conf)
   }
 
   bin.assign(num_variables(), 0);
-  force_bin.assign(num_variables(), 0);
+  // No previous step yet: skip the first sample if this bias is defined during a run
+  force_bin.assign(num_variables(), -1);
   system_force = new cvm::real [num_variables()];
 
   // Construct empty grids based on the colvars
