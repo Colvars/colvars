@@ -292,7 +292,8 @@ colvarbias::~colvarbias()
 
 int colvarbias::clear()
 {
-  free_children_deps();
+  // If this bias is not active (e.g. between multiple time steps), this was already done
+  if (is_enabled()) free_children_deps();
 
   // Remove references to this bias from colvars
   for (std::vector<colvar *>::iterator cvi = colvars.begin();
