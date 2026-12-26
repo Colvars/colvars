@@ -352,9 +352,11 @@ double ColvarsForceImpl::calcForcesAndEnergy(ContextImpl& context,
         context, includeForces, includeEnergy, groups);
 }
 
-void ColvarsForceImpl::updateContextState(ContextImpl&, bool&)
+void ColvarsForceImpl::updateContextState(ContextImpl& context, bool& forcesInvalid)
 {
-    proxy_->markStep();
+    if (proxy_->markStep(context)) {
+        forcesInvalid = true;
+    }
 }
 
 void ColvarsForceImpl::finishRun(ContextImpl& context)

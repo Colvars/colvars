@@ -57,20 +57,30 @@ forces in its own buffer at the end of the force evaluation.
 OpenMM can evaluate energies or forces outside the integrator's own force
 evaluation, for example in Monte Carlo barostat moves, reporters or calls to
 `getState()`. These return the Colvars energy and forces, but do not change the
-state of biases or extended coordinates, and do not write output. This works
-with all built-in integrators, and with any `CustomIntegrator` that calls
-`addUpdateContextState()`. With other custom integrators, every evaluation at
-new positions counts as a simulation step.
+state of biases or extended coordinates, and do not write output. For this, a
+`CustomIntegrator` must call `addUpdateContextState()`, as built-in integrators
+do; others are rejected.
 
 With a Monte Carlo barostat, add `ColvarsForce` to the `System` after the
-barostat. Custom integrators must call `addUpdateContextState()`. Biases whose
-energy is not defined for all trial moves are rejected: ABF on two or more
-variables (use eABF instead), and `timeStepFactor` larger than 1.
+barostat. Biases whose energy is not defined for all trial moves are rejected:
+ABF on two or more variables (use eABF instead), and `timeStepFactor` larger
+than 1.
 
-With multiple time step integrators such as `MTSIntegrator`, ABF uses the sum of
-the forces from all integrated force groups, at the positions where Colvars is
-evaluated. Put `ColvarsForce` in the force group that is evaluated least often:
-with CUDA, other groups do not provide the complete forces, and raise an error.
+With multiple time step integrators such as `MTSIntegrator`, put `ColvarsForce`
+in the force group that is evaluated least often. The integrator evaluates it at
+the end of each step, and reuses these forces in the next step: Colvars records
+this evaluation under the next step number, which is that of the positions. ABF
+uses the sum of the forces from all integrated force groups at these positions
+(if other groups contain forces, these are not known at step zero, which is then
+missing from the trajectory and from ABF samples). Other force
+groups also work on the Reference and CPU platforms, but raise an error with
+CUDA, which does not evaluate them at the positions of each step.
+
+With these integrators, the time step cannot be changed between steps if there
+are extended coordinates. If something makes OpenMM compute the slow forces again
+between two steps (`getState()`, an accepted barostat move), the forces from
+extended coordinates are slightly different, because these are already at the
+next step.
 
 OpenMM does not compute forces at the end of the last step of a run. To evaluate
 Colvars at the final positions and write all its output files, as other MD engines

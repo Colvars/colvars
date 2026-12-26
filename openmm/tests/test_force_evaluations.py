@@ -59,7 +59,8 @@ def samples(prefix):
     return sum(float(line.split()[1]) for line in data_lines(Path(f"{prefix}.count")))
 
 
-def make_context(config, prefix, platform, integrator, barostat=None, num_atoms=8):
+def make_context(config, prefix, platform, integrator, barostat=None, num_atoms=8,
+                 restart=None):
     """Particles in a periodic box. barostat: None, "before" or "after" ColvarsForce."""
     system = mm.System()
     system.setDefaultPeriodicBoxVectors(mm.Vec3(3, 0, 0), mm.Vec3(0, 3, 0), mm.Vec3(0, 0, 3))
@@ -75,6 +76,8 @@ def make_context(config, prefix, platform, integrator, barostat=None, num_atoms=
     if barostat == "before":
         system.addForce(monte_carlo)
     force = ColvarsForce.fromConfigString(config, str(prefix))
+    if restart:
+        force.setRestartInputPrefix(str(restart))
     force.setTargetTemperature(300)
     force.setRandomSeed(5)
     system.addForce(force)
@@ -155,7 +158,8 @@ class TestForceGroups(unittest.TestCase):
     SLOW = 100.0
     SPRING = 5000.0
 
-    def run_groups(self, platform, integrator, colvars_group, steps=20, options="", bias=ABF, virtual=False):
+    def run_groups(self, platform, integrator, colvars_group, steps=20, options="", bias=ABF, virtual=False,
+                   positions=None, query=False, total_force=True):
         with tempfile.TemporaryDirectory() as tmp:
             prefix = Path(tmp) / "x"
             system = mm.System()
@@ -175,7 +179,7 @@ class TestForceGroups(unittest.TestCase):
                 fast.addBond(0, 2, 0.75, self.SPRING)
                 fast.addBond(1, 2, 0.25, 2 * self.SPRING)
             force = ColvarsForce.fromConfigString(
-                COLVAR.format(options="outputTotalForce on\n" + options) + bias, str(prefix))
+                COLVAR.format(options="outputTotalForce on\n" * total_force + options) + bias, str(prefix))
             force.setTargetTemperature(300)
             force.setForceGroup(colvars_group)
             system.addForce(force)
@@ -183,7 +187,19 @@ class TestForceGroups(unittest.TestCase):
             context.setPositions([mm.Vec3(0, 0, 0), mm.Vec3(1.05, 0, 0)] + [mm.Vec3(0, 0, 0)] * virtual)
             if virtual:
                 context.computeVirtualSites()
-            integrator.step(steps)
+            if positions is None:
+                integrator.step(steps)
+            else:
+                def record():
+                    xyz = context.getState(positions=True).getPositions()._value
+                    positions.append(sum((a - b)**2 for a, b in zip(xyz[1], xyz[0]))**0.5)
+                record()
+                for _ in range(steps):
+                    if query:
+                        context.getState(energy=True)
+                        context.getState(forces=True)
+                    integrator.step(1)
+                    record()
             force.finishRun(context)
             del context
             return trajectory(prefix), samples(prefix) if bias == ABF else None
@@ -224,12 +240,11 @@ class TestForceGroups(unittest.TestCase):
         for platform in PLATFORMS:
             # 20 steps and the final one, without step zero
             self.assertEqual(self.run_groups(platform, mm.VerletIntegrator(0.001), 0)[1], 20)
-            # In the slow group, the 20 evaluations are at the end of each step, and the first is step zero
-            for group, count in ((0, 19), (1, 20)):
+            for group in (0, 1):
                 if platform == "CUDA" and group == 1:
                     continue  # See test_fast_group_on_cuda_is_rejected
                 integrator = mm.MTSIntegrator(0.002, [(0, 1), (1, 2)])
-                self.assertEqual(self.run_groups(platform, integrator, group)[1], count)
+                self.assertEqual(self.run_groups(platform, integrator, group)[1], 20)
 
     def test_incomplete_total_forces_are_rejected(self):
         for platform in PLATFORMS:
@@ -249,17 +264,92 @@ class TestForceGroups(unittest.TestCase):
     def test_fast_group_on_cuda_is_rejected(self):
         # CUDA reuses the forces of all groups from the end of the previous step, so the fast group
         # is always computed before the slow one. Reference and CPU compute it again.
-        with self.assertRaisesRegex(mm.OpenMMException, "group evaluated least often"):
-            self.run_groups("CUDA", mm.MTSIntegrator(0.002, [(0, 1), (1, 2)]), 1)
+        for name in ("abf", "metadynamics"):
+            with self.subTest(bias=name), \
+                    self.assertRaisesRegex(mm.OpenMMException, "group evaluated least often"):
+                self.run_groups("CUDA", mm.MTSIntegrator(0.002, [(0, 1), (1, 2)]), 1, bias=BIASES[name])
 
-    def test_biases_without_total_forces_accept_any_group(self):
+    def test_biases_without_total_forces(self):
         for platform in PLATFORMS:
             for group in (0, 1):
+                if platform == "CUDA" and group == 1:
+                    continue  # See test_fast_group_on_cuda_is_rejected
                 with self.subTest(platform=platform, group=group):
                     integrator = mm.MTSIntegrator(0.002, [(0, 1), (1, 2)])
                     rows, _ = self.run_groups(platform, integrator, group, options=EXTENDED,
                                               bias=BIASES["metadynamics"])
-                    self.assertEqual([r["step"] for r in rows][:20], list(range(20)))
+                    self.assertEqual([r["step"] for r in rows], list(range(21)))
+
+    def test_recorded_positions_match_steps(self):
+        integrators = {
+            "Verlet": lambda: mm.VerletIntegrator(0.001),
+            "MTS": lambda: mm.MTSIntegrator(0.002, [(0, 1), (1, 2)]),
+            "MTS, 4 substeps": lambda: mm.MTSIntegrator(0.002, [(0, 1), (1, 4)]),
+            "MTS, one group": lambda: mm.MTSIntegrator(0.002, [(0, 1)]),
+            "MTSLangevin": lambda: mm.MTSLangevinIntegrator(300, 1, 0.002, [(0, 1), (1, 2)]),
+        }
+        for platform in PLATFORMS:
+            for name, integrator in integrators.items():
+                for bias in ("abf", "moving restraint"):
+                    for group in (0, 1):
+                        if group == 1 and (platform == "CUDA" and name != "Verlet" or name == "MTS, one group"):
+                            continue
+                        with self.subTest(platform=platform, integrator=name, bias=bias, group=group):
+                            positions = []
+                            mts = integrator()
+                            if name == "MTS, one group":
+                                mts.setIntegrationForceGroups({0})
+                            rows, _ = self.run_groups(platform, mts, group, steps=8, bias=BIASES[bias],
+                                                      positions=positions, total_force=(bias == "abf"))
+                            # ABF in the slow group lacks forces at step zero, which it does not count
+                            first = rows[0]["step"]
+                            self.assertIn(first, (0, 1) if bias == "abf" else (0,))
+                            self.assertEqual([r["step"] for r in rows], list(range(int(first), 9)))
+                            for row in rows:
+                                self.assertAlmostEqual(row["d"], positions[int(row["step"])], delta=1e-6)
+
+    def test_particles_at_rest_are_sampled(self):
+        # Evaluations at the start and at the end of a step then have the same positions
+        for platform in PLATFORMS:
+            for name in ("MTS", "custom"):
+                for query in (False, True):
+                    with self.subTest(platform=platform, integrator=name, query=query), \
+                            tempfile.TemporaryDirectory() as tmp:
+                        if name == "MTS":
+                            integrator = mm.MTSIntegrator(0.001, [(0, 1), (1, 2)])
+                        else:
+                            integrator = mm.CustomIntegrator(0.001)
+                            integrator.addUpdateContextState()
+                            integrator.addComputePerDof("v", "v+dt*f/m")
+                            integrator.addComputePerDof("x", "x+dt*v")
+                        system = mm.System()
+                        system.addParticle(12)
+                        system.addParticle(12)
+                        prefix = Path(tmp) / "x"
+                        force = ColvarsForce.fromConfigString(COLVAR.format(options="") + BIASES["histogram"],
+                                                              str(prefix))
+                        system.addForce(force)
+                        context = mm.Context(system, integrator, mm.Platform.getPlatformByName(platform))
+                        context.setPositions([mm.Vec3(0, 0, 0), mm.Vec3(1, 0, 0)])
+                        for _ in range(5):
+                            if query:
+                                context.getState(energy=True, forces=True)
+                            integrator.step(1)
+                        force.finishRun(context)
+                        del context
+                        self.assertEqual([r["step"] for r in trajectory(prefix)], list(range(6)))
+
+    def test_queries_do_not_change_mts_runs(self):
+        for platform in PLATFORMS:
+            for name in ("abf", "metadynamics", "moving restraint"):
+                with self.subTest(platform=platform, bias=name):
+                    results = [self.run_groups(platform, mm.MTSIntegrator(0.002, [(0, 1), (1, 2)]), 0,
+                                               bias=BIASES[name], positions=[], query=query,
+                                               total_force=(name == "abf"))[0]
+                               for query in (False, True)]
+                    self.assertEqual([r["step"] for r in results[0]], [r["step"] for r in results[1]])
+                    for row, queried in zip(*results):
+                        self.assertAlmostEqual(row["d"], queried["d"], delta=1e-5)
 
 
 class TestFinishRun(unittest.TestCase):
@@ -285,6 +375,28 @@ class TestFinishRun(unittest.TestCase):
                     self.assertEqual(samples(prefix), 12)
                     self.assertEqual(sorted({r["step"] for r in trajectory(prefix)}), list(range(13)))
                     del context
+
+    def test_abf_restart_counts(self):
+        # The first step of a restarted run repeats the last one of the previous run: count it once
+        integrators = {"Langevin": langevin, "MTS": lambda: mm.MTSIntegrator(0.001, [(0, 1), (1, 2)])}
+        for platform in PLATFORMS:
+            for name, integrator in integrators.items():
+                for step_zero in ("off", "on"):
+                    with self.subTest(platform=platform, integrator=name, stepZeroData=step_zero), \
+                            tempfile.TemporaryDirectory() as tmp:
+                        config = COLVAR.format(options="") + ABF.replace("outputFreq", f"stepZeroData {step_zero}\n outputFreq")
+                        first, second = Path(tmp) / "a", Path(tmp) / "b"
+                        for prefix, restart in ((first, None), (second, first)):
+                            system, force, context = make_context(config, prefix, platform, integrator(),
+                                                                  restart=restart)
+                            context.getIntegrator().step(10)
+                            force.finishRun(context)
+                            del context
+                        # All forces are in the group of Colvars, so they are known at step zero
+                        extra = int(step_zero == "on")
+                        self.assertEqual(samples(first), 10 + extra)
+                        self.assertEqual(samples(second), 20 + extra)
+                        self.assertEqual(trajectory(second)[-1]["step"], 20)
 
 
 if __name__ == "__main__":

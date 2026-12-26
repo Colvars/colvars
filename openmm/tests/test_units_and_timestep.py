@@ -67,7 +67,7 @@ def make_context(config, prefix, platform_name, positions, integrator, tabf_read
     properties = {"Precision": "double"} if platform_name == "CUDA" else {}
     context = mm.Context(system, integrator, platform, properties)
     context.setPositions([mm.Vec3(*xyz) for xyz in positions] * unit.nanometer)
-    return system, context
+    return system, force, context
 
 
 def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
@@ -75,6 +75,7 @@ def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
     # Evaluate forces at every integration step.
     start_dt_fs = dt_fs if initial_dt_fs is None else initial_dt_fs
     integrator = mm.CustomIntegrator(start_dt_fs * unit.femtoseconds)
+    integrator.addUpdateContextState()
     integrator.addPerDofVariable("observedForce", 0)
     integrator.addComputePerDof("observedForce", "f")
     if tabf_readback:
@@ -85,7 +86,7 @@ def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
         integrator.addComputeGlobal("phase", "phase+1")
     else:
         integrator.addComputePerDof("x", "x")  # Invalidate OpenMM's force cache.
-    system, context = make_context(config, prefix, platform_name, positions, integrator, tabf_readback)
+    system, force, context = make_context(config, prefix, platform_name, positions, integrator, tabf_readback)
     if initial_dt_fs is not None:
         if change_after_steps:
             integrator.step(change_after_steps)
@@ -94,6 +95,8 @@ def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
         integrator.setStepSize(dt_fs * unit.femtoseconds)
     if steps > change_after_steps:
         integrator.step(steps - change_after_steps)
+    if not tabf_readback:
+        force.finishRun(context)  # Evaluate the last step
     state = context.getState(energy=True, forces=True)
     del context  # Close the Colvars trajectory before reading it.
     lines = prefix.with_suffix(".colvars.traj").read_text().splitlines()
@@ -149,7 +152,7 @@ class TestUnitsAndTimestep(unittest.TestCase):
                     expected_ratio = math.sqrt(math.expm1(-0.004) / math.expm1(-0.002))
                     self.assertAlmostEqual(first_kick[2, 1] / first_kick[1, 1], expected_ratio, delta=1e-8)
 
-    def test_step_size_change_after_force_probe_is_rejected(self):
+    def test_step_size_change_between_steps(self):
         config = EABF_CONFIG.format(damping=1)
         positions = [(0, 0, 0), (1, 0, 0)]
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,10 +165,28 @@ class TestUnitsAndTimestep(unittest.TestCase):
                         _, trajectory = run(config, root / f"{platform}-{boundary}", platform, positions,
                                             **options)
                         self.assertEqual([r["step"] for r in trajectory], list(range(5)))
-                        # After a force query, the cached extended step used the old step size.
-                        with self.assertRaisesRegex(mm.OpenMMException, "Cannot change the OpenMM step size"):
-                            run(config, root / f"{platform}-{boundary}-probe", platform, positions,
-                                probe_before_change=True, **options)
+                        # A force query does not integrate the extended coordinate: nothing changes.
+                        _, probed = run(config, root / f"{platform}-{boundary}-probe", platform, positions,
+                                        probe_before_change=True, **options)
+                        self.assertEqual(probed, trajectory)
+
+    def test_step_size_change_after_end_of_step_is_rejected(self):
+        # MTS integrators evaluate forces at the end of each step: the extended coordinate was
+        # already integrated for the next step, with the old step size.
+        positions = [(0, 0, 0), (1, 0, 0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            for platform in PLATFORMS:
+                with self.subTest(platform=platform):
+                    integrator = mm.MTSIntegrator(0.001, [(0, 1), (1, 2)])
+                    system, _, context = make_context(EABF_CONFIG.format(damping=1), Path(tmp) / platform,
+                                                      platform, positions, integrator)
+                    context.setVelocities([mm.Vec3(0, 0, 0), mm.Vec3(1, 0, 0)])
+                    integrator.setStepSize(0.002)  # Before the first step
+                    integrator.step(2)
+                    integrator.setStepSize(0.001)
+                    with self.assertRaisesRegex(mm.OpenMMException, "Cannot change the OpenMM step size"):
+                        integrator.step(1)
+                    del context
 
     def test_tabf_post_step_readback_keeps_completed_step(self):
         config = EABF_CONFIG.format(damping=1)
@@ -199,7 +220,7 @@ class TestUnitsAndTimestep(unittest.TestCase):
                             integrator.addIntegrator(mm.VerletIntegrator(0.001))
                             integrator.addIntegrator(mm.VariableVerletIntegrator(0.001))
                         prefix = Path(tmp) / f"{platform}-{integrator_name}"
-                        system, context = make_context(config, prefix, platform, positions, integrator)
+                        system, _, context = make_context(config, prefix, platform, positions, integrator)
                         try:
                             if integrator_name == "Compound":
                                 context.getState(forces=True)

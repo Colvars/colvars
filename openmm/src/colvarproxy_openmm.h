@@ -14,6 +14,7 @@
 
 namespace OpenMM {
 class ContextImpl;
+class Integrator;
 class ReferenceVirtualSites;
 class System;
 }
@@ -94,8 +95,8 @@ public:
 
     /// Check how the integrator reports steps, and whether trial energies are valid for a barostat
     void initializeStepDetection(ContextImpl& context);
-    /// The next force evaluation is the one used by the integrator for the current step
-    void markStep();
+    /// The integrator starts a step. Returns true if it must evaluate forces again at the current positions
+    bool markStep(ContextImpl& context);
 
     /// Does ABF need forces that are not part of an evaluation of these force groups?
     bool needsOtherForceGroups(int groups) const;
@@ -118,7 +119,15 @@ private:
     void validateBarostat() const;
     void findPhysicalForceGroups(ContextImpl& context);
     /// Find saved forces for the groups missing from this evaluation, at the same positions
-    bool findMissingGroupForces(const std::vector<Vec3>& positions, int groups);
+    bool findMissingGroupForces(ContextImpl& context, const std::vector<Vec3>& positions, int groups);
+    /// Compare positions, except those of virtual sites
+    bool isSamePosition(ContextImpl& context, const std::vector<Vec3>& positions,
+                        const std::vector<Vec3>& reference) const;
+    /// Is this evaluation part of the trajectory? Also sets evaluatedStep_
+    bool findRealStep(ContextImpl& context, const std::vector<Vec3>& positions, bool includeForces,
+                      bool hasTotalForces);
+    /// Should this evaluation set parameters driven by Colvars in the Context?
+    bool writesParameters() const;
     const std::vector<Vec3>& completeForces(ContextImpl& context, const std::vector<Vec3>& positions,
                                             const std::vector<Vec3>* forceSnapshot);
     void initializeColvars();
@@ -126,32 +135,6 @@ private:
     void updatePbc(ContextImpl& context);
     bool shouldUsePbc(ContextImpl& context) const;
     bool resolveAutoPbcMode() const;
-    bool buildCacheKey(ContextImpl& context,
-                       const std::vector<Vec3>& positions,
-                       long long& openmmStep,
-                       bool& usesPbc,
-                       Vec3& boxA,
-                       Vec3& boxB,
-                       Vec3& boxC,
-                       double& lambdaValue,
-                       double& tabfAlphaValue,
-                       std::vector<Vec3>& requestedPositions) const;
-    bool cacheMatches(long long openmmStep,
-                      bool usesPbc,
-                      const Vec3& boxA,
-                      const Vec3& boxB,
-                      const Vec3& boxC,
-                      double lambdaValue,
-                      double tabfAlphaValue,
-                      const std::vector<Vec3>& requestedPositions) const;
-    void storeCache(long long openmmStep,
-                    bool usesPbc,
-                    const Vec3& boxA,
-                    const Vec3& boxB,
-                    const Vec3& boxC,
-                    double lambdaValue,
-                    double tabfAlphaValue);
-    void invalidateCache();
     void updateColvarsStep(ContextImpl& context);
     void updatePositions(const std::vector<Vec3>& positions);
     void updateTotalForces(ContextImpl& context, const std::vector<Vec3>& positions,
@@ -175,14 +158,25 @@ private:
     bool reportedRepeatedExtendedCoordinate_;
     bool totalForcesSameStep_;
     bool stepMappingInitialized_;
-    /// Does every integrator call updateContextState()? If not, all evaluations are real
-    bool detectsSteps_ = false;
+    /// Has a step started, whose evaluation by Colvars is still to come?
     bool stepMarked_ = false;
+    /// Integrator that the following values are for (a CompoundIntegrator may switch)
+    const OpenMM::Integrator* analyzedIntegrator_ = nullptr;
+    /// The integrator (e.g. MTSIntegrator) evaluates Colvars at the end of each step, and reuses
+    /// these forces at the start of the next one: that evaluation belongs to the next step number
+    bool recordsEndOfStep_ = false;
+    /// Number of evaluations after the first move of particles in a step, until its final positions
+    int evaluationsToEnd_ = 0;
+    int evaluationsAfterMoves_ = 0;
+    /// Is there a need to tell evaluations at the initial positions of a step from later ones?
+    bool checksStartPositions_ = false;
+    std::vector<Vec3> startPositions_;
     bool finishing_ = false;
     /// Was the last marked step without forces from all groups?
     bool missedTotalForces_ = false;
     long long lastRealStep_ = -1;
-    std::vector<Vec3> lastRealPositions_;
+    /// OpenMM step count of the positions in the current evaluation
+    long long evaluatedStep_ = 0;
 
     struct GroupForces {
         int groups;
@@ -213,19 +207,6 @@ private:
     bool tabfAlphaBoundariesValid_;
     cvm::real tabfAlphaLowerBoundary_;
     cvm::real tabfAlphaUpperBoundary_;
-
-    bool cacheValid_;
-    long long cachedOpenmmStep_;
-    bool cachedUsesPbc_;
-    Vec3 cachedPbcA_;
-    Vec3 cachedPbcB_;
-    Vec3 cachedPbcC_;
-    double cachedLambdaValue_;
-    double cachedTabfAlphaValue_;
-    double cachedBiasEnergy_;
-    std::vector<int> cachedAtomIds_;
-    std::vector<Vec3> cachedRequestedPositions_;
-    std::vector<cvm::rvector> cachedAppliedForces_;
 };
 
 #endif
