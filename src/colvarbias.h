@@ -69,13 +69,10 @@ public:
   /// loaded a state, since that step is then the last one of the previous run.
   virtual bool can_accumulate_data();
 
-  /// \brief Whether measured forces are sampled at the current step, i.e. all variables provide them;
-  /// otherwise values and measured forces of all variables are sampled at the previous step
-  bool samples_current_step() const;
-
-  /// \brief Measured force of the i-th variable at the step being sampled, see
-  /// samples_current_step(); if it is a total force, it includes the force applied by this bias
-  colvarvalue const &sampled_force(size_t i) const;
+  /// \brief Force on the i-th variable at the step being sampled, without the contribution of this
+  /// bias (own_force: force applied by this bias at that step, used only if the measured force is a
+  /// total force)
+  colvarvalue sampled_system_force(size_t i, colvarvalue const &own_force) const;
 
   /// Whether the engine has provided the forces of the previous step, if this bias samples them
   /// (e.g. LAMMPS does not at the first step of a run)

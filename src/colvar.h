@@ -78,8 +78,8 @@ public:
   /// applied to this colvar by Colvars. Otherwise, it is the total force, which includes it, and is
   /// only known for the previous step.
   ///
-  /// The step is the current one if f_cv_measured_force_current_step is enabled, otherwise the
-  /// previous one. Forces are calculated from the atomic total forces of the engine, or are the
+  /// The step is the current one if f_cv_measured_force_current_step is enabled, or the previous
+  /// one if f_cv_measured_force_previous_step is. Forces are calculated from the atomic total forces of the engine, or are the
   /// coupling force of the extended system, or the energy derivative of an external parameter.
   colvarvalue const & measured_force() const;
 
@@ -287,7 +287,7 @@ public:
   /// Init output flags
   int init_output_flags(std::string const &conf);
 
-  /// Choose the type of measured force, and the step for which it is available
+  /// Choose the type of measured force: system force or total force
   int init_measured_force(std::string const &conf);
 
   /// \brief Initialize dependency tree

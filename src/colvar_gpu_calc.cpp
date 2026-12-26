@@ -120,7 +120,7 @@ int colvarcomp_gpu_graph::calc_force_invgrads_gpu(bool requires_lattice) {
     }
   }
   if (graph_total_force.graph_exec_initialized) {
-    // In case of "cvmodule->proxy->total_forces_valid() && (!is_enabled(f_cv_measured_force_current_step))",
+    // In case of "cvmodule->proxy->total_forces_valid() && is_enabled(f_cv_measured_force_previous_step)",
     // calc_cvc_total_force could be called at the first step, so we need
     // to wait for the default event. Even if it is not the case, it is always OK
     // to wait. If total forces have to be calculated after gradients and atom
