@@ -94,7 +94,7 @@ int main(int argc, char *argv[]) {
                  "Prefix of a state file to continue from (loaded after the configuration, as "
                  "the MD engines do with their input prefix)")->required(false);
   int trial_evaluations = 0;
-  app.add_option("--trial_evaluations", trial_evaluations, "Number of trial evaluations before each frame")->required(false);
+  app.add_option("--trial_evaluations", trial_evaluations, "Number of trial evaluations before and after each frame")->required(false);
   CLI11_PARSE(app, argc, argv);
 
   int err = 0;

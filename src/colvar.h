@@ -513,6 +513,13 @@ protected:
   /// True if a state file was just read
   bool                   after_restart;
 
+  /// \brief Do the current values come from a trial evaluation?
+  /// See colvarmodule::set_trial_evaluation()
+  bool has_trial_values = false;
+
+  /// Values at the last real step, for the state file, if has_trial_values is true
+  colvarvalue x_last_step, x_reported_last_step, v_reported_last_step;
+
   /// Time series of values and velocities used in correlation
   /// functions
   std::list< std::list<colvarvalue> > acf_x_history, acf_v_history;

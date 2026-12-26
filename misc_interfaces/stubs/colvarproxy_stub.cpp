@@ -212,9 +212,10 @@ int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_forc
       return cvmodule->error("Invalid atom ID.\n", COLVARS_INPUT_ERROR);
     }
     auto& new_forces = *(modify_atom_applied_forces());
-    if (num_trial_evaluations > 0) {
+    auto const run_trial_evaluations = [&]() {
       // These should not change any result: scale coordinates like a barostat would
       auto const real_positions = positions;
+      auto const real_forces = new_forces;
       cvmodule->set_trial_evaluation(true);
       for (int k = 1; k <= num_trial_evaluations; k++) {
         for (size_t i = 0; i < numAtoms; ++i) {
@@ -224,9 +225,14 @@ int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_forc
       }
       cvmodule->set_trial_evaluation(false);
       positions = real_positions;
-    }
+      new_forces = real_forces;
+    };
+    // Trials before the step is computed, e.g. barostat moves
+    run_trial_evaluations();
     std::fill(new_forces.begin(), new_forces.end(), cvm::rvector{0, 0, 0});
     cvmodule->calc();
+    // Trials after the step was computed, e.g. energy queries
+    run_trial_evaluations();
     cvmodule->it++;
     if (write_force_file) {
       // Write the forces in XYZ trajectory format

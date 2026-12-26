@@ -40,7 +40,7 @@ public:
   /// @return Error code
   int read_frame_xyz(const char *filename, const bool write_force_file = false);
 
-  /// Number of trial evaluations at perturbed coordinates before each call to calc() (for testing)
+  /// Number of trial evaluations at perturbed coordinates before and after each call to calc() (for testing)
   int num_trial_evaluations = 0;
 
 protected:

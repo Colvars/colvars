@@ -119,6 +119,16 @@ protected:
   /// Frequency of update of the pair list
   int pairlist_freq = 100;
 
+  /// \brief Rebuild the pairlist at this step?
+  /// Not in trial evaluations: following steps would use a list for the trial coordinates
+  inline bool pairlist_needs_rebuild() const
+  {
+    return (cvmodule->step_relative() % pairlist_freq == 0) && !cvmodule->trial_evaluation();
+  }
+
+  /// Has the GPU pairlist been built at least once?
+  bool gpu_pairlist_built = false;
+
   /// Pair list
   std::unique_ptr<bool []> pairlist;
 

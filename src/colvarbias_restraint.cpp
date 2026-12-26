@@ -1599,6 +1599,10 @@ int colvarbias_restraint_histogram::update()
 
   cvm::real const norm = 1.0/(cvm::sqrt(2.0*PI)*gaussian_width*vector_size);
 
+  // The histogram of the last real step may be written later: restore it after a trial
+  bool const trial = cvmodule->trial_evaluation();
+  cvm::vector1d<cvm::real> const p_last_step = trial ? p : cvm::vector1d<cvm::real>();
+
   // calculate the histogram
   p.reset();
   for (icv = 0; icv < num_variables(); icv++) {
@@ -1671,6 +1675,8 @@ int colvarbias_restraint_histogram::update()
       // TODO
     }
   }
+
+  if (trial) p = p_last_step;
 
   return COLVARS_OK;
 }
