@@ -91,6 +91,10 @@ class TestABFVirtualSites(unittest.TestCase):
             system.addForce(colvars)
             integrator = mm.CustomIntegrator(0.001)
             integrator.setKineticEnergyExpression("0.5*m*v*v")
+            integrator.addPerDofVariable("observedForce", 0)
+            integrator.addUpdateContextState()
+            integrator.addComputePerDof("observedForce", "f")
+            integrator.addComputePerDof("x", "x")  # Invalidate the forces: evaluate them at each step
             platform = mm.Platform.getPlatformByName(platform_name)
             properties = {"Threads": "2"} if platform_name == "CPU" else {}
             if mode == "rounding" and platform_name == "CUDA":
@@ -103,9 +107,8 @@ class TestABFVirtualSites(unittest.TestCase):
             context.computeVirtualSites()
             # Keep positions fixed so the expected force and sampled bin are constant.
             # Step zero initializes Colvars and is not counted by default.
-            for step in range(4):
-                context.setStepCount(step)
-                state = context.getState(forces=True)
+            integrator.step(4)
+            state = context.getState(forces=True)
             forces = state.getForces().value_in_unit(FORCE_UNIT)
             del context, integrator, system, colvars
 
