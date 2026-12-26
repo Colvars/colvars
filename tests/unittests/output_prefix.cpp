@@ -1,6 +1,6 @@
 // -*- c++ -*-
 
-// Writing files on request to another prefix ("cv save") must not have side
+// Writing files on request to another prefix ("cv save", "cv bias writeoutput") must not have side
 // effects: later output keeps the prefix set by the engine, and files that are appended during the
 // run (trajectory, metadynamics hills, history files) have no gaps.
 
@@ -198,6 +198,34 @@ void check_save()
   report(count_lines(hills) == 6, "the hills trajectory has all hills");
 }
 
+void check_bias_writeoutput()
+{
+  std::string const main = "output_prefix_bias", snap = "output_prefix_bias_snap";
+  std::vector<std::string> const outputs = {".abf1.count", ".abf1.grad", ".abf1.pmf", ".meta.pmf",
+                                            ".hist.dat"};
+  std::vector<std::string> files = {snap + ".colvars.state"};
+  for (auto const &suffix : outputs) {
+    files.push_back(main + suffix);
+    files.push_back(snap + suffix);
+  }
+  remove_files(files);
+
+  colvarproxy_stub proxy;
+  init(proxy, main, variable + abf + metadynamics + histograms);
+  run(proxy, 0, 7);
+  report(script(proxy, {"bias", "abf1", "writeoutput", snap}), "writeoutput: command for ABF");
+  report(proxy.output_prefix() == main, "writeoutput: the prefix does not change");
+  for (auto const &suffix : outputs) {
+    bool const is_abf = suffix.find(".abf1") == 0;
+    report(exists(snap + suffix) == is_abf,
+           "writeoutput: " + snap + suffix + (is_abf ? "" : " is not written"));
+    report(!exists(main + suffix), "writeoutput: " + main + suffix + " is not written");
+  }
+  report(!exists(snap + ".colvars.state"), "writeoutput: no state file");
+  report(script(proxy, {"bias", "hist", "writeoutput", snap}), "writeoutput: command for histogram");
+  report(exists(snap + ".hist.dat"), "writeoutput: histogram file");
+}
+
 /// The names of PMF files depend on the number of biases that compute PMFs, at any time
 void check_added_bias()
 {
@@ -225,6 +253,7 @@ void check_added_bias()
 int main()
 {
   check_save();
+  check_bias_writeoutput();
   check_added_bias();
 
   std::cout << failures << " failure(s)\n";

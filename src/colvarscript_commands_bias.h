@@ -164,6 +164,16 @@ CVSCRIPT(bias_savetostring,
          return this_bias->write_state_string(script->modify_str_result());
          )
 
+CVSCRIPT(bias_writeoutput,
+         "Write the output files of this bias once with the given prefix",
+         1, 1,
+         "prefix : string - Prefix for the output files of this bias",
+         std::string const prefix =
+           cvmodule->state_file_prefix(script->obj_to_str(script->get_bias_cmd_arg(0, objc, objv)));
+         if (prefix.empty()) return COLVARS_INPUT_ERROR;
+         return this_bias->write_output_files_prefix(prefix);
+         )
+
 CVSCRIPT(bias_set,
          "Set the given feature of this bias to a new value",
          2, 2,
