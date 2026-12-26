@@ -109,13 +109,7 @@ public:
   int init_atom(int atom_number) override;
   void clear_atom(int index) override;
   int check_atom_id(int atom_number) override;
-  void request_total_force(bool yesno) override {
-    // The buffers of the total forces are allocated together with those of the
-    // atoms: mark the atoms as changed, also when none was added since the last
-    // run (e.g. when the first ABF bias is defined between two runs)
-    if (yesno && !total_force_requested) mAtomsChanged = true;
-    total_force_requested = yesno;
-  }
+  void request_total_force(bool yesno) override {total_force_requested = yesno;}
   bool total_forces_enabled() const override { return total_force_requested; };
   bool total_forces_same_step() const override { return false; };
   int setup() override;
@@ -139,7 +133,18 @@ public:
     CudaGlobalMasterColvars* client,
     const std::vector<std::string>& arguments,
     const int deviceID, cudaStream_t stream);
-  const bool atomsChanged() const {return mAtomsChanged;}
+  // Colvars can add atoms or request total forces at any time, including in the
+  // middle of calculate() from a script. NAMD must only see such changes at the
+  // beginning of a step, when the buffers can be reallocated accordingly.
+  // updateRequests() publishes the current needs of Colvars to NAMD, and
+  // beginStep() does it together with the buffers.
+  void updateRequests();
+  void beginStep();
+  // Whether NAMD should rebuild its list of total forces at this step: this also
+  // triggers a copy, so wait for the forces to be saved if they are needed
+  bool requestedTotalForcesListUpdate() const {
+    return mTotalForcesListChanged && (mCopyTotalForces || !mSaveTotalForces);
+  }
   int load_atoms_pdb(char const *filename,
                      cvm::atom_group& atoms,
                      std::string const &pdb_field,
@@ -251,7 +256,23 @@ private:
   double* h_mLattice;
   double mBiasEnergy;
   cudaStream_t mStream;
+  // Whether the atoms of Colvars have changed after the last call to beginStep()
   bool mAtomsChanged;
+  // Atoms known to NAMD, i.e. the first ones of atoms_ids (atoms are only
+  // appended to that list, except by reset())
+  std::vector<AtomID> mRequestedAtoms;
+  // Whether the requests to NAMD have changed at this step
+  bool mRequestsChanged;
+  // Whether NAMD is asked to save the total forces of this step
+  bool mSaveTotalForces;
+  // Whether NAMD saved the total forces at the last step
+  bool mTotalForcesSaved;
+  // Whether NAMD should copy the saved total forces to the buffers
+  bool mCopyTotalForces;
+  // Whether NAMD needs to rebuild its list of total forces to copy
+  bool mTotalForcesListChanged;
+  // Whether reset() was called after the last call to updateRequests()
+  bool mAtomsReset;
   bool first_timestep;
   cvm::step_number previous_NAMD_step;
   std::vector<std::string> mConfigFiles;
@@ -279,6 +300,9 @@ colvarproxy_impl::colvarproxy_impl(
   h_mLattice(nullptr),
   mBiasEnergy(0), mStream(0),
   mAtomsChanged(false),
+  mRequestsChanged(true), mSaveTotalForces(false),
+  mTotalForcesSaved(false), mCopyTotalForces(false),
+  mTotalForcesListChanged(false), mAtomsReset(false),
   first_timestep(true), previous_NAMD_step(0),
   simParams(s), controller(nullptr), amd_weight_factor(1.0), mScriptTcl(t) {
   // colvars = nullptr;
@@ -302,9 +326,9 @@ colvarproxy_impl::~colvarproxy_impl() {
 
 int colvarproxy_impl::reset() {
   int error_code = COLVARS_OK;
-  deallocateDeviceArrays();
-  deallocateDeviceTransposeArrays();
+  // The buffers may still be in use by NAMD: beginStep() will reallocate them
   mAtomsChanged = true;
+  mAtomsReset = true;
   error_code |= colvarproxy::reset();
   return error_code;
 }
@@ -377,6 +401,31 @@ void colvarproxy_impl::initialize_from_cudagm(
   colvarproxy::set_output_prefix(std::string(simParams->outputFilename));
   colvarproxy::set_restart_output_prefix(std::string(simParams->restartFilename));
   colvarproxy::set_default_restart_frequency(simParams->restartFrequency);
+  updateRequests();
+}
+
+void colvarproxy_impl::updateRequests() {
+  mRequestedAtoms = *(get_atom_ids());
+  mSaveTotalForces = total_forces_enabled();
+  mAtomsReset = false;
+}
+
+void colvarproxy_impl::beginStep() {
+  mRequestsChanged =
+    mAtomsChanged || (total_forces_enabled() != mSaveTotalForces) ||
+    (total_forces_enabled() && d_mTotalForces == nullptr && !atoms_ids.empty());
+  if (mRequestsChanged) {
+    updateRequests();
+    // Also when total forces are not needed any more, NAMD must forget the old
+    // buffer, because it may still copy total forces to other clients
+    mTotalForcesListChanged = mSaveTotalForces || (d_mTotalForces != nullptr);
+    reallocate();
+    // Changes made from now on will be handled at the next step
+    mAtomsChanged = false;
+  }
+  // If NAMD did not save the forces of the last step there is nothing to copy
+  mCopyTotalForces = mSaveTotalForces &&
+    (mTotalForcesSaved || mRequestedAtoms.empty());
 }
 
 // Copied from colvarproxy_namd.C
@@ -671,13 +720,13 @@ int colvarproxy_impl::load_atoms_pdb(char const *pdb_filename,
 }
 
 void colvarproxy_impl::allocateDeviceArrays() {
-  const int numAtoms = atoms_ids.size();
+  const int numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
   allocate_device<double>(&d_mPositions, 3*numAtoms);
   allocate_device<double>(&d_mAppliedForces, 3*numAtoms);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
+  if (mSaveTotalForces) {
     allocate_device<double>(&d_mTotalForces, 3*numAtoms);
   }
   allocate_device<float>(&d_mMass, numAtoms);
@@ -691,19 +740,17 @@ void colvarproxy_impl::deallocateDeviceArrays() {
   cudaCheck(cudaSetDevice(m_device_id));
   deallocate_device<double>(&d_mPositions);
   deallocate_device<double>(&d_mAppliedForces);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
-    deallocate_device<double>(&d_mTotalForces);
-  }
+  deallocate_device<double>(&d_mTotalForces);
   deallocate_device<float>(&d_mMass);
   deallocate_device<float>(&d_mCharges);
   cudaCheck(cudaSetDevice(savedDevice));
 }
 
 void colvarproxy_impl::allocateDeviceTransposeArrays() {
-  const int numAtoms = atoms_ids.size();
+  const int numAtoms = mRequestedAtoms.size();
   allocate_device<cvm::rvector>(&d_trans_mPositions, numAtoms);
   allocate_device<cvm::rvector>(&d_trans_mAppliedForces, numAtoms);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
+  if (mSaveTotalForces) {
     allocate_device<cvm::rvector>(&d_trans_mTotalForces, numAtoms);
   }
   allocate_device<cvm::real>(&d_trans_mMass, numAtoms);
@@ -713,9 +760,7 @@ void colvarproxy_impl::allocateDeviceTransposeArrays() {
 void colvarproxy_impl::deallocateDeviceTransposeArrays() {
   deallocate_device<cvm::rvector>(&d_trans_mPositions);
   deallocate_device<cvm::rvector>(&d_trans_mAppliedForces);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
-    deallocate_device<cvm::rvector>(&d_trans_mTotalForces);
-  }
+  deallocate_device<cvm::rvector>(&d_trans_mTotalForces);
   deallocate_device<cvm::real>(&d_trans_mMass);
   deallocate_device<cvm::real>(&d_trans_mCharges);
 }
@@ -763,7 +808,7 @@ int colvarproxy_impl::replica_comm_send(char* msg_data, int msg_len, int dest_re
 }
 
 void colvarproxy_impl::onBuffersUpdated() {
-  const size_t numAtoms = atoms_ids.size();
+  const size_t numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
@@ -809,7 +854,7 @@ void colvarproxy_impl::onBuffersUpdated() {
 
 void colvarproxy_impl::calculate() {
   const int64_t step = mClient->getStep();
-  const size_t numAtoms = atoms_ids.size();
+  const size_t numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
@@ -820,13 +865,13 @@ void colvarproxy_impl::calculate() {
     }
   }
 #if CUDAGM_VERSION >= 3
-  // Total forces may be requested also without atoms
-  if (mClient->requestUpdateAtomTotalForces()) {
-    if (mClient->isStartupStep()) {
-      set_total_forces_invalid();
-    } else {
-      set_total_forces_valid();
-    }
+  // Total forces may be requested also without atoms. They are not available
+  // either at the first step after they were requested, because NAMD did not
+  // save those of the step before.
+  if (mCopyTotalForces && !mClient->isStartupStep()) {
+    set_total_forces_valid();
+  } else if (total_forces_valid()) {
+    set_total_forces_invalid();
   }
 #endif
   // The following memcpy operations are supposed to be overlapped with the NB kernel
@@ -905,8 +950,14 @@ void colvarproxy_impl::calculate() {
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
   nvtxRangePop();
 #endif // CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
-  // Update applied forces
-  if (!has_gpu_support()) {
+  // Update applied forces. The buffers do not include the atoms added during
+  // this step, whose forces can be applied only from the next step.
+  if (mAtomsReset) {
+    // The atoms in the buffers are not those of Colvars any more
+    if (numAtoms > 0) {
+      cudaCheck(cudaMemsetAsync(d_mAppliedForces, 0, 3 * numAtoms * sizeof(double), mStream));
+    }
+  } else if (!has_gpu_support()) {
     auto &colvars_applied_force = *(modify_atom_applied_forces());
     if (numAtoms > 0) {
       ::copy_HtoD(colvars_applied_force.data(), d_trans_mAppliedForces, numAtoms, mStream);
@@ -931,8 +982,10 @@ void colvarproxy_impl::calculate() {
   }
   // Restore the GPU device
   cudaCheck(cudaSetDevice(savedDevice));
-  // Update the mAtomsChanged flag
-  mAtomsChanged = false;
+  // From now on NAMD asks which forces to save at the end of this step
+  if (requestedTotalForcesListUpdate()) mTotalForcesListChanged = false;
+  mCopyTotalForces = mSaveTotalForces;
+  mTotalForcesSaved = mSaveTotalForces && !mRequestedAtoms.empty();
 }
 
 std::ostream & colvarproxy_impl::output_stream(std::string const &output_name,
@@ -1094,31 +1147,23 @@ void CudaGlobalMasterColvars::initialize(
 }
 
 bool CudaGlobalMasterColvars::requestedAtomsChanged()  {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 const std::vector<AtomID>& CudaGlobalMasterColvars::getRequestedTotalForcesAtoms() const {
-  if (mImpl->total_forces_enabled()) {
-    return *(mImpl->get_atom_ids());
-  } else {
-    return mEmpty;
-  }
+  return mImpl->mSaveTotalForces ? mImpl->mRequestedAtoms : mEmpty;
 }
 
 bool CudaGlobalMasterColvars::requestedTotalForcesAtomsChanged() {
-  if (mImpl->total_forces_enabled()) {
-    return mImpl->atomsChanged();
-  } else {
-    return false;
-  }
+  return mImpl->requestedTotalForcesListUpdate();
 }
 
 bool CudaGlobalMasterColvars::requestUpdateMasses() {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 bool CudaGlobalMasterColvars::requestUpdateCharges() {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 #if CUDAGM_VERSION >= 3
@@ -1128,9 +1173,7 @@ void CudaGlobalMasterColvars::setStep(int64_t step, int startup, int doMigration
 void CudaGlobalMasterColvars::setStep(int64_t step) {
   CudaGlobalMasterClient::setStep(step);
 #endif
-  if (mImpl->atomsChanged()) {
-    mImpl->reallocate();
-  }
+  mImpl->beginStep();
 }
 
 void CudaGlobalMasterColvars::calculate() {
@@ -1142,7 +1185,9 @@ cudaStream_t CudaGlobalMasterColvars::getStream() {
 }
 
 bool CudaGlobalMasterColvars::requestUpdateAtomTotalForces() {
-  return mImpl->total_forces_enabled();
+  // At the beginning of a step this is about copying the total forces of the
+  // last step, after calculate() about saving those of the current step
+  return mImpl->mCopyTotalForces;
 }
 
 double CudaGlobalMasterColvars::getEnergy() const {
@@ -1174,7 +1219,7 @@ double* CudaGlobalMasterColvars::getLattice() {
 }
 
 const std::vector<AtomID>& CudaGlobalMasterColvars::getRequestedAtoms() const {
-  return *(mImpl->get_atom_ids());
+  return mImpl->mRequestedAtoms;
 }
 
 void CudaGlobalMasterColvars::onBuffersUpdated() {
@@ -1201,6 +1246,9 @@ int CudaGlobalMasterColvars::updateFromTCLCommand(const std::vector<std::string>
   mImpl->cvmodule->clear_error();
   // Call Colvars scripting interface (objv[0] is the name of this client)
   const int error_code = mImpl->script->run(objc-1, objv+1);
+  // NAMD needs to know whether there are atoms before the first step of a run.
+  // The atoms remain marked as changed, for beginStep() to update the buffers.
+  mImpl->updateRequests();
   // Return the error messages and the result whether or not the command
   // succeeded, so that a failed command reports why
   mTCLResult = mImpl->get_error_msgs() + mImpl->script->str_result();
