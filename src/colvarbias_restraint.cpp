@@ -1676,11 +1676,11 @@ int colvarbias_restraint_histogram::update()
 }
 
 
-int colvarbias_restraint_histogram::write_output_files()
+int colvarbias_restraint_histogram::write_output_files_prefix(std::string const &prefix)
 {
   if (b_write_histogram) {
     colvarproxy *proxy = cvmodule->proxy;
-    std::string file_name(cvmodule->output_prefix()+"."+this->name+".hist.dat");
+    std::string file_name(prefix+"."+this->name+".hist.dat");
     std::ostream &os = proxy->output_stream(file_name,
                                             "histogram output file");
     os << "# " << cvmodule->wrap_string(variables(0)->name, cvmodule->cv_width)

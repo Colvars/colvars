@@ -162,7 +162,7 @@ int colvarbias_histogram::update()
 }
 
 
-int colvarbias_histogram::write_output_files()
+int colvarbias_histogram::write_output_files_prefix(std::string const &prefix)
 {
   if (!has_data) {
     // nothing to write
@@ -171,24 +171,26 @@ int colvarbias_histogram::write_output_files()
 
   int error_code = COLVARS_OK;
 
-  // Set default filenames, if none have been provided
-  if (!cvmodule->output_prefix().empty()) {
-    if (out_name.empty()) {
-      out_name = cvmodule->output_prefix() + "." + this->name + ".dat";
+  // Use default filenames, if none have been provided
+  std::string file_name = out_name;
+  std::string file_name_dx = out_name_dx;
+  if (!prefix.empty()) {
+    if (file_name.empty()) {
+      file_name = prefix + "." + this->name + ".dat";
     }
-    if (out_name_dx.empty()) {
-      out_name_dx = cvmodule->output_prefix() + "." + this->name + ".dx";
+    if (file_name_dx.empty()) {
+      file_name_dx = prefix + "." + this->name + ".dx";
     }
   }
 
-  if (out_name.size() && out_name != "none") {
-    cvmodule->log("Writing the histogram file \""+out_name+"\".\n");
-    error_code |= grid->write_multicol(out_name, "histogram output file");
+  if (file_name.size() && file_name != "none") {
+    cvmodule->log("Writing the histogram file \""+file_name+"\".\n");
+    error_code |= grid->write_multicol(file_name, "histogram output file");
   }
 
-  if (out_name_dx.size() && out_name_dx != "none") {
-    cvmodule->log("Writing the histogram file \""+out_name_dx+"\".\n");
-    error_code |= grid->write_opendx(out_name_dx, "histogram DX output file");
+  if (file_name_dx.size() && file_name_dx != "none") {
+    cvmodule->log("Writing the histogram file \""+file_name_dx+"\".\n");
+    error_code |= grid->write_opendx(file_name_dx, "histogram DX output file");
   }
 
   return error_code;

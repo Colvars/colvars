@@ -62,7 +62,7 @@ public:
   /// Read the state from a binary file for restarting
   cvm::memory_stream &read_state_data(cvm::memory_stream &is) override;
   /// Write to files at restart steps
-  int write_output_files() override;
+  int write_output_files_prefix(std::string const &prefix) override;
 private:
   int update_opes();
   int calculate_opes();
@@ -88,7 +88,9 @@ private:
   void showInfo() const;
   template <typename OST> OST &write_state_data_template_(OST &os) const;
   template <typename IST> IST &read_state_data_template_(IST &os);
-  std::string const traj_file_name(const std::string& suffix) const;
+  std::string const traj_file_name(const std::string& prefix, const std::string& suffix) const;
+  /// Append buffered data to the kernels and trajectory files of the current run
+  int write_buffered_files();
   int collectSampleToPMFGrid();
   int computePMF();
   int writePMF(const std::unique_ptr<colvar_grid_scalar>& pmf_grid, const std::string &filename, bool keep_open);

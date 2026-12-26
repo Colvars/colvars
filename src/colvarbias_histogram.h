@@ -27,7 +27,7 @@ public:
   virtual ~colvarbias_histogram();
   virtual int init(std::string const &conf);
   virtual int update();
-  virtual int write_output_files();
+  virtual int write_output_files_prefix(std::string const &prefix);
 
   virtual std::ostream & write_state_data(std::ostream &os);
   virtual cvm::memory_stream & write_state_data(cvm::memory_stream &os);

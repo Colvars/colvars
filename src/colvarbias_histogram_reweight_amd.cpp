@@ -116,16 +116,14 @@ int colvarbias_reweightaMD::update() {
   return error_code;
 }
 
-int colvarbias_reweightaMD::write_output_files() {
+int colvarbias_reweightaMD::write_output_files_prefix(std::string const &prefix) {
   int error_code = COLVARS_OK;
-  // error_code |= colvarbias_histogram::write_output_files();
-  const std::string out_name_pmf = cvmodule->output_prefix() + "." +
-                                   this->name + ".reweight";
+  // error_code |= colvarbias_histogram::write_output_files_prefix(prefix);
+  const std::string out_name_pmf = prefix + "." + this->name + ".reweight";
   error_code |= write_exponential_reweighted_pmf(out_name_pmf);
-  const std::string out_count_prefix = cvmodule->output_prefix() + "." +
-                                       this->name;
+  const std::string out_count_prefix = prefix + "." + this->name;
   error_code |= write_count(out_count_prefix);
-  const bool write_history = b_history_files &&
+  const bool write_history = b_history_files && is_run_output_prefix(prefix) &&
                              (cvmodule->step_absolute() % history_freq) == 0;
   if (write_history) {
     error_code |= write_exponential_reweighted_pmf(
@@ -134,8 +132,7 @@ int colvarbias_reweightaMD::write_output_files() {
                               (cvmodule->step_relative() > 0));
   }
   if (b_use_cumulant_expansion) {
-    const std::string out_name_cumulant_pmf = cvmodule->output_prefix() + "." +
-                                              this->name + ".cumulant";
+    const std::string out_name_cumulant_pmf = prefix + "." + this->name + ".cumulant";
     error_code |= write_cumulant_expansion_pmf(out_name_cumulant_pmf);
     if (write_history) {
       error_code |= write_cumulant_expansion_pmf(

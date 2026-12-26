@@ -103,8 +103,6 @@ int colvarbias::init(std::string const &conf)
     previous_colvar_forces[i].type(colvar_values[i].type());
   }
 
-  output_prefix = cvmodule->output_prefix();
-
   get_keyval_feature(this, conf, "stepZeroData", f_cvb_step_zero_data, is_enabled(f_cvb_step_zero_data));
 
   // Parse multiple time stepping options
@@ -446,6 +444,27 @@ int colvarbias::communicate_forces()
     previous_colvar_forces[i] = colvar_forces[i];
   }
   return error_code;
+}
+
+
+int colvarbias::write_output_files()
+{
+  return write_output_files_prefix(cvmodule->output_prefix());
+}
+
+
+bool colvarbias::is_run_output_prefix(std::string const &prefix) const
+{
+  return prefix == cvmodule->output_prefix();
+}
+
+
+std::string colvarbias::pmf_output_prefix(std::string const &prefix) const
+{
+  if (cvmodule->num_biases_feature(colvardeps::f_cvb_calc_pmf) > 1) {
+    return prefix + "." + this->name;
+  }
+  return prefix;
 }
 
 
@@ -1062,7 +1081,7 @@ cvm::memory_stream & colvarbias_ti::read_state_data(cvm::memory_stream &is)
 }
 
 
-int colvarbias_ti::write_output_files()
+int colvarbias_ti::write_output_files_prefix(std::string const &prefix)
 {
   int error_code = COLVARS_OK;
 
@@ -1071,7 +1090,7 @@ int colvarbias_ti::write_output_files()
     return COLVARS_OK;
   }
 
-  std::string const ti_output_prefix = cvmodule->output_prefix()+"."+this->name;
+  std::string const ti_output_prefix = prefix+"."+this->name;
 
   if (is_enabled(f_cvb_write_ti_samples)) {
     std::string const ti_count_file_name(ti_output_prefix+".ti.count");
