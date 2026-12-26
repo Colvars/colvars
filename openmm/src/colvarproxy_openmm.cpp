@@ -636,9 +636,15 @@ int colvarproxy_openmm::send_alch_lambda()
         return cvmodule->error("Error: alchemical lambda support is disabled for this ColvarsForce.\n",
                                COLVARS_NOT_IMPLEMENTED);
     }
-    if (currentContext_ != nullptr && cached_alch_lambda_changed) {
+    if (currentContext_ == nullptr) {
+        return COLVARS_OK;
+    }
+    // Called at the end of calc(). OpenMM can re-evaluate forces within a single integrator step:
+    // publish lambda back to the Context only on the first evaluation of that step.
+    const long long openmmStep = currentContext_->getOwner().getStepCount();
+    if (lastLambdaWritebackStep_ != openmmStep) {
         setContextParameter(*currentContext_, owner_.getLambdaParameterName(), cached_alch_lambda);
-        cached_alch_lambda_changed = false;
+        lastLambdaWritebackStep_ = openmmStep;
     }
     return COLVARS_OK;
 }
@@ -1057,14 +1063,6 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
 
     int errorCode = updateInput(context, positions, forceSnapshot);
     errorCode |= cvmodule->calc();
-    // OpenMM can re-evaluate forces within a single integrator step.
-    // Publish lambda back to the Context only on the first evaluation of that step.
-    if (owner_.getAlchemyEnabled() && lastLambdaWritebackStep_ != openmmStep) {
-        errorCode |= send_alch_lambda();
-        if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
-            lastLambdaWritebackStep_ = openmmStep;
-        }
-    }
 #ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
     if (owner_.getTabfEnabled() && lastTabfAlphaWritebackStep_ != openmmStep) {
         errorCode |= send_tabf_alpha();
