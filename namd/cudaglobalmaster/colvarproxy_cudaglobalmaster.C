@@ -60,6 +60,13 @@ public:
     const std::vector<std::string> &arguments,
     const int deviceID, cudaStream_t stream);
   const bool atomsChanged() const { return modified_atom_list(); }
+  void request_total_force(bool yesno) override {
+    // The buffers of the total forces are allocated together with those of the
+    // atoms: mark the atoms as changed, also when none was added since the last
+    // run (e.g. when the first ABF bias is defined between two runs)
+    if (yesno && !total_forces_enabled()) modified_atom_list_ = true;
+    colvarproxy_namd::request_total_force(yesno);
+  }
   void calculate() override;
   void copy_cudagm_data_from_device();
   void copy_cudagm_data_to_device();
