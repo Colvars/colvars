@@ -2013,6 +2013,21 @@ int colvarmodule::write_output_files()
 }
 
 
+int colvarmodule::write_output_files(std::string const &prefix)
+{
+  if (prefix == output_prefix()) {
+    return write_output_files();
+  }
+  int error_code = COLVARS_OK;
+  this->increase_depth();
+  for (auto *bias : biases) {
+    error_code |= bias->write_output_files_prefix(prefix);
+  }
+  this->decrease_depth();
+  return error_code;
+}
+
+
 int colvarmodule::read_traj(char const *traj_filename,
                             long        traj_read_begin,
                             long        traj_read_end)

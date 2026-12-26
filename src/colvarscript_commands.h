@@ -594,16 +594,15 @@ CVSCRIPT(cv_resetindexgroups,
          )
 
 CVSCRIPT(cv_save,
-         "Change the prefix of all output files and save them",
+         "Save the state and the output files of all biases once with the given prefix",
          1, 1,
-         "prefix : string - Output prefix with trailing \".colvars.state\" gets removed)",
+         "prefix : string - Output prefix (trailing \".colvars.state\" gets removed)",
          std::string const prefix =
            script->module()->state_file_prefix(script->obj_to_str(script->get_module_cmd_arg(0, objc, objv)));
-         int error_code = script->proxy()->set_output_prefix(prefix);
-         error_code |= script->module()->setup_output();
-         error_code |= script->module()->write_restart_file(prefix+
-                                                            ".colvars.state");
-         error_code |= script->module()->write_output_files();
+         if (prefix.empty()) return COLVARS_INPUT_ERROR;
+         int error_code = script->module()->write_restart_file(prefix+
+                                                               ".colvars.state");
+         error_code |= script->module()->write_output_files(prefix);
          return error_code;
          )
 
