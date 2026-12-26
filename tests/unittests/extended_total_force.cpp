@@ -418,6 +418,107 @@ int main()
     check("standard variable with timeStepFactor: current force", ok);
   }
 
+  // *** Choice of the measured force through the dependency system
+
+  {
+    std::string const mts = with(abf, "timeStepFactor 2");
+    std::string const total = with(variable("d", true, "off"), "timeStepFactor 2");
+    std::string const standard_mts = with(standard("on"), "timeStepFactor 2");
+    std::string const standard_bias = with(abf_standard, "timeStepFactor 2");
+    for (bool same_step : {true, false}) {
+      std::string const engine = same_step ? ", same-step engine" : ", previous-step engine";
+      check("extended variable with multiple time steps: system force sampled" + engine,
+            num_samples(run(same_step, with(variable("d", true, "on"), "timeStepFactor 2") + mts)) > 0);
+      check("extended variable with multiple time steps: error if total force is sampled" + engine,
+            run(same_step, total + mts).error != COLVARS_OK);
+      check("extended variable with multiple time steps: total force usable if not sampled" + engine,
+            run(same_step, total + "harmonic {\n colvars d\n centers 3.1\n forceConstant 0.1\n"
+                " timeStepFactor 2\n}\n").error == COLVARS_OK);
+      check("standard variable with multiple time steps: only with current forces" + engine,
+            (run(same_step, standard_mts + standard_bias).error == COLVARS_OK) == same_step);
+    }
+  }
+
+  // The force driving a parameter is needed whether biases use it or not
+  // The bias is active at even steps: delete it before step 6 (asleep) or 7 (awake)
+  for (bool same_step : {true, false}) for (int last_step : {6, 7}) {
+    test_proxy proxy(same_step);
+    proxy.cvmodule->read_config_string(parameter(true) + with(abf, "timeStepFactor 2"));
+    colvar *cv = (*(proxy.cvmodule->variables()))[0];
+    bool ok = proxy.cvmodule->get_error() == COLVARS_OK;
+    for (int step = 0; ok && step < 12; step++) {
+      if (step == last_step) {
+        delete proxy.cvmodule->bias_by_name("b");
+        ok = proxy.cvmodule->biases.empty();
+      }
+      double const value = proxy.parameter;
+      ok = ok && proxy.run_step(step) == COLVARS_OK && proxy.send_parameters() == COLVARS_OK &&
+        cv->is_enabled(colvardeps::f_cv_total_force_calc) &&
+        (step == 0 || close(cv->measured_force().real_value, test_proxy::parameter_force(value)));
+    }
+    check(std::string("driven parameter: force kept when the bias sleeps, then is deleted while ") +
+          (last_step == 6 ? "asleep" : "awake") +
+          (same_step ? ", same-step engine" : ", previous-step engine"), ok);
+  }
+
+  // The force on an extended coordinate is known even if no bias samples it
+  for (bool same_step : {true, false}) {
+    for (std::string const &subtract : {"on", "off"}) {
+      result const r = run(same_step, variable("d", true, subtract) +
+                           "harmonic {\n colvars d\n centers 3.1\n forceConstant 5.0\n}\n");
+      bool ok = r.error == COLVARS_OK && r.measured.size() > 2;
+      double largest_applied = 0.0;
+      for (size_t i = 1; i + 1 < r.measured.size(); i++) {
+        ok = ok && close(r.measured[i], r.coupling[i] + (subtract == "on" ? 0.0 : r.applied[i]));
+        largest_applied = std::fmax(largest_applied, std::fabs(r.applied[i]));
+      }
+      check("extended variable without sampling, subtractAppliedForce " + subtract +
+            (same_step ? ", same-step engine" : ", previous-step engine"), ok && largest_applied > 0.0);
+    }
+  }
+
+  {
+    // Nested components: gradients only, i.e. extended variables are supported, but not total forces
+    auto nested = [](bool extended) {
+      return std::string("colvar {\n name d\n width 0.05\n lowerBoundary 0.0\n upperBoundary 1.0\n") +
+        (extended ? " extendedLagrangian on\n extendedFluctuation 0.05\n" : "") +
+        " linearCombination {\n  coordNum {\n   group1 { atomNumbers 1 }\n   group2 { atomNumbers 2 }\n"
+        "   cutoff 3.0\n  }\n }\n}\n";
+    };
+    for (bool same_step : {true, false}) {
+      std::string const engine = same_step ? ", same-step engine" : ", previous-step engine";
+      check("nested component, standard variable: error with ABF" + engine,
+            run(same_step, nested(false) + abf).error != COLVARS_OK);
+      test_proxy proxy(same_step);
+      proxy.cvmodule->read_config_string(nested(true) + abf);
+      bool ok = proxy.cvmodule->get_error() == COLVARS_OK;
+      double largest = 0.0;
+      for (int step = 0; ok && step < 10; step++) {
+        ok = proxy.run_step(step) == COLVARS_OK;
+        for (auto const &f : *(proxy.modify_atom_applied_forces())) largest = std::fmax(largest, f.norm());
+      }
+      std::ostringstream os;
+      if (ok) proxy.cvmodule->bias_by_name("b")->write_state(os);
+      result r;
+      r.bias_state = os.str();
+      check("nested component, extended variable: sampled and biased" + engine,
+            ok && largest > 0.0 && num_samples(r) == 9);
+    }
+  }
+
+  {
+    // The bias first tries to sample the current step, which fails: this must not alter the log
+    struct : public test_proxy {
+      using test_proxy::test_proxy;
+      std::string last;
+      void log(std::string const &message) override { last = message; }
+    } proxy(false);
+    proxy.cvmodule->read_config_string(standard("on") + abf_standard);
+    proxy.cvmodule->log("message");
+    check("log indentation restored after a failed dependency",
+          proxy.cvmodule->get_error() == COLVARS_OK && proxy.last.find("message") == 0);
+  }
+
   // Engines that do not provide total forces for step 0 (e.g. LAMMPS)
   for (auto const &method : methods) {
     for (std::string const &subtract : {"on", "off"}) {
