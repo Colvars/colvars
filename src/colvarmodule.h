@@ -328,17 +328,8 @@ public:
   /// dt)
   static real debug_gradients_step_size;
 
-private:
-
-  /// Prefix for all output files for this run
-  std::string cvm_output_prefix;
-
-public:
-  /// Accessor for the above
-  inline std::string &output_prefix()
-  {
-    return this->cvm_output_prefix;
-  }
+  /// Prefix for all output files for this run (defined by the proxy)
+  std::string const &output_prefix() const;
 
 private:
 
@@ -614,6 +605,8 @@ public:
   int write_restart_file(std::string const &out_name);
   /// Write all other output files
   int write_output_files();
+  /// Write the output files of all biases once to the given prefix, without affecting later output
+  int write_output_files(std::string const &prefix);
   /// Backup a file before writing it
   int backup_file(char const *filename);
 

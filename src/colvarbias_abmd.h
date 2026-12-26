@@ -51,8 +51,8 @@ public:
     return colvarbias_ti::read_state_data(is);
   }
 
-  int write_output_files() override {
-    return colvarbias_ti::write_output_files();
+  int write_output_files_prefix(std::string const &prefix) override {
+    return colvarbias_ti::write_output_files_prefix(prefix);
   }
 
 protected:

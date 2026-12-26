@@ -1688,6 +1688,12 @@ int colvarmodule::setup_input_impl()
 }
 
 
+std::string const &colvarmodule::output_prefix() const
+{
+  return proxy->output_prefix();
+}
+
+
 int colvarmodule::setup_output()
 {
   int error_code = COLVARS_OK;
@@ -1704,8 +1710,11 @@ int colvarmodule::setup_output()
              restart_out_name+"\".\n");
   }
 
-  if (output_prefix() != proxy->output_prefix()) {
-    output_prefix() = proxy->output_prefix();
+  std::string const new_traj_name =
+      (output_prefix().size() ? std::string(output_prefix() + ".colvars.traj") : std::string(""));
+
+  if (new_traj_name != cv_traj_name) {
+    // The output prefix has changed
     if (output_prefix().size()) {
       this->log("The final output state file will be \"" +
                (output_prefix().size() ? std::string(output_prefix() + ".colvars.state")
@@ -1719,8 +1728,7 @@ int colvarmodule::setup_output()
       cv_traj_write_labels = true;
     }
 
-    cv_traj_name =
-        (output_prefix().size() ? std::string(output_prefix() + ".colvars.traj") : std::string(""));
+    cv_traj_name = new_traj_name;
 
     for (std::vector<colvarbias *>::iterator bi = biases.begin();
          bi != biases.end();
@@ -1962,14 +1970,14 @@ int colvarmodule::print_total_forces_errning(bool warn_total_forces)
     this->log("WARNING: The definition of system forces has changed.  Please see:\n");
     this->log("  https://colvars.github.io/README-totalforce.html\n");
     // update this ahead of time in this special case
-    output_prefix() = proxy->input_prefix();
+    proxy->set_output_prefix(proxy->input_prefix());
     this->log("All output files will now be saved with the prefix \""+output_prefix()+".tmp.*\".\n");
     this->log("Please review the important warning above. After that, you may rename:\n\
 \""+output_prefix()+".tmp.colvars.state\"\n\
 to:\n\
 \""+proxy->input_prefix()+".colvars.state\"\n\
 and load it to continue this simulation.\n");
-    output_prefix() = output_prefix()+".tmp";
+    proxy->set_output_prefix(output_prefix()+".tmp");
     write_restart_file(output_prefix()+".colvars.state");
     return this->error("Exiting with error until issue is addressed.\n",
                       COLVARS_INPUT_ERROR);
@@ -1999,6 +2007,21 @@ int colvarmodule::write_output_files()
       error_code |= (*bi)->write_output_files();
     }
     error_code |= (*bi)->write_state_to_replicas();
+  }
+  this->decrease_depth();
+  return error_code;
+}
+
+
+int colvarmodule::write_output_files(std::string const &prefix)
+{
+  if (prefix == output_prefix()) {
+    return write_output_files();
+  }
+  int error_code = COLVARS_OK;
+  this->increase_depth();
+  for (auto *bias : biases) {
+    error_code |= bias->write_output_files_prefix(prefix);
   }
   this->decrease_depth();
   return error_code;

@@ -399,7 +399,7 @@ public:
 
   virtual int update();
 
-  virtual int write_output_files();
+  virtual int write_output_files_prefix(std::string const &prefix);
   virtual std::ostream & write_traj_label(std::ostream &os);
   virtual std::ostream & write_traj(std::ostream &os);
 

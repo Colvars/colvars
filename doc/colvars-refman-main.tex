@@ -778,6 +778,10 @@ The ``\texttt{save}'' method, analogous to ``\texttt{load}'', allows to save all
 This is normally not required during a simulation if \refkey{colvarsRestartFrequency}{Colvars-global|colvarsRestartFrequency} is defined (either directly or indirectly by the \MDENGINE{} restart frequency).
 Because not only a state file (used to continue simulations) but also other data files (used to analyze the trajectory) are written, it is generally recommended to call the \texttt{save} method using a prefix, rather than a complete file name:
 \cvscriptexampleinputcv{save}{"$<$job$>$"}
+\noindent{}The prefix is used only for the files written by this call: the names of all files written later in the simulation do not change.
+Files that are appended during a simulation (such as the Colvars trajectory, the metadynamics hills trajectory, or history files) are not written by \texttt{save}, and are not affected by it.
+Histogram files with a name set explicitly by \texttt{outputFile} or \texttt{outputFileDX} are written to that name, regardless of the prefix.
+In multiple-replica simulations with shared ABF or OPES, writing output files requires communication: \texttt{save} must then be called by all replicas at the same step.
 
 
 \cvsubsubsec{Accessing atomic data}{sec:cv_command_atomic_data}
@@ -932,6 +936,11 @@ A corresponding ``\texttt{save}'' function is also available:
 \noindent{}Please note that the file above must contain only the state information for that particular bias: \emph{loading a state file for the whole module is not allowed.}
 
 This pair of functions is also used internally by Colvars to implement e.g.{} multiple-walker metadynamics (\ref{sec:colvarbias_meta_mr}), but they can be called from a scripted function to implement alternative coupling schemes.
+
+Other output files of a bias, such as free energy profiles or histograms, can be written at any time with the ``\texttt{writeoutput}'' function:
+\cvscriptexampleinputbias{writeoutput}{"snapshot"}{"metadynamics1"}
+\noindent{}As with \texttt{\cvscriptcmd{}~save} (\ref{sec:cv_command_loadsave}), the prefix is used only for this call and files that are appended during a simulation are not written.
+For a \texttt{metadynamics} bias, the PMF includes the hills added up to the last update of the grids (see \refkey{gridsUpdateFrequency}{metadynamics|gridsUpdateFrequency}).
 
 \ifdefined\cvscriptcmdapi{See \ref{sec:cvscript_cmdline_bias} for a complete list of scripting commands used to manage biases.}\fi
 
@@ -6753,6 +6762,19 @@ Default values are chosen to minimize such cost with no loss of accuracy.
     or \texttt{orientation}).  If \texttt{expandBoundaries} is defined
     in one of the colvars, grids are automatically expanded along the
     direction of that colvar.}
+
+\item %
+  \labelkey{metadynamics|gridsUpdateFrequency}
+  \keydef
+    {gridsUpdateFrequency}{%
+    \texttt{metadynamics}}{%
+    Frequency of projection of the hills onto the grids}{%
+    positive integer}{%
+    \texttt{newHillFrequency}}{%
+    When \texttt{useGrids} is \texttt{on}, this option sets the number of steps between updates of the grids.
+    Hills added since the last update are computed analytically.
+    PMF files are computed from the grids: if this number is larger than \texttt{newHillFrequency}, they may not include the most recent hills.
+    Setting \refkey{outputFreq}{colvarbias|outputFreq} to a multiple of \texttt{gridsUpdateFrequency} avoids this for the hills added by the current simulation.}
 
 \item %
   \keydef
