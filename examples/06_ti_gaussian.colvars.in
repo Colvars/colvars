@@ -28,7 +28,7 @@ colvar {
     lowerBoundary      0.000
     upperBoundary     14.000
     outputAppliedForce  yes
-    outputSystemForce   yes
+    outputMeasuredForce yes
 
     # instruct the code that 0 Å is a hard limit for this variable
     hardLowerBoundary  yes

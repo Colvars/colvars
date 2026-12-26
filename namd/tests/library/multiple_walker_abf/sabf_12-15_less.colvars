@@ -15,7 +15,7 @@ colvar {
    upperWallConstant 20.0
 
    outputValue
-   outputTotalForce
+   outputMeasuredForce
    outputAppliedForce
 
    distance {

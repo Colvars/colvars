@@ -132,9 +132,11 @@ int colvarbias_abf::init(std::string const &conf)
     if (colvars[i]->is_enabled(f_cv_extended_Lagrangian)
         && !colvars[i]->is_enabled(f_cv_external)) {
       enable(f_cvb_extended);
+      // Extended coordinates start at the value of the colvar: the force at step 0 is always zero
+      provide(f_cvb_step_zero_data, false);
     }
 
-    if (!colvars[i]->is_enabled(f_cv_total_force_current_step)) {
+    if (!colvars[i]->is_enabled(f_cv_measured_force_current_step)) {
       // If any colvar does not have current-step total force, then
       // we can't do step 0 data
       provide(f_cvb_step_zero_data, false);
@@ -337,6 +339,18 @@ int colvarbias_abf::init(std::string const &conf)
     }
   }
 
+  if (update_bias) {
+    log_sampled_forces();
+    for (colvar const *cv : colvars) {
+      if (input_prefix.size() > 0 && cv->system_force_by_default) {
+        cvmodule->log("Warning: files read through inputPrefix must contain system forces for colvar \"" +
+                      cv->name + "\". If they were written by a Colvars version older than 2026-12-27, "
+                      "they also include the forces of other biases, unless subtractAppliedForce "
+                      "was on.\n");
+      }
+    }
+  }
+
   cvmodule->log("Finished ABF setup.\n");
   return COLVARS_OK;
 }
@@ -359,9 +373,19 @@ int colvarbias_abf::update()
   std::string temperature_scaling_cv;
   for (i = 0; i < num_variables(); i++) {
     bin[i] = samples->current_bin_scalar(i);
-    if (colvars[i]->is_enabled(f_cv_total_force_current_step)) {
-      force_bin[i] = bin[i];
+  }
+
+  // Bins and forces of all variables must come from the same step: the current one if all
+  // variables have current total forces, otherwise the previous one
+  bool const current_step = samples_current_step();
+  auto update_z_bin = [this]() {
+    for (size_t j = 0; j < num_variables(); j++) {
+      z_bin[j] = z_samples->current_bin_scalar(j);
     }
+  };
+  if (current_step) {
+    force_bin = bin;
+    if (z_gradients) update_z_bin();
   }
 
   // ***********************************************************
@@ -380,7 +404,7 @@ int colvarbias_abf::update()
     replica_share();
   }
 
-  if (can_accumulate_data() && is_enabled(f_cvb_history_dependent)) {
+  if (can_accumulate_data() && is_enabled(f_cvb_history_dependent) && sampled_forces_valid()) {
 
     if (cvmodule->step_relative() > 0 || cvmodule->proxy->total_forces_same_step()) {
       // Note: this will skip step 0 data when available in some cases (extended system),
@@ -398,9 +422,6 @@ int colvarbias_abf::update()
       }
 
       if ( z_gradients ) {
-        for (i = 0; i < num_variables(); i++) {
-          z_bin[i] = z_samples->current_bin_scalar(i);
-        }
         if ( z_samples->index_ok(z_bin) ) {
           // If we are outside the range of z, the force has not been obtained above
           // the function is just an accessor, so cheap to call again anyway
@@ -421,10 +442,11 @@ int colvarbias_abf::update()
     }
   }
 
-  // In some cases, total forces are stored for next timestep
-  // hence we store the current colvar bin - this is overwritten on a per-colvar basis
-  // at the top of update()
-  force_bin = bin;
+  if (!current_step) {
+    // Total forces for this step will be used at the next one, hence we store the current bins
+    force_bin = bin;
+    if (z_gradients) update_z_bin();
+  }
 
 
   // ******************************************************************
@@ -493,14 +515,12 @@ int colvarbias_abf::update_system_force()
   // System force from atomic forces (or extended Lagrangian if applicable)
 
   for (i = 0; i < num_variables(); i++) {
-    if (colvars[i]->is_enabled(f_cv_subtract_applied_force)
-      || colvars[i]->is_enabled(f_cv_total_force_current_step)) {
-      // this colvar is already subtracting the ABF force
-      // or the "total force" is from current step and cannot possibly contain Colvars biases
-      system_force[i] = colvars[i]->total_force().real_value;
+    if (colvars[i]->is_enabled(f_cv_subtract_applied_force)) {
+      // System force: does not include any applied force
+      system_force[i] = sampled_force(i).real_value;
     } else {
-      // Subtract previous step's bias force from previous step's total force
-      system_force[i] = colvars[i]->total_force().real_value
+      // Total force: subtract the force applied by this bias at the previous step
+      system_force[i] = sampled_force(i).real_value
         - colvar_forces[i].real_value;
     }
   }
