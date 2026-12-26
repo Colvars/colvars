@@ -1418,6 +1418,9 @@ colvar::~colvar()
       break;
     }
   }
+  // ...also from the list for this step, if deleted by a script during calc()
+  std::vector<colvar *> &active = *(cvmodule->variables_active());
+  active.erase(std::remove(active.begin(), active.end(), this), active.end());
 
   cvmodule->config_changed();
 

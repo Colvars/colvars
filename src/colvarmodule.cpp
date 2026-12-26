@@ -1534,8 +1534,6 @@ int colvarmodule::reset()
     delete cvi; // the colvar destructor updates the colvars array
   };
   colvars.clear();
-  // reset() may be called by a script in the middle of calc()
-  colvars_active.clear();
 
   reset_index_groups();
 
