@@ -1797,6 +1797,9 @@ template <typename IST> IST & colvarmodule::read_state_template_(IST &is)
         }
       }
 
+      // Biases used to sample total forces by default (see colvarbias::check_state_forces())
+      restart_total_forces_ = (restart_version_number() < 20261227);
+
       std::string units_restart;
       if (parse->get_keyval(restart_conf, "units",
                             units_restart, std::string(""),
@@ -1817,6 +1820,8 @@ template <typename IST> IST & colvarmodule::read_state_template_(IST &is)
   print_total_forces_errning(warn_total_forces);
 
   read_objects_state(is);
+
+  restart_total_forces_ = false;
 
   return is;
 }

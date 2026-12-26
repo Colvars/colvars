@@ -72,15 +72,24 @@ public:
   /// \brief Current velocity (previously set by calc() or by read_traj())
   colvarvalue const & velocity() const;
 
-  /// \brief Current total force (previously obtained from calc() or
-  /// read_traj()).  Note: this is calculated using the atomic forces
-  /// from the last simulation step.
+  /// \brief Force on this colvar as measured, to be sampled by biases
   ///
-  /// Total atom forces are read from the MD program, the total force
-  /// acting on the collective variable is calculated summing those
-  /// from all colvar components, the bias and walls forces are
-  /// subtracted.
-  colvarvalue const & total_force() const;
+  /// By default (subtractAppliedForce on), this is the system force: it does not include the force
+  /// applied to this colvar by Colvars. Otherwise, it is the total force, which includes it, and is
+  /// only known for the previous step.
+  ///
+  /// The step is the current one if f_cv_measured_force_current_step is enabled, or the previous
+  /// one if f_cv_measured_force_previous_step is. Forces are calculated from the atomic total forces of the engine, or are the
+  /// coupling force of the extended system, or the energy derivative of an external parameter.
+  colvarvalue const & measured_force() const;
+
+  /// \brief Measured force at the previous step, whether measured_force() is that of the current
+  /// step or of the previous one; used by biases whose variables do not all have current forces
+  colvarvalue const & measured_force_previous_step() const;
+
+  /// True if the system force is measured by default (without setting subtractAppliedForce), where
+  /// versions before 2026-12-27 would measure the total force
+  bool system_force_by_default = false;
 
   /// \brief Typical fluctuation amplitude for this collective
   /// variable (e.g. local width of a free energy basin)
@@ -197,8 +206,11 @@ protected:
   /// \brief Jacobian force, when Jacobian_force is enabled
   colvarvalue fj;
 
-  /// Cached reported total force
-  colvarvalue ft_reported;
+  /// Measured force, see measured_force()
+  colvarvalue fm_reported;
+
+  /// Measured force at the previous step (see measured_force_previous_step())
+  colvarvalue fm_reported_old;
 
 public:
 
@@ -274,6 +286,9 @@ public:
 
   /// Init output flags
   int init_output_flags(std::string const &conf);
+
+  /// Choose the type of measured force: system force or total force
+  int init_measured_force(std::string const &conf);
 
   /// \brief Initialize dependency tree
   int init_dependencies() override;
@@ -771,9 +786,15 @@ inline colvarvalue const & colvar::velocity() const
 }
 
 
-inline colvarvalue const & colvar::total_force() const
+inline colvarvalue const & colvar::measured_force() const
 {
-  return ft_reported;
+  return fm_reported;
+}
+
+
+inline colvarvalue const & colvar::measured_force_previous_step() const
+{
+  return is_enabled(f_cv_measured_force_current_step) ? fm_reported_old : fm_reported;
 }
 
 

@@ -6,7 +6,7 @@ indexFile ../Common/da.ndx
 colvar {
     name eigenvector_Ca
 
-    outputTotalForce on
+    outputMeasuredForce on
     outputAppliedForce on
     width 1.0 
 

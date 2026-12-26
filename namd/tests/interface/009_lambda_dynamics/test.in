@@ -10,7 +10,7 @@ colvar {
   reflectingUpperBoundary
 
   alchLambda
-  outputTotalForce
+  outputMeasuredForce
   outputAppliedForce
 }
 

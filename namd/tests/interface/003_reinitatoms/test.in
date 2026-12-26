@@ -1,7 +1,7 @@
 colvar {
     name rgyr
     outputAppliedForce on
-    outputTotalForce on
+    outputMeasuredForce on
     gyration {
         atoms {
             psfSegID HA

@@ -69,6 +69,22 @@ public:
   /// loaded a state, since that step is then the last one of the previous run.
   virtual bool can_accumulate_data();
 
+  /// \brief Force on the i-th variable at the step being sampled, without the contribution of this
+  /// bias (own_force: force applied by this bias at that step, used only if the measured force is a
+  /// total force)
+  colvarvalue sampled_system_force(size_t i, colvarvalue const &own_force) const;
+
+  /// Whether the engine has provided the forces of the previous step, if this bias samples them
+  /// (e.g. LAMMPS does not at the first step of a run)
+  bool sampled_forces_valid() const;
+
+  /// Raise an error if the state being read contains total forces that were affected by other
+  /// biases, whereas this bias now samples system forces only because the default has changed
+  int check_state_forces() const;
+
+  /// Write to the log the type of force sampled for each variable, and the step it comes from
+  void log_sampled_forces() const;
+
   /// Compute the energy of the bias
   /// Uses the vector of colvar values provided if not NULL, and the values
   /// currently cached in the bias instance otherwise

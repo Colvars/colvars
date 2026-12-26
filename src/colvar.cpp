@@ -304,7 +304,9 @@ int colvar::init(std::string const &conf)
   v_reported.type(value());
   fj.type(value());
   ft.type(value());
-  ft_reported.type(value());
+  fm_reported.type(value());
+  fm_reported_old.type(value());
+  fm_reported_old.reset();
   f_old.type(value());
   f_old.reset();
 
@@ -335,6 +337,9 @@ int colvar::init(std::string const &conf)
   if (is_enabled(f_cv_single_cvc)) {
     auto *param = dynamic_cast<colvar::external_parameter *>(cvcs[0].get());
     if (param) {
+      // Parameters always report the force for the current step
+      provide(f_cv_measured_force_current_step);
+      provide(f_cv_measured_force_previous_step, false);
       enable(f_cv_external);
       error_code |= param->init_driven(*this);
       if (error_code != COLVARS_OK) return error_code;
@@ -348,15 +353,7 @@ int colvar::init(std::string const &conf)
 
   error_code |= init_extended_Lagrangian(conf);
 
-  // when total atomic forces are obtained from the previous time step,
-  // we cannot (currently) have colvar values and projected total forces for the same timestep
-  // (that would require anticipating the total force request by one timestep)
-  // i.e. the combination of f_cv_total_force_calc and f_cv_multiple_ts requires f_cv_total_force_current_step
-  // Because f_cv_total_force_current_step is static, we can hard-code this, once other features are set
-  // that is f_cv_external and f_cv_extended_Lagrangian
-  if (!is_enabled(f_cv_total_force_current_step)) {
-    exclude_feature_self(f_cv_multiple_ts, f_cv_total_force_calc);
-  }
+  error_code |= init_measured_force(conf);
 
   error_code |= init_output_flags(conf);
 
@@ -737,9 +734,14 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
       // Ensure that the computed restraint energy term is zero
       ext_force_k = 0.0;
       // Then we need forces from the back-end
-      enable(f_cv_total_force_calc);
+      enable(f_cv_extended_driven);
     } else {
       // Standard case of coupling to a geometric colvar
+      enable(f_cv_extended_coupled);
+      // The coupling force is known as soon as the colvar is computed; the total force on the
+      // extended coordinate is only known once all biases have been applied
+      provide(f_cv_measured_force_current_step);
+      provide(f_cv_measured_force_previous_step);
       if (temp <= 0.0 && proxy->simulation_running()) { // Then a finite temperature is required
         if (temp_provided)
           cvmodule->error("Error: \"extendedTemp\" must be positive.\n", COLVARS_INPUT_ERROR);
@@ -810,6 +812,16 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
 }
 
 
+int colvar::init_measured_force(std::string const &conf)
+{
+  bool subtract = true;
+  bool const user_choice = get_keyval(conf, "subtractAppliedForce", subtract, subtract);
+  // Total forces are always those of the previous step
+  system_force_by_default = !user_choice && is_available(f_cv_measured_force_previous_step);
+  return subtract ? COLVARS_OK : enable(f_cv_include_applied_force);
+}
+
+
 int colvar::init_output_flags(std::string const &conf)
 {
   {
@@ -828,18 +840,19 @@ int colvar::init_output_flags(std::string const &conf)
     }
   }
 
-  {
+  for (std::string const old_keyword : {"outputSystemForce", "outputTotalForce"}) {
     bool temp;
-    if (get_keyval(conf, "outputSystemForce", temp, false, colvarparse::parse_silent)) {
-      cvmodule->error("Option outputSystemForce is deprecated: only outputTotalForce is supported instead.\n"
-                 "The two are NOT identical: see https://colvars.github.io/totalforce.html.\n", COLVARS_INPUT_ERROR);
-      return COLVARS_INPUT_ERROR;
+    if (get_keyval(conf, old_keyword.c_str(), temp, false, colvarparse::parse_silent)) {
+      return cvmodule->error("Error: keyword " + old_keyword + " is no longer supported: please use "
+                             "outputMeasuredForce instead.\n"
+                             "By default, the force measured on a colvar does not include the force "
+                             "applied to it by Colvars, unless subtractAppliedForce is off.\n",
+                             COLVARS_INPUT_ERROR);
     }
   }
 
-  get_keyval_feature(this, conf, "outputTotalForce", f_cv_output_total_force, false);
+  get_keyval_feature(this, conf, "outputMeasuredForce", f_cv_output_measured_force, false);
   get_keyval_feature(this, conf, "outputAppliedForce", f_cv_output_applied_force, false);
-  get_keyval_feature(this, conf, "subtractAppliedForce", f_cv_subtract_applied_force, false);
 
   return COLVARS_OK;
 }
@@ -1220,13 +1233,24 @@ int colvar::init_dependencies() {
 
     init_feature(f_cv_fdiff_velocity, "velocity_from_finite_differences", f_type_dynamic);
 
-    // System force: either trivial (spring force); through extended Lagrangian, or calculated explicitly
-    init_feature(f_cv_total_force, "total_force", f_type_dynamic);
-    require_feature_alt(f_cv_total_force, f_cv_extended_Lagrangian, f_cv_total_force_calc);
+    // Measured force: either trivial (spring force) through extended Lagrangian, or calculated explicitly
+    init_feature(f_cv_measured_force, "measured_force", f_type_dynamic);
+    require_feature_alt(f_cv_measured_force, f_cv_extended_coupled, f_cv_total_force_calc);
+    require_feature_alt(f_cv_measured_force, f_cv_measured_force_current_step,
+                        f_cv_measured_force_previous_step);
 
-    // If this is active, the total force reported to biases (ABF / TI) is from the current step
-    // therefore it does not include Colvars biases -> it is a "system force"
-    init_feature(f_cv_total_force_current_step, "total_force_current_step", f_type_dynamic);
+    // This is a choice of the type of force: it does not require its calculation
+    init_feature(f_cv_include_applied_force, "include_applied_force (subtractAppliedForce off)", f_type_user);
+
+    // Which of these two is available depends on the back-end and on the type of variable
+    init_feature(f_cv_measured_force_current_step, "measured_force_current_step", f_type_dynamic);
+    // Forces to be applied at the current step are not known yet
+    exclude_feature_self(f_cv_measured_force_current_step, f_cv_include_applied_force);
+
+    init_feature(f_cv_measured_force_previous_step, "measured_force_previous_step", f_type_dynamic);
+    // We cannot (currently) have values and forces for the same timestep in this case
+    // (that would require anticipating the total force request by one timestep)
+    exclude_feature_self(f_cv_measured_force_previous_step, f_cv_multiple_ts);
 
     // Deps for explicit total force calculation
     init_feature(f_cv_total_force_calc, "total_force_calculation", f_type_dynamic);
@@ -1234,6 +1258,8 @@ int colvar::init_dependencies() {
     require_feature_self(f_cv_total_force_calc, f_cv_linear);
     require_feature_children(f_cv_total_force_calc, f_cvc_inv_gradient);
     require_feature_self(f_cv_total_force_calc, f_cv_Jacobian);
+    require_feature_alt(f_cv_total_force_calc, f_cv_measured_force_current_step,
+                        f_cv_measured_force_previous_step);
 
     init_feature(f_cv_Jacobian, "Jacobian_derivative", f_type_dynamic);
     require_feature_self(f_cv_Jacobian, f_cv_scalar);
@@ -1248,13 +1274,20 @@ int colvar::init_dependencies() {
     require_feature_self(f_cv_extended_Lagrangian, f_cv_scalar);
     require_feature_self(f_cv_extended_Lagrangian, f_cv_apply_force);
 
+    init_feature(f_cv_extended_coupled, "extended_coordinate_coupled_to_colvar", f_type_static);
+    require_feature_self(f_cv_extended_coupled, f_cv_extended_Lagrangian);
+    exclude_feature_self(f_cv_extended_coupled, f_cv_external);
+
+    init_feature(f_cv_extended_driven, "extended_coordinate_drives_parameter", f_type_static);
+    require_feature_self(f_cv_extended_driven, f_cv_extended_Lagrangian);
+    require_feature_self(f_cv_extended_driven, f_cv_external);
+    require_feature_self(f_cv_extended_driven, f_cv_total_force_calc);
+
     init_feature(f_cv_Langevin, "Langevin_dynamics", f_type_user);
     require_feature_self(f_cv_Langevin, f_cv_extended_Lagrangian);
 
     init_feature(f_cv_external, "external_parameter", f_type_static);
     require_feature_self(f_cv_external, f_cv_single_cvc);
-    // External parameters always report the total force for current step
-    require_feature_self(f_cv_external, f_cv_total_force_current_step);
 
     init_feature(f_cv_single_cvc, "single_component", f_type_static);
 
@@ -1271,11 +1304,8 @@ int colvar::init_dependencies() {
 
     init_feature(f_cv_output_applied_force, "output_applied_force", f_type_user);
 
-    init_feature(f_cv_output_total_force, "output_total_force", f_type_user);
-    require_feature_self(f_cv_output_total_force, f_cv_total_force);
-
-    init_feature(f_cv_subtract_applied_force, "subtract_applied_force_from_total_force", f_type_user);
-    require_feature_self(f_cv_subtract_applied_force, f_cv_total_force);
+    init_feature(f_cv_output_measured_force, "output_measured_force", f_type_user);
+    require_feature_self(f_cv_output_measured_force, f_cv_measured_force);
 
     init_feature(f_cv_lower_boundary, "lower_boundary", f_type_user);
     require_feature_self(f_cv_lower_boundary, f_cv_scalar);
@@ -1336,9 +1366,10 @@ int colvar::init_dependencies() {
   feature_states[f_cv_fdiff_velocity].available =
     cvmodule->proxy->simulation_running();
 
-  // Some back-ends report current total forces for all colvars
-  if (cvmodule->proxy->total_forces_same_step())
-    enable(f_cv_total_force_current_step);
+  // Atomic forces from the back-end are those of a single step, current or previous
+  bool const same_step = cvmodule->proxy->total_forces_same_step();
+  feature_states[f_cv_measured_force_current_step].available = same_step;
+  feature_states[f_cv_measured_force_previous_step].available = !same_step;
 
   return COLVARS_OK;
 }
@@ -1474,7 +1505,7 @@ int colvar::calc_cvcs(int first_cvc, size_t num_cvcs)
     return error_code;
   }
 
-  if (cvmodule->proxy->total_forces_valid() && (!is_enabled(f_cv_total_force_current_step))) {
+  if (cvmodule->proxy->total_forces_valid() && is_enabled(f_cv_measured_force_previous_step)) {
     // Use Jacobian derivative computed at previous timestep and the total forces from the same
     // step, collected just now from the engine
     error_code |= calc_cvc_total_force(first_cvc, num_cvcs);
@@ -1483,7 +1514,7 @@ int colvar::calc_cvcs(int first_cvc, size_t num_cvcs)
   error_code |= calc_cvc_values(first_cvc, num_cvcs);
   error_code |= calc_cvc_gradients(first_cvc, num_cvcs);
   error_code |= calc_cvc_Jacobians(first_cvc, num_cvcs);
-  if (is_enabled(f_cv_total_force_current_step)){
+  if (is_enabled(f_cv_measured_force_current_step)){
     // Use Jacobian derivative from this timestep
     error_code |= calc_cvc_total_force(first_cvc, num_cvcs);
   }
@@ -1502,7 +1533,7 @@ int colvar::collect_cvc_data()
 
   int error_code = COLVARS_OK;
 
-  if (!is_enabled(f_cv_total_force_current_step)) {
+  if (is_enabled(f_cv_measured_force_previous_step)) {
     // Total force depends on Jacobian derivative from previous timestep
     // collect_cvc_total_forces() uses the previous value of jd
     error_code |= collect_cvc_total_forces();
@@ -1510,7 +1541,7 @@ int colvar::collect_cvc_data()
   error_code |= collect_cvc_values();
   error_code |= collect_cvc_gradients();
   error_code |= collect_cvc_Jacobians();
-  if (is_enabled(f_cv_total_force_current_step)){
+  if (is_enabled(f_cv_measured_force_current_step)){
     // Use Jacobian derivative from this timestep
     error_code |= collect_cvc_total_forces();
   }
@@ -1838,7 +1869,7 @@ int colvar::collect_cvc_total_forces()
         ft += (cvcs[i])->total_force() * (cvcs[i])->sup_coeff / active_cvc_square_norm;
       }
 
-      if (!(is_enabled(f_cv_hide_Jacobian) && is_enabled(f_cv_subtract_applied_force))) {
+      if (!(is_enabled(f_cv_hide_Jacobian) && !is_enabled(f_cv_include_applied_force))) {
         // This is by far the most common case
         // Add the Jacobian force to the total force, and don't apply any silent
         // correction internally: biases such as colvarbias_abf will handle it
@@ -1849,10 +1880,6 @@ int colvar::collect_cvc_total_forces()
     }
   }
 
-  if (is_enabled(f_cv_total_force_current_step)) {
-   // Report total force value without waiting for calc_colvar_properties()
-    ft_reported = ft;
-  }
   return error_code;
 }
 
@@ -1975,24 +2002,22 @@ int colvar::calc_colvar_properties()
     // But we report values at the beginning of the timestep (value at t=0 on the first timestep)
     x_reported = x_ext;
     v_reported = v_ext;
-
-    // the "total force" for the extended Lagrangian is calculated in update_forces_energy() below
-    // A future improvement could compute a "system force" here, borrowing a part of update_extended_Lagrangian()
-    // this would change the behavior of eABF with respect to other biases
-    // by enabling f_cv_total_force_current_step, and reducing the total force to a system force
-    // giving the behavior of f_cv_subtract_applied_force - this is correct for WTM-eABF etc.
   } else {
-
-    if (is_enabled(f_cv_subtract_applied_force) && !cvmodule->proxy->total_forces_same_step()) {
-      // correct the total force only if it has been measured
-      // TODO add a specific test instead of relying on sq norm
-      if (ft.norm2() > 0.0) {
-        ft -= f_old;
-      }
-    }
-
     x_reported = x;
-    ft_reported = ft;
+  }
+
+  bool const system_force = !is_enabled(f_cv_include_applied_force);
+  if (!is_enabled(f_cv_extended_coupled)) {
+    if (system_force && is_enabled(f_cv_total_force_calc) &&
+        is_enabled(f_cv_measured_force_previous_step) && cvmodule->proxy->total_forces_valid()) {
+      // The total force from the previous step includes the force applied then
+      ft -= f_old;
+    }
+    fm_reported = ft;
+  } else if (system_force) {
+    // The coupling force at the current step (cf. f_system in update_extended_Lagrangian()),
+    // without the forces of biases; the total force was set there at the previous step
+    fm_reported = (-0.5 * ext_force_k) * this->dist2_lgrad(x_ext, x);
   }
 
   // At the end of the first update after a restart, we can reset the flag
@@ -2203,18 +2228,10 @@ void colvar::update_extended_Lagrangian()
   }
   f_ext += f_system;
 
-  if ( ! is_enabled(f_cv_total_force_current_step)) {
-    if (is_enabled(f_cv_subtract_applied_force)) {
-      // Report a "system" force without the biases on this colvar
-      // that is, just the spring force (or alchemical force)
-      ft_reported = f_system;
-    } else {
-      // The total force acting on the extended variable is f_ext
-      // This will be used in the next timestep
-      ft_reported = f_ext;
-    }
-    // Since biases have already been updated, this ft_reported will only be
-    // communicated to biases at the next timestep
+  if (is_enabled(f_cv_extended_coupled) && is_enabled(f_cv_include_applied_force)) {
+    // Report the total force acting on the extended variable, including biases
+    // Since biases have already been updated, it will only be communicated to them at the next step
+    fm_reported = f_ext;
   }
 
   // backup in case we need to revert this integration timestep
@@ -2286,9 +2303,9 @@ int colvar::end_of_step()
   // Used for fdiff_velocity and for detecting jumps for extended Lagrangian colvars
   x_old = x;
 
-  if (is_enabled(f_cv_subtract_applied_force)) {
-    f_old = f;
-  }
+  fm_reported_old = fm_reported;
+
+  f_old = f;
 
   prev_timestep = cvmodule->step_relative();
 
@@ -2811,9 +2828,9 @@ std::istream & colvar::read_traj(std::istream &is)
     }
   }
 
-  if (is_enabled(f_cv_output_total_force)) {
+  if (is_enabled(f_cv_output_measured_force)) {
     is >> ft;
-    ft_reported = ft;
+    fm_reported = ft;
   }
 
   if (is_enabled(f_cv_output_applied_force)) {
@@ -2846,7 +2863,7 @@ std::string const colvar::get_state_params() const
      << "  x "
      << std::setprecision(cvmodule->cv_prec)
      << std::setw(cvmodule->cv_width);
-  if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
+  if (is_enabled(f_cv_extended_driven)) {
     // For an external colvar, x is one timestep in the future after integration
     // write x at beginning of timestep
     os << x_reported << "\n";
@@ -2899,7 +2916,7 @@ std::ostream & colvar::write_traj_label(std::ostream & os)
     os << " "
        << cvmodule->wrap_string(this->name, this_cv_width);
 
-    if (is_enabled(f_cv_extended_Lagrangian) && !is_enabled(f_cv_external)) {
+    if (is_enabled(f_cv_extended_coupled)) {
       // extended DOF
       os << " r_"
          << cvmodule->wrap_string(this->name, this_cv_width-2);
@@ -2911,7 +2928,7 @@ std::ostream & colvar::write_traj_label(std::ostream & os)
     os << " v_"
        << cvmodule->wrap_string(this->name, this_cv_width-2);
 
-    if (is_enabled(f_cv_extended_Lagrangian) && !is_enabled(f_cv_external)) {
+    if (is_enabled(f_cv_extended_coupled)) {
       // extended DOF
       os << " vr_"
          << cvmodule->wrap_string(this->name, this_cv_width-3);
@@ -2925,8 +2942,8 @@ std::ostream & colvar::write_traj_label(std::ostream & os)
        << cvmodule->wrap_string(this->name, this_cv_width-3);
   }
 
-  if (is_enabled(f_cv_output_total_force)) {
-    os << " ft_"
+  if (is_enabled(f_cv_output_measured_force)) {
+    os << " fm_"
        << cvmodule->wrap_string(this->name, this_cv_width-3);
   }
 
@@ -2944,7 +2961,7 @@ std::ostream & colvar::write_traj(std::ostream &os)
   os << " " << std::setprecision(cvmodule->cv_prec);
   if (is_enabled(f_cv_output_value)) {
 
-    if (is_enabled(f_cv_extended_Lagrangian) && !is_enabled(f_cv_external)) {
+    if (is_enabled(f_cv_extended_coupled)) {
       os << " " << std::setw(cvmodule->cv_width) << x;
     }
 
@@ -2953,7 +2970,7 @@ std::ostream & colvar::write_traj(std::ostream &os)
 
   if (is_enabled(f_cv_output_velocity)) {
 
-    if (is_enabled(f_cv_extended_Lagrangian) && !is_enabled(f_cv_external)) {
+    if (is_enabled(f_cv_extended_coupled)) {
       os << " " << std::setw(cvmodule->cv_width) << v_fdiff;
     }
 
@@ -2967,8 +2984,8 @@ std::ostream & colvar::write_traj(std::ostream &os)
   }
 
 
-  if (is_enabled(f_cv_output_total_force)) {
-    os << " " << std::setw(cvmodule->en_width) << ft_reported;
+  if (is_enabled(f_cv_output_measured_force)) {
+    os << " " << std::setw(cvmodule->en_width) << fm_reported;
   }
 
   if (is_enabled(f_cv_output_applied_force)) {
