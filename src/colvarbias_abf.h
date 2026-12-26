@@ -194,7 +194,7 @@ public:
 
   cvm::memory_stream &read_state_data(cvm::memory_stream &is) override;
 
-  int write_output_files() override;
+  int write_output_files_prefix(std::string const &prefix) override;
 
   /// Calculate the bias energy for 1D ABF
   int calc_energy(std::vector<colvarvalue> const *values) override;

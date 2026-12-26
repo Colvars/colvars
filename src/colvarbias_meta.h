@@ -87,9 +87,9 @@ public:
   void rebin_grids_after_restart();
 
   int setup_output() override;
-  int write_output_files() override;
+  int write_output_files_prefix(std::string const &prefix) override;
   int write_state_to_replicas() override;
-  void write_pmf();
+  void write_pmf(std::string const &pmf_prefix);
 
   class hill;
   typedef std::list<hill>::iterator hill_iter;

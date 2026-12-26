@@ -1740,14 +1740,6 @@ int colvarbias_meta::setup_output()
 {
   int error_code = COLVARS_OK;
 
-  output_prefix = cvmodule->output_prefix();
-  if (cvmodule->num_biases_feature(colvardeps::f_cvb_calc_pmf) > 1) {
-    // if this is not the only free energy integrator, append
-    // this bias's name, to distinguish it from the output of the other
-    // biases producing a .pmf file
-    output_prefix += ("."+this->name);
-  }
-
   if (comm == multiple_replicas) {
 
     auto const pwd = cvmodule->proxy->get_current_work_dir();
@@ -1918,13 +1910,14 @@ int colvarbias_meta::write_state_to_replicas()
 }
 
 
-int colvarbias_meta::write_output_files()
+int colvarbias_meta::write_output_files_prefix(std::string const &prefix)
 {
-  colvarbias_ti::write_output_files();
+  colvarbias_ti::write_output_files_prefix(prefix);
   if (dump_fes) {
-    write_pmf();
+    write_pmf(pmf_output_prefix(prefix));
   }
-  if (b_hills_traj) {
+  if (b_hills_traj && is_run_output_prefix(prefix)) {
+    // This file is appended: keep the buffer when writing once to another prefix
     std::ostream &hills_traj_os =
         cvmodule->proxy->output_stream(hills_traj_file_name(), "hills trajectory file");
     hills_traj_os << hills_traj_os_buf.str();
@@ -1937,7 +1930,7 @@ int colvarbias_meta::write_output_files()
 }
 
 
-void colvarbias_meta::write_pmf()
+void colvarbias_meta::write_pmf(std::string const &pmf_prefix)
 {
   colvarproxy *proxy = cvmodule->proxy;
   // allocate a new grid to store the pmf
@@ -1970,7 +1963,7 @@ void colvarbias_meta::write_pmf()
       pmf->multiply_constant(well_temper_scale);
     }
     {
-      std::string const fes_file_name(this->output_prefix +
+      std::string const fes_file_name(pmf_prefix +
                                       ((comm != single_replica) ? ".partial" : "") +
                                       (dump_fes_save ?
                                        "."+cvm::to_str(cvmodule->step_absolute()) : "") +
@@ -2007,7 +2000,7 @@ void colvarbias_meta::write_pmf()
       cvm::real const well_temper_scale = (bias_temperature + proxy->target_temperature()) / bias_temperature;
       pmf->multiply_constant(well_temper_scale);
     }
-    std::string const fes_file_name(this->output_prefix +
+    std::string const fes_file_name(pmf_prefix +
                                     (dump_fes_save ?
                                      "."+cvm::to_str(cvmodule->step_absolute()) : "") +
                                     ".pmf");

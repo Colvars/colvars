@@ -330,7 +330,7 @@ int colvarbias_abf::init(std::string const &conf)
                                          UI_upperboundary,
                                          UI_width,
                                          UI_krestr,                // force constant in eABF
-                                         output_prefix,              // the prefix of output files
+                                         cvmodule->output_prefix(),  // updated before each write
                                          UI_restart,                    // whether restart from a .count and a .grad file
                                          input_prefix,   // the prefixes of input files
                                          proxy->target_temperature());
@@ -454,15 +454,6 @@ int colvarbias_abf::update()
   // *********************************
 
 
-  // update the output prefix; TODO: move later to setup_output() function
-  if (cvmodule->num_biases_feature(colvardeps::f_cvb_calc_pmf) == 1) {
-    // This is the only bias computing PMFs
-    output_prefix = cvmodule->output_prefix();
-  } else {
-    output_prefix = cvmodule->output_prefix() + "." + this->name;
-  }
-
-
   // update UI estimator every step
   if (b_UI_estimator)
   {
@@ -473,7 +464,6 @@ int colvarbias_abf::update()
       x[i] = colvars[i]->actual_value();
       y[i] = colvars[i]->value();
     }
-    eabf_UI.update_output_filename(output_prefix);
     eabf_UI.update(cvmodule->step_absolute(), x, y);
   }
 
@@ -1058,8 +1048,12 @@ cvm::memory_stream & colvarbias_abf::read_state_data(cvm::memory_stream& is)
 }
 
 
-int colvarbias_abf::write_output_files()
+int colvarbias_abf::write_output_files_prefix(std::string const &prefix)
 {
+  std::string const output_prefix = pmf_output_prefix(prefix);
+  // History files are only appended with the prefix of the current run
+  bool const write_history = is_run_output_prefix(prefix);
+
   if (cvm::debug()) {
     cvmodule->log("ABF bias trying to write gradients and samples to disk");
   }
@@ -1085,7 +1079,7 @@ int colvarbias_abf::write_output_files()
   std::string master_prefix = (shared_on ? output_prefix + ".all" : output_prefix);
   write_gradients_samples(master_prefix);
 
-  if ((history_freq > 0) &&
+  if (write_history && (history_freq > 0) &&
       (!shared_on || cvmodule->proxy->replica_index() == 0) && // if shared, only on replica 0
       (cvmodule->step_absolute() % history_freq == 0) &&               // at requested frequency
       (cvmodule->step_absolute() != history_last_step)) {              // not twice the same timestep
@@ -1095,7 +1089,8 @@ int colvarbias_abf::write_output_files()
 
   if (b_UI_estimator) {
     eabf_UI.calc_pmf();
-    eabf_UI.write_files();
+    eabf_UI.update_output_filename(output_prefix);
+    eabf_UI.write_files(write_history);
   }
 
   return COLVARS_OK;

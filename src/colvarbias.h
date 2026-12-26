@@ -257,13 +257,22 @@ public:
   size_t output_freq;
 
   /// Write any output files that this bias may have (e.g. PMF files)
-  virtual int write_output_files()
+  int write_output_files();
+
+  /// \brief Write the output files of this bias using the given prefix
+  ///
+  /// If this is not the prefix of the current run (see is_run_output_prefix()), only files that
+  /// are complete at each write should be written, not those that are appended during the run
+  virtual int write_output_files_prefix(std::string const & /* prefix */)
   {
     return COLVARS_OK;
   }
 
-  /// Use this prefix for all output files
-  std::string output_prefix;
+  /// Whether this is the output prefix of the current run, and not one requested for a single write
+  bool is_run_output_prefix(std::string const &prefix) const;
+
+  /// Prefix for PMF-related files: includes the bias name if several biases compute PMFs
+  std::string pmf_output_prefix(std::string const &prefix) const;
 
   /// If this bias is communicating with other replicas through files, send it to them
   virtual int write_state_to_replicas()
@@ -365,7 +374,7 @@ public:
   virtual cvm::memory_stream & write_state_data(cvm::memory_stream &os);
   virtual std::istream & read_state_data(std::istream &is);
   virtual cvm::memory_stream & read_state_data(cvm::memory_stream &is);
-  virtual int write_output_files();
+  virtual int write_output_files_prefix(std::string const &prefix);
 
 protected:
 
