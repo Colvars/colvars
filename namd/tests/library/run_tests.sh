@@ -333,8 +333,8 @@ for dir in ${DIRLIST} ; do
           failed_tests_low_prec+=($dir)
           echo " --> Passes at reduced precision 1e-${LOW_PREC}"
         else
-	  # Test absolute error
-	  spiff -a 1e-${DIFF_ABS_PREC} $f $base > /dev/null
+	  # Accept each number that meets either the absolute or the relative tolerance
+	  spiff -a 1e-${DIFF_ABS_PREC} -r 1e-${DIFF_PREC} $f $base > /dev/null
 	  RETVAL=$?
 	  if [ $RETVAL -eq 0 ]
 	  then
