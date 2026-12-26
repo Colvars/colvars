@@ -940,6 +940,7 @@ This pair of functions is also used internally by Colvars to implement e.g.{} mu
 Other output files of a bias, such as free energy profiles or histograms, can be written at any time with the ``\texttt{writeoutput}'' function:
 \cvscriptexampleinputbias{writeoutput}{"snapshot"}{"metadynamics1"}
 \noindent{}As with \texttt{\cvscriptcmd{}~save} (\ref{sec:cv_command_loadsave}), the prefix is used only for this call and files that are appended during a simulation are not written.
+For a \texttt{metadynamics} bias, the PMF includes the hills added up to the last update of the grids (see \refkey{gridsUpdateFrequency}{metadynamics|gridsUpdateFrequency}).
 
 \ifdefined\cvscriptcmdapi{See \ref{sec:cvscript_cmdline_bias} for a complete list of scripting commands used to manage biases.}\fi
 
@@ -6761,6 +6762,19 @@ Default values are chosen to minimize such cost with no loss of accuracy.
     or \texttt{orientation}).  If \texttt{expandBoundaries} is defined
     in one of the colvars, grids are automatically expanded along the
     direction of that colvar.}
+
+\item %
+  \labelkey{metadynamics|gridsUpdateFrequency}
+  \keydef
+    {gridsUpdateFrequency}{%
+    \texttt{metadynamics}}{%
+    Frequency of projection of the hills onto the grids}{%
+    positive integer}{%
+    \texttt{newHillFrequency}}{%
+    When \texttt{useGrids} is \texttt{on}, this option sets the number of steps between updates of the grids.
+    Hills added since the last update are computed analytically.
+    PMF files are computed from the grids: if this number is larger than \texttt{newHillFrequency}, they may not include the most recent hills.
+    Setting \refkey{outputFreq}{colvarbias|outputFreq} to a multiple of \texttt{gridsUpdateFrequency} avoids this for the hills added by the current simulation.}
 
 \item %
   \keydef
