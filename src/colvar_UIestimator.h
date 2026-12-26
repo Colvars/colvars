@@ -599,8 +599,8 @@ namespace UIestimator {
             cvmodule->proxy->close_output_stream(internal_filename.c_str());
         }
 
-        // write output files
-        void write_files() {
+        // write output files; the history file is optional
+        void write_files(bool write_history = true) {
             std::string grad_filename = output_filename + ".UI.grad";
             std::string hist_filename = output_filename + ".UI.hist.grad";
             std::string count_filename = output_filename + ".UI.count";
@@ -614,8 +614,10 @@ namespace UIestimator {
 
             std::ostream &ofile = cvmodule->proxy->output_stream(grad_filename,
                                                             "gradient file");
-            std::ostream &ofile_hist = cvmodule->proxy->output_stream(hist_filename,
-                                                                 "gradient history file");
+            std::ostream no_output(nullptr); // discards everything
+            std::ostream &ofile_hist = write_history ?
+                cvmodule->proxy->output_stream(hist_filename, "gradient history file") :
+                no_output;
             std::ostream &ofile_count = cvmodule->proxy->output_stream(count_filename,
                                                                   "count file");
 

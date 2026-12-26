@@ -20,7 +20,7 @@ public:
   virtual ~colvarbias_reweightaMD();
   virtual int init(std::string const &conf) override;
   virtual int update() override;
-  virtual int write_output_files() override;
+  virtual int write_output_files_prefix(std::string const &prefix) override;
 
   /// @brief convert histogram to PMF by taking logarithm and multiplying
   ///        it with -1/beta

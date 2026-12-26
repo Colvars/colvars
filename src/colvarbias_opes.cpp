@@ -1732,8 +1732,8 @@ size_t colvarbias_opes::getMergeableKernel(const std::vector<cvm::real>& giver_c
   return min_k;
 }
 
-std::string const colvarbias_opes::traj_file_name(const std::string& suffix) const {
-  return std::string(cvmodule->output_prefix()+
+std::string const colvarbias_opes::traj_file_name(const std::string& prefix, const std::string& suffix) const {
+  return std::string(prefix+
                      ".colvars."+this->name+
                      ( (comm != single_replica) ?
                        ("."+replica_id) :
@@ -1741,11 +1741,11 @@ std::string const colvarbias_opes::traj_file_name(const std::string& suffix) con
                      suffix);
 }
 
-int colvarbias_opes::write_output_files() {
+int colvarbias_opes::write_buffered_files() {
   int error_code = COLVARS_OK;
   thread_local static bool firsttime = true;
   // Write the kernels
-  const std::string kernels_filename = traj_file_name(".kernels.dat");
+  const std::string kernels_filename = traj_file_name(cvmodule->output_prefix(), ".kernels.dat");
   std::ostream& os_kernels = cvmodule->proxy->output_stream(kernels_filename, "kernels file");
   const std::ios_base::fmtflags format_kernels = os_kernels.flags();
   if (firsttime) {
@@ -1786,7 +1786,7 @@ int colvarbias_opes::write_output_files() {
   m_kernels_output.clear();
 
   // Write the trajectory
-  const std::string traj_filename = traj_file_name(".misc.traj");
+  const std::string traj_filename = traj_file_name(cvmodule->output_prefix(), ".misc.traj");
   std::ostream& os_traj = cvmodule->proxy->output_stream(traj_filename, "trajectory of various OPES properties");
   const std::ios_base::fmtflags format_traj = os_traj.flags();
   if (firsttime) {
@@ -1818,22 +1818,30 @@ int colvarbias_opes::write_output_files() {
   m_traj_oss.str("");
   m_traj_oss.clear();
   if (firsttime) firsttime = false;
+  return error_code;
+}
+
+int colvarbias_opes::write_output_files_prefix(const std::string& prefix) {
+  int error_code = COLVARS_OK;
+  // Keep the buffers and history files unchanged when writing once to another prefix
+  const bool write_appended = is_run_output_prefix(prefix);
+  if (write_appended) error_code |= write_buffered_files();
   if (m_pmf_grid_on) {
     error_code |= computePMF();
-    const std::string pmf_filename = traj_file_name(".pmf");
+    const std::string pmf_filename = traj_file_name(prefix, ".pmf");
     error_code |= writePMF(m_pmf_grid, pmf_filename, false);
     if (comm == multiple_replicas && m_pmf_shared) {
       if (cvmodule->proxy->replica_index() == 0) {
-        const std::string global_pmf_filename = traj_file_name(".global.pmf");
+        const std::string global_pmf_filename = traj_file_name(prefix, ".global.pmf");
         error_code |= writePMF(m_global_pmf_grid, global_pmf_filename, false);
       }
     }
-    if (m_pmf_hist_freq > 0 && cvmodule->step_absolute() % m_pmf_hist_freq == 0) {
-      const std::string pmf_hist_filename = traj_file_name(".hist.pmf");
+    if (write_appended && m_pmf_hist_freq > 0 && cvmodule->step_absolute() % m_pmf_hist_freq == 0) {
+      const std::string pmf_hist_filename = traj_file_name(prefix, ".hist.pmf");
       error_code |= writePMF(m_pmf_grid, pmf_hist_filename, true);
       if (comm == multiple_replicas && m_pmf_shared) {
         if (cvmodule->proxy->replica_index() == 0) {
-          const std::string global_hist_pmf_filename = traj_file_name(".global.hist.pmf");
+          const std::string global_hist_pmf_filename = traj_file_name(prefix, ".global.hist.pmf");
           error_code |= writePMF(m_global_pmf_grid, global_hist_pmf_filename, true);
         }
       }
