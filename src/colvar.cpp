@@ -1826,7 +1826,11 @@ int colvar::collect_cvc_total_forces()
   int error_code = COLVARS_OK;
   if (is_enabled(f_cv_total_force_calc)) {
     ft.reset();
-    if (cvmodule->proxy->total_forces_valid()) {
+    // The force on an external parameter does not come from the atomic total forces,
+    // and is only missing at the first step of each run
+    if (cvmodule->proxy->total_forces_valid() ||
+        (is_enabled(f_cv_external) && cvmodule->step_relative() > 0 &&
+         !cvmodule->proxy->simulation_continuing())) {
       for (size_t i = 0; i < cvcs.size();  i++) {
         if (!cvcs[i]->is_enabled()) continue;
           if (cvmodule->debug())
@@ -2145,6 +2149,12 @@ void colvar::update_extended_Lagrangian()
 {
   if (cvm::debug()) {
     cvmodule->log("Updating extended-Lagrangian degree of freedom.\n");
+  }
+
+  if (x_ext.type() == colvarvalue::type_notset) {
+    // This colvar was defined during the current step (e.g. by a script) and
+    // has not been computed yet: start integrating at the next step
+    return;
   }
 
   if (prev_timestep > -1L) {
