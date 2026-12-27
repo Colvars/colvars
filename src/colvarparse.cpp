@@ -331,6 +331,12 @@ bool colvarparse::_get_keyval_vector_(std::string const &conf,
                      key_str+"\".\n", COLVARS_INPUT_ERROR);
         }
       }
+      std::string extra;
+      is.clear();
+      if (is >> extra) {
+        cvmodule->error("Error: too many values for \""+key_str+"\": expected "+
+                        cvm::to_str(values.size())+".\n", COLVARS_INPUT_ERROR);
+      }
     }
 
     mark_key_set_user< std::vector<TYPE> >(key_str, values, parse_mode);

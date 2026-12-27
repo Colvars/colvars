@@ -36,6 +36,25 @@ colvar {
     }
   }
 }
+
+colvar {
+  name p
+  distancePairs {
+    group1 {
+      atomNumbers 1 2
+    }
+    group2 {
+      atomNumbers 3 4
+    }
+  }
+}
+
+# Several values, including vectors of any length
+harmonic {
+  colvars p b p
+  centers (1.0, 2.0, 3.0, 4.0) 1.0 (1.0, 2.0, 3.0, 4.0)
+  forceConstant 1.0
+}
 )";
 
 struct test_case {
@@ -59,6 +78,32 @@ harmonic {
 abf {
   colvars b a
   maxForce 1.0
+}
+)" },
+  { "too many centers",
+    R"(
+harmonic {
+  colvars b
+  centers 1.0 2.0
+  forceConstant 1.0
+}
+)" },
+  { "too many target centers",
+    R"(
+harmonic {
+  colvars b
+  centers 1.0
+  forceConstant 1.0
+  targetCenters 1.0 2.0
+  targetNumSteps 2
+}
+)" },
+  { "center with too many vector elements",
+    R"(
+harmonic {
+  colvars p
+  centers (1.0, 2.0, 3.0, 4.0, 5.0)
+  forceConstant 1.0
 }
 )" },
   { "eigenvector with the wrong number of reference positions",
