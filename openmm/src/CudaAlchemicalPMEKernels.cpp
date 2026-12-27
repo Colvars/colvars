@@ -1,3 +1,9 @@
+// The PME kernels in this file (atom grid indices, charge spreading, reciprocal convolution and energy,
+// force interpolation) contain code from OpenMM, https://openmm.org (platforms/common/src/kernels/pme.cc), modified here
+// for charges that depend on lambda.
+// Portions copyright (c) Stanford University and the Authors of OpenMM. That code is distributed
+// under the GNU Lesser General Public License, version 3 or later: see COPYING.LESSER.
+
 #include "AlchemicalPMEKernels.h"
 
 #include "openmm/KernelFactory.h"

@@ -37,6 +37,7 @@ KERNEL void addForces(GLOBAL const real* RESTRICT forces,
 }
 )";
 
+// Follows the approach of CudaContext::reduceEnergy() in OpenMM (LGPL; copyright Stanford University and the Authors)
 const char* derivativeSumSource = R"(
 KERNEL void sumDerivatives(GLOBAL const mixed* RESTRICT buffer, GLOBAL mixed* RESTRICT sums,
                            int bufferSize, int numDerivatives) {
