@@ -306,7 +306,7 @@ public:
             (count < (v.size()-1) ? ((is >> sep) && (sep == ',')) : true) ) {
       if (++count == v.size()) break;
     }
-    if (count < v.size()) {
+    if (count < v.size() || !(is >> sep) || !(sep == ')')) {
       is.clear();
       is.seekg(start_pos, std::ios::beg);
       is.setstate(std::ios::failbit);
