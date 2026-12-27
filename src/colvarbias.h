@@ -78,8 +78,8 @@ public:
   /// (e.g. LAMMPS does not at the first step of a run)
   bool sampled_forces_valid() const;
 
-  /// Raise an error if the state being read contains total forces that were affected by other
-  /// biases, whereas this bias now samples system forces only because the default has changed
+  /// Raise an error if the state being read may contain total forces, whereas this bias now samples
+  /// system forces only because the default has changed
   int check_state_forces() const;
 
   /// Write to the log the type of force sampled for each variable, and the step it comes from

@@ -592,7 +592,6 @@ int main()
 
       for (auto const &method : methods) {
         std::string const bias = on(method.bias, "d"), both = bias + walls_d;
-        std::string const other_cv = not_set + standard("on") + bias + on(walls, "s");
         std::string const name = "restart, " + method.name + ", " + type + ": ";
         for (bool unformatted : {false, true}) {
           std::string const format = unformatted ? " (binary)" : "";
@@ -605,10 +604,10 @@ int main()
         }
         check(name + "old state accepted with subtractAppliedForce on",
               restart(false, set_on + both, set_on + both, old) == 0);
-        check(name + "old state accepted without other biases",
-              restart(false, not_set + bias, not_set + bias, old) == 0);
-        check(name + "old state accepted with a bias on another variable",
-              restart(false, other_cv, other_cv, old) == 0);
+        check(name + "old state without other biases rejected",
+              restart(false, not_set + bias, not_set + bias, old) == 1);
+        check(name + "old state rejected after removing the other bias",
+              restart(false, not_set + both, not_set + bias, old) == 1);
         check(name + "old state from a same-step engine",
               restart(true, not_set + both, not_set + both, old) == (extended ? 1 : 0));
       }
