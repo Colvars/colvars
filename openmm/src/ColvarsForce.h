@@ -4,6 +4,7 @@
 #include "openmm/Context.h"
 #include "openmm/Force.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -63,10 +64,22 @@ public:
 
     const std::string& getUnitSystem() const;
 
-    int getNumParticleCharges() const;
+    /// Set the charges of all particles, in elementary charges, for variables that use them (e.g. dipoleMagnitude).
+    ///
+    /// This is optional: by default, Colvars uses the charges of NonbondedForce, read when the Context is created.
+    /// Replaces all charges set previously. An empty list restores the default.
+    void setParticleCharges(const std::vector<double>& charges);
+    /// Charges given to setParticleCharges(); empty by default
+    const std::vector<double>& getParticleCharges() const;
+    /// Set the charge of one particle, without changing the others. For special cases, such as modified
+    /// topologies: prefer the default charges, or setParticleCharges().
+    void setParticleCharge(int particleIndex, double charge);
+    /// Has the charge of this particle been set by either function?
+    bool hasParticleCharge(int particleIndex) const;
+    /// Charge set by either function; it is an error if there is none
     double getParticleCharge(int particleIndex) const;
-    void setParticleCharge(int particleIndex, double chargeElementary);
-    void setParticleCharges(const std::vector<double>& chargesElementary);
+    /// Check that the charges set by the user match the number of particles; called when the Context is created
+    void validateParticleCharges(int numParticles) const;
 
     bool usesPeriodicBoundaryConditions() const override;
     void setUsesPeriodicBoundaryConditions(bool usesPbc);
@@ -94,6 +107,7 @@ private:
     int randomSeed_;
     int restartFrequency_;
     std::vector<double> particleCharges_;
+    std::map<int, double> singleParticleCharges_;
 };
 
 } // namespace ColvarsPlugin

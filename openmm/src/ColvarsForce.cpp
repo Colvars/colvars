@@ -149,41 +149,59 @@ const std::string& ColvarsForce::getUnitSystem() const
     return unitSystem;
 }
 
-int ColvarsForce::getNumParticleCharges() const
+void ColvarsForce::setParticleCharges(const std::vector<double>& charges)
 {
-    return static_cast<int>(particleCharges_.size());
-}
-
-double ColvarsForce::getParticleCharge(int particleIndex) const
-{
-    if (particleIndex < 0 || particleIndex >= static_cast<int>(particleCharges_.size())) {
-        return 0.0;
-    }
-    return particleCharges_[particleIndex];
-}
-
-void ColvarsForce::setParticleCharge(int particleIndex, double chargeElementary)
-{
-    if (particleIndex < 0) {
-        throw OpenMMException("particleIndex must be non-negative");
-    }
-    if (!std::isfinite(chargeElementary)) {
-        throw OpenMMException("chargeElementary must be finite");
-    }
-    if (particleIndex >= static_cast<int>(particleCharges_.size())) {
-        particleCharges_.resize(static_cast<size_t>(particleIndex) + 1, 0.0);
-    }
-    particleCharges_[particleIndex] = chargeElementary;
-}
-
-void ColvarsForce::setParticleCharges(const std::vector<double>& chargesElementary)
-{
-    for (double charge : chargesElementary) {
+    for (double charge : charges) {
         if (!std::isfinite(charge)) {
             throw OpenMMException("particle charges must be finite");
         }
     }
-    particleCharges_ = chargesElementary;
+    particleCharges_ = charges;
+    singleParticleCharges_.clear();
+}
+
+const std::vector<double>& ColvarsForce::getParticleCharges() const
+{
+    return particleCharges_;
+}
+
+void ColvarsForce::setParticleCharge(int particleIndex, double charge)
+{
+    if (particleIndex < 0) {
+        throw OpenMMException("particleIndex must be non-negative");
+    }
+    if (!std::isfinite(charge)) {
+        throw OpenMMException("particle charges must be finite");
+    }
+    singleParticleCharges_[particleIndex] = charge;
+}
+
+bool ColvarsForce::hasParticleCharge(int particleIndex) const
+{
+    return singleParticleCharges_.count(particleIndex) > 0 ||
+        (particleIndex >= 0 && particleIndex < static_cast<int>(particleCharges_.size()));
+}
+
+double ColvarsForce::getParticleCharge(int particleIndex) const
+{
+    if (!hasParticleCharge(particleIndex)) {
+        throw OpenMMException("The charge of particle " + std::to_string(particleIndex) + " has not been set");
+    }
+    const auto found = singleParticleCharges_.find(particleIndex);
+    return found != singleParticleCharges_.end() ? found->second : particleCharges_[particleIndex];
+}
+
+void ColvarsForce::validateParticleCharges(int numParticles) const
+{
+    if (!particleCharges_.empty() && particleCharges_.size() != static_cast<size_t>(numParticles)) {
+        throw OpenMMException("setParticleCharges() was given " + std::to_string(particleCharges_.size()) +
+                              " charges, but the System has " + std::to_string(numParticles) + " particles");
+    }
+    if (!singleParticleCharges_.empty() && singleParticleCharges_.rbegin()->first >= numParticles) {
+        throw OpenMMException("setParticleCharge() was called for particle " +
+                              std::to_string(singleParticleCharges_.rbegin()->first) + ", but the System has " +
+                              std::to_string(numParticles) + " particles");
+    }
 }
 
 bool ColvarsForce::usesPeriodicBoundaryConditions() const

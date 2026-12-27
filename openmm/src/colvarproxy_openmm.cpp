@@ -552,6 +552,7 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, ContextImpl& c
         add_config("config", owner_.getConfig());
     }
 
+    initializeCharges();
     initializeColvars();
     initializeParameterDerivatives(context);
     readDerivatives_ = [&context](std::map<std::string, double>& derivatives) {
@@ -572,12 +573,106 @@ colvarproxy_openmm::~colvarproxy_openmm()
     close_output_streams();
 }
 
+void colvarproxy_openmm::initializeCharges()
+{
+    const int numParticles = system_.getNumParticles();
+    owner_.validateParticleCharges(numParticles);
+
+    std::vector<const NonbondedForce*> nonbondedForces;
+    std::vector<const AlchemicalPMEForce*> alchemicalForces;
+    for (int i = 0; i < system_.getNumForces(); ++i) {
+        if (const auto* nonbonded = dynamic_cast<const NonbondedForce*>(&system_.getForce(i))) {
+            nonbondedForces.push_back(nonbonded);
+        } else if (const auto* alchemical = dynamic_cast<const AlchemicalPMEForce*>(&system_.getForce(i))) {
+            alchemicalForces.push_back(alchemical);
+        }
+    }
+
+    charges_.assign(numParticles, 0.0);
+    std::vector<bool> found(numParticles, false);
+    const auto addCharge = [&](int particle, double charge) {
+        if (found[particle] && charge != charges_[particle]) {
+            unknownCharges_[particle] = "has different charges in several forces";
+        }
+        found[particle] = true;
+        charges_[particle] = charge;
+    };
+    double charge = 0.0, otherCharge = 0.0, sigma = 0.0, epsilon = 0.0;
+    if (!alchemicalForces.empty()) {
+        // This force replaces the electrostatics of NonbondedForce, where openmm_fep sets charges to zero
+        for (const AlchemicalPMEForce* force : alchemicalForces) {
+            for (int i = 0; i < std::min(force->getNumParticles(), numParticles); ++i) {
+                double otherSigma = 0.0, otherEpsilon = 0.0;
+                force->getParticleParameters(i, charge, otherCharge, sigma, otherSigma, epsilon, otherEpsilon);
+                addCharge(i, charge);
+                if (charge != otherCharge) {
+                    unknownCharges_[i] = "has a charge that depends on " + force->getLambdaParameterName();
+                }
+            }
+        }
+    } else {
+        for (const NonbondedForce* force : nonbondedForces) {
+            for (int i = 0; i < std::min(force->getNumParticles(), numParticles); ++i) {
+                force->getParticleParameters(i, charge, sigma, epsilon);
+                addCharge(i, charge);
+            }
+            for (int i = 0; i < force->getNumParticleParameterOffsets(); ++i) {
+                std::string parameter;
+                int particle = 0;
+                force->getParticleParameterOffset(i, parameter, particle, charge, sigma, epsilon);
+                if (charge != 0.0) {
+                    unknownCharges_[particle] = "has a charge that depends on " + parameter;
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < numParticles; ++i) {
+        if (owner_.hasParticleCharge(i)) {
+            charges_[i] = owner_.getParticleCharge(i);
+            unknownCharges_.erase(i);
+        } else if (!found[i]) {
+            unknownCharges_[i] = "has no charge, because the System contains no NonbondedForce";
+        }
+    }
+    updated_masses_ = updated_charges_ = true;
+}
+
+int colvarproxy_openmm::checkCharges()
+{
+    if (unknownCharges_.empty()) {
+        return COLVARS_OK;
+    }
+    for (const colvar* cv : *cvmodule->variables()) {
+        for (const auto& component : cv->get_cvcs()) {
+            // Includes the groups of components used by this one, e.g. in linearCombination
+            for (const colvardeps* child : component->get_children()) {
+                const auto* group = dynamic_cast<const cvm::atom_group*>(child);
+                if (group == nullptr || !group->is_enabled(colvardeps::f_ag_charges)) {
+                    continue;
+                }
+                for (const int atomId : group->ids()) {
+                    const auto unknown = unknownCharges_.find(atomId);
+                    if (unknown != unknownCharges_.end()) {
+                        return cvmodule->error("Error: variable \"" + cv->name + "\" uses the charges of its atoms, but atom number " +
+                                                   std::to_string(atomId + 1) + " " + unknown->second +
+                                                   ". Set charges with ColvarsForce.setParticleCharges().\n",
+                                               COLVARS_INPUT_ERROR);
+                    }
+                }
+            }
+        }
+    }
+    return COLVARS_OK;
+}
+
 void colvarproxy_openmm::initializeColvars()
 {
     // Stop at the first operation that fails: the next ones could only report its consequences
     throwOnError(set_unit_system(owner_.getUnitSystem(), false));
     throwOnError(set_target_temperature(owner_.getTargetTemperature()));
     throwOnError(parse_module_config());
+    throwOnError(checkCharges());
     throwOnError(setup());
     throwOnError(cvmodule->setup_input());
     throwOnError(cvmodule->setup_output());
@@ -616,9 +711,8 @@ int colvarproxy_openmm::init_atom(int atomNumber)
     }
 
     const int proxyIndex = add_atom_slot(atomId);
-    // Update mass and charge from OpenMM system
     atoms_masses[proxyIndex] = system_.getParticleMass(atomId);
-    atoms_charges[proxyIndex] = owner_.getParticleCharge(atomId);
+    atoms_charges[proxyIndex] = charges_[atomId];
 
     return proxyIndex;
 }

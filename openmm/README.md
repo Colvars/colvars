@@ -385,6 +385,25 @@ To construct a force from an in-memory configuration:
 auto colvars = ColvarsPlugin::ColvarsForce::fromConfigString(configText, "colvars");
 ```
 
+### Charges
+
+Variables based on dipoles (`dipoleMagnitude`, `dipoleAngle`) use the charges of
+`NonbondedForce`, read when the `Context` is created. Later changes, e.g. with
+`updateParametersInContext()`, are ignored. To use other charges, set those of
+all particles, in elementary charges:
+
+```python
+colvars.setParticleCharges(charges)
+```
+
+This is necessary if a variable uses atoms whose charge is not defined: there is
+no `NonbondedForce` in the `System` (one used within a `CustomCVForce` does not
+count), several of them have different charges, or the charge depends on a
+parameter such as `alchLambda`. These cases raise an error.
+
+`setParticleCharge(index, charge)` changes the charge of a single particle, e.g.
+in a modified topology; other particles keep their charges.
+
 ### Engine parameters
 
 Colvars variables can follow or drive the global parameters of the OpenMM

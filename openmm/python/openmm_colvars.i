@@ -18,6 +18,19 @@ try:
     import openmm as _openmm_colvars_openmm
 except Exception:
     _openmm_colvars_openmm = None
+
+
+def _openmm_colvars_charge(value):
+    """Charge in elementary charges, from a number or a quantity with units"""
+    unit = _openmm_colvars_openmm.unit
+    return value.value_in_unit(unit.elementary_charge) if unit.is_quantity(value) else value
+%}
+
+%pythonprepend ColvarsPlugin::ColvarsForce::setParticleCharge(int, double) %{
+    charge = _openmm_colvars_charge(charge)
+%}
+%pythonprepend ColvarsPlugin::ColvarsForce::setParticleCharges(const std::vector<double>&) %{
+    charges = [_openmm_colvars_charge(charge) for charge in _openmm_colvars_charge(charges)]
 %}
 
 %include "std_string.i"
@@ -173,10 +186,11 @@ public:
 
     const std::string& getUnitSystem() const;
 
-    int getNumParticleCharges() const;
+    void setParticleCharges(const std::vector<double>& charges);
+    const std::vector<double>& getParticleCharges() const;
+    void setParticleCharge(int particleIndex, double charge);
+    bool hasParticleCharge(int particleIndex) const;
     double getParticleCharge(int particleIndex) const;
-    void setParticleCharge(int particleIndex, double chargeElementary);
-    void setParticleCharges(const std::vector<double>& chargesElementary);
 
     bool usesPeriodicBoundaryConditions() const;
     void setUsesPeriodicBoundaryConditions(bool usesPbc);
