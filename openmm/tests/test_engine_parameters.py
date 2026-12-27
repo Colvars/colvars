@@ -59,6 +59,10 @@ class TestEngineParameters(unittest.TestCase):
             system.addForce(force)
         self.colvars = ColvarsForce.fromConfigString(HEADER + config, self.prefix)
         self.colvars.setTargetTemperature(300)
+        # Without fixed seeds, a driven parameter can end close to its initial value by chance
+        self.colvars.setRandomSeed(1)
+        if hasattr(integrator, "setRandomNumberSeed"):
+            integrator.setRandomNumberSeed(1)
         self.colvars.setForceGroup(group)
         if restart:
             self.colvars.setRestartInputPrefix(restart)
