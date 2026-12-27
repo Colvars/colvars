@@ -1164,7 +1164,14 @@ public:
   /// Whether the parent colvar must use reflecting boundaries when driving the parameter
   inline bool requires_reflecting_boundaries() const
   {
-    return require_reflecting_engine_boundaries;
+    return require_reflecting_engine_boundaries || requires_user_boundaries();
+  }
+
+  /// \brief Whether the user must define both boundaries when driving the parameter: a
+  /// temperature scaling factor must be bounded, and here the engine does not define its range
+  inline bool requires_user_boundaries() const
+  {
+    return param_name == "temperatureScaling" && !has_engine_boundaries;
   }
 
   void calc_value() override;
@@ -1193,6 +1200,11 @@ public:
   alch_Flambda(colvarmodule* cvmodule_in);
   ~alch_Flambda() override {}
   int init(std::string const &conf) override;
+  /// Name of the parameter in the engine
+  inline std::string const &get_param_name() const
+  {
+    return param_name;
+  }
   void calc_value() override;
   void calc_gradients() override;
   void apply_force(colvarvalue const &force) override;

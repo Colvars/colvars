@@ -793,6 +793,13 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
 
     auto const *param = is_enabled(f_cv_external) ?
       dynamic_cast<colvar::external_parameter const *>(cvcs[0].get()) : nullptr;
+    if (param && param->requires_user_boundaries() &&
+        !(is_enabled(f_cv_lower_boundary) && is_enabled(f_cv_upper_boundary) &&
+          lower_boundary.real_value > 0.0)) {
+      return cvmodule->error("Error: driving " + param->get_param_name() +
+                             " requires lowerBoundary and upperBoundary, both positive.\n",
+                             COLVARS_INPUT_ERROR);
+    }
     bool const reflect_required = param && param->requires_reflecting_boundaries();
     bool reflect_lower = reflect_required;
     bool reflect_upper = reflect_required;
@@ -1060,7 +1067,10 @@ void colvar::do_feature_side_effects(int id)
 {
   switch (id) {
     case f_cv_total_force_calc:
-      cvmodule->request_total_force();
+      // The force on an external parameter is an energy derivative: atomic forces are not needed
+      if (!is_enabled(f_cv_external)) {
+        cvmodule->request_total_force();
+      }
       break;
     case f_cv_collect_atom_ids:
       // Needed for getting gradients vias collect_gradients
@@ -1777,10 +1787,16 @@ int colvar::collect_cvc_gradients()
 }
 
 
+bool colvar::total_forces_valid() const
+{
+  return is_enabled(f_cv_external) || cvmodule->proxy->total_forces_valid();
+}
+
+
 int colvar::calc_cvc_total_force(int first_cvc, size_t num_cvcs)
 {
   int error_code = COLVARS_OK;
-  if (!cvmodule->proxy->total_forces_valid()) {
+  if (!total_forces_valid()) {
     // This is not a step when valid total forces are available
     return error_code;
   }
@@ -1838,7 +1854,7 @@ int colvar::collect_cvc_total_forces()
   int error_code = COLVARS_OK;
   if (is_enabled(f_cv_total_force_calc)) {
     ft.reset();
-    if (cvmodule->proxy->total_forces_valid()) {
+    if (total_forces_valid()) {
       for (size_t i = 0; i < cvcs.size();  i++) {
         if (!cvcs[i]->is_enabled()) continue;
           if (cvmodule->debug())

@@ -322,6 +322,9 @@ public:
   int calc_cvc_gradients(int first, size_t num_cvcs);
   /// \brief Same as \link colvar::calc_cvc_values \endlink but for total forces
   int calc_cvc_total_force(int first, size_t num_cvcs);
+  /// \brief Whether total forces are available at this step (always true for a parameter
+  /// controlled by the engine: its force is an energy derivative, not a projection of atomic forces)
+  bool total_forces_valid() const;
   /// \brief Same as \link colvar::calc_cvc_values \endlink but for Jacobian derivatives/forces
   int calc_cvc_Jacobians(int first, size_t num_cvcs);
 
