@@ -33,8 +33,8 @@ bond.addBond(
 )
 system.addForce(bond)
 
-# Colvars atomNumbers are one-based. Colvars length values use angstroms, so
-# this 3.0 angstrom restraint corresponds to the 0.30 nm OpenMM bond length.
+# Colvars atomNumbers are one-based. Colvars uses OpenMM's units (nm, kJ/mol):
+# this restraint is centered on the OpenMM bond length, 0.3 nm.
 colvars_config = """
 colvarsTrajFrequency 100
 
@@ -50,7 +50,7 @@ colvar {
 harmonic {
   name restrain_d12
   colvars d12
-  centers 3.0
+  centers 0.3
   forceConstant 1.0
 }
 """
