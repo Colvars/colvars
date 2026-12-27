@@ -274,6 +274,7 @@ class TestEngineParameters(unittest.TestCase):
                 colvars.setForceGroup(1)
                 system.addForce(colvars)
                 integrator = TemperatureScalingIntegrator(0.001, 300, 20, alpha)
+                integrator.setRandomNumberSeed(1)  # The mean varies by 1.25% (standard deviation) between seeds
                 context = mm.Context(system, integrator, mm.Platform.getPlatformByName(platform))
                 context.setPositions([mm.Vec3(0, 0, 0)] * particles)
                 integrator.step(300)
