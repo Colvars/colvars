@@ -49,7 +49,7 @@ except Exception:
 #include <exception>
 #include "AlchemicalPMEForce.h"
 #include "ColvarsForce.h"
-#include "ColvarsTABFIntegrator.h"
+#include "TemperatureScalingIntegrator.h"
 
 static void OpenMMColvars_SetPythonException(const char* message) {
     PyObject* module = PyImport_ImportModule("openmm");
@@ -113,8 +113,6 @@ public:
 
     const std::string& getLambdaParameterName() const;
     void setLambdaParameterName(const std::string& name);
-    const std::string& getLambdaDerivativeParameterName() const;
-    void setLambdaDerivativeParameterName(const std::string& name);
     double getElectrostaticLambdaStart() const;
     void setElectrostaticLambdaStart(double lambdaStart);
 
@@ -145,12 +143,10 @@ public:
 
     explicit ColvarsForce(const std::string& configFile);
     ColvarsForce(const std::string& configFile,
-                 const std::string& outputPrefix,
-                 const std::string& lambdaParameterName = "lambda");
+                 const std::string& outputPrefix);
 
     static ColvarsForce fromConfigString(const std::string& configString,
-                                         const std::string& outputPrefix,
-                                         const std::string& lambdaParameterName = "lambda");
+                                         const std::string& outputPrefix);
 
     ConfigSource getConfigSource() const;
     const std::string& getConfig() const;
@@ -168,24 +164,6 @@ public:
 
     int getRestartFrequency() const;
     void setRestartFrequency(int restartFrequency);
-
-    const std::string& getLambdaParameterName() const;
-    void setLambdaParameterName(const std::string& lambdaParameterName);
-
-    const std::string& getLambdaDerivativeParameterName() const;
-    void setLambdaDerivativeParameterName(const std::string& derivativeParameterName);
-
-    const std::string& getTabfAlphaParameterName() const;
-    void setTabfAlphaParameterName(const std::string& alphaParameterName);
-    const std::string& getTabfAlphaDerivativeParameterName() const;
-    void setTabfAlphaDerivativeParameterName(const std::string& derivativeParameterName);
-    bool getTabfEnabled() const;
-    void setTabfEnabled(bool enabled);
-    bool getScaleLambdaDerivativeByTabfAlpha() const;
-    void setScaleLambdaDerivativeByTabfAlpha(bool enabled);
-
-    bool getAlchemyEnabled() const;
-    void setAlchemyEnabled(bool enabled);
 
     double getTargetTemperature() const;
     void setTargetTemperature(double temperatureK);
@@ -208,21 +186,18 @@ public:
     void finishRun(OpenMM::Context& context) const;
 };
 
-class ColvarsTABFIntegrator : public OpenMM::CustomIntegrator {
+class TemperatureScalingIntegrator : public OpenMM::CustomIntegrator {
 public:
-    ColvarsTABFIntegrator(double stepSize,
-                          double temperature,
-                          double frictionCoeff,
-                          double initialAlpha = 1.0,
-                          int physicalForceGroup = 0,
-                          int colvarsForceGroup = 1,
-                          const std::string& alphaVariableName = "tabf_alpha",
-                          const std::string& alphaDerivativeVariableName = "tabf_dE_dalpha");
+    TemperatureScalingIntegrator(double stepSize,
+                                 double temperature,
+                                 double frictionCoeff,
+                                 double initialFactor = 1.0,
+                                 int physicalForceGroup = 0,
+                                 int colvarsForceGroup = 1);
 
+    double getInitialFactor() const;
     int getPhysicalForceGroup() const;
     int getColvarsForceGroup() const;
-    const std::string& getAlphaVariableName() const;
-    const std::string& getAlphaDerivativeVariableName() const;
 };
 
 } // namespace ColvarsPlugin

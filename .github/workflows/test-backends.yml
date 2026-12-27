@@ -216,6 +216,13 @@ jobs:
           pixi run --manifest-path openmm/pixi.toml \
             python openmm/tests/test_force_evaluations.py -v
 
+      - name: Check OpenMM parameters followed or driven by Colvars
+        env:
+          OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_engine_parameters.py -v
+
       - name: Check OpenMM ABF force snapshots
         env:
           OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU

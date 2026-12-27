@@ -553,49 +553,6 @@ private:
     const AlchemicalPMEForce& force_;
 };
 
-class AlchemicalPMEDerivativeParameterMirror final : public ComputeContext::ForcePostComputation {
-public:
-    AlchemicalPMEDerivativeParameterMirror(ContextImpl& context,
-                                           const AlchemicalPMEForce& force)
-        : context_(context),
-          lambdaParameterName_(force.getLambdaParameterName()),
-          derivativeParameterName_(force.getLambdaDerivativeParameterName()),
-          forceGroupFlag_(std::uint32_t{1} << static_cast<unsigned>(force.getForceGroup()))
-    {
-    }
-
-    double computeForceAndEnergy(bool includeForces,
-                                 bool includeEnergy,
-                                 int groups) override
-    {
-        (void) includeForces;
-        (void) includeEnergy;
-        if ((static_cast<std::uint32_t>(groups) & forceGroupFlag_) == 0) {
-            return 0.0;
-        }
-
-        auto& parameters = const_cast<std::map<std::string, double>&>(context_.getParameters());
-        auto derivativeParameter = parameters.find(derivativeParameterName_);
-        if (derivativeParameter == parameters.end()) {
-            return 0.0;
-        }
-
-        std::map<std::string, double> derivatives;
-        context_.getEnergyParameterDerivatives(derivatives);
-        const auto derivative = derivatives.find(lambdaParameterName_);
-        if (derivative != derivatives.end()) {
-            derivativeParameter->second = derivative->second;
-        }
-        return 0.0;
-    }
-
-private:
-    ContextImpl& context_;
-    std::string lambdaParameterName_;
-    std::string derivativeParameterName_;
-    std::uint32_t forceGroupFlag_;
-};
-
 class CudaCalcAlchemicalPMEForceKernel final : public CalcAlchemicalPMEForceKernel {
 public:
     CudaCalcAlchemicalPMEForceKernel(std::string name, const Platform& platform)
@@ -644,7 +601,6 @@ public:
         cu_ = data->contexts[0];
         cu_->setAsCurrent();
         cu_->addForce(new AlchemicalPMEForceInfo(force));
-        cu_->addPostComputation(new AlchemicalPMEDerivativeParameterMirror(context, force));
         cu_->addEnergyParameterDerivative(force.getLambdaParameterName());
         lambdaGlobalParamIndex_ = cu_->registerGlobalParam(force.getLambdaParameterName());
         const auto& derivativeNames = cu_->getEnergyParamDerivNames();

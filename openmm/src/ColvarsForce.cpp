@@ -20,25 +20,17 @@ void validate_nonempty(const std::string& value, const std::string& name)
 } // namespace
 
 ColvarsForce::ColvarsForce(const std::string& configFile)
-    : ColvarsForce(configFile, "colvars", "lambda")
+    : ColvarsForce(configFile, "colvars")
 {
 }
 
 ColvarsForce::ColvarsForce(const std::string& configFile,
-                           const std::string& outputPrefix,
-                           const std::string& lambdaParameterName)
+                           const std::string& outputPrefix)
     : configSource_(ConfigSource::File),
       config_(configFile),
       outputPrefix_(outputPrefix),
       restartOutputPrefix_(outputPrefix),
       restartInputPrefix_(),
-      lambdaParameterName_(lambdaParameterName),
-      lambdaDerivativeParameterName_("dE_dlambda"),
-      tabfAlphaParameterName_("tabf_alpha"),
-      tabfAlphaDerivativeParameterName_("tabf_dE_dalpha"),
-      alchemyEnabled_(true),
-      tabfEnabled_(false),
-      scaleLambdaDerivativeByTabfAlpha_(false),
       pbcMode_(PbcMode::Auto),
       targetTemperatureK_(300.0),
       randomSeed_(0),
@@ -46,14 +38,12 @@ ColvarsForce::ColvarsForce(const std::string& configFile,
 {
     validate_nonempty(config_, "configFile");
     validate_nonempty(outputPrefix_, "outputPrefix");
-    validate_nonempty(lambdaParameterName_, "lambdaParameterName");
 }
 
 ColvarsForce ColvarsForce::fromConfigString(const std::string& configString,
-                                            const std::string& outputPrefix,
-                                            const std::string& lambdaParameterName)
+                                            const std::string& outputPrefix)
 {
-    ColvarsForce force("unused.colvars", outputPrefix, lambdaParameterName);
+    ColvarsForce force("unused.colvars", outputPrefix);
     force.setConfigString(configString);
     return force;
 }
@@ -125,80 +115,6 @@ void ColvarsForce::setRestartFrequency(int restartFrequency)
         throw OpenMMException("restartFrequency must be non-negative");
     }
     restartFrequency_ = restartFrequency;
-}
-
-const std::string& ColvarsForce::getLambdaParameterName() const
-{
-    return lambdaParameterName_;
-}
-
-void ColvarsForce::setLambdaParameterName(const std::string& lambdaParameterName)
-{
-    validate_nonempty(lambdaParameterName, "lambdaParameterName");
-    lambdaParameterName_ = lambdaParameterName;
-}
-
-const std::string& ColvarsForce::getLambdaDerivativeParameterName() const
-{
-    return lambdaDerivativeParameterName_;
-}
-
-void ColvarsForce::setLambdaDerivativeParameterName(const std::string& derivativeParameterName)
-{
-    validate_nonempty(derivativeParameterName, "derivativeParameterName");
-    lambdaDerivativeParameterName_ = derivativeParameterName;
-}
-
-const std::string& ColvarsForce::getTabfAlphaParameterName() const
-{
-    return tabfAlphaParameterName_;
-}
-
-void ColvarsForce::setTabfAlphaParameterName(const std::string& alphaParameterName)
-{
-    validate_nonempty(alphaParameterName, "alphaParameterName");
-    tabfAlphaParameterName_ = alphaParameterName;
-}
-
-const std::string& ColvarsForce::getTabfAlphaDerivativeParameterName() const
-{
-    return tabfAlphaDerivativeParameterName_;
-}
-
-void ColvarsForce::setTabfAlphaDerivativeParameterName(const std::string& derivativeParameterName)
-{
-    validate_nonempty(derivativeParameterName, "derivativeParameterName");
-    tabfAlphaDerivativeParameterName_ = derivativeParameterName;
-}
-
-bool ColvarsForce::getTabfEnabled() const
-{
-    return tabfEnabled_;
-}
-
-void ColvarsForce::setTabfEnabled(bool enabled)
-{
-    tabfEnabled_ = enabled;
-}
-
-bool ColvarsForce::getScaleLambdaDerivativeByTabfAlpha() const
-{
-    return scaleLambdaDerivativeByTabfAlpha_;
-}
-
-void ColvarsForce::setScaleLambdaDerivativeByTabfAlpha(bool enabled)
-{
-    scaleLambdaDerivativeByTabfAlpha_ = enabled;
-}
-
-bool ColvarsForce::getAlchemyEnabled() const
-{
-    return alchemyEnabled_;
-}
-
-void ColvarsForce::setAlchemyEnabled(bool enabled)
-{
-    alchemyEnabled_ = enabled;
 }
 
 double ColvarsForce::getTargetTemperature() const

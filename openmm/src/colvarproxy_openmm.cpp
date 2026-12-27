@@ -1,8 +1,21 @@
 #include "colvarproxy_openmm.h"
+#include "AlchemicalPMEForce.h"
+#include "TemperatureScalingIntegrator.h"
 
 #include "openmm/CompoundIntegrator.h"
 #include "openmm/Context.h"
+#include "openmm/CustomAngleForce.h"
+#include "openmm/CustomBondForce.h"
+#include "openmm/CustomCentroidBondForce.h"
+#include "openmm/CustomCompoundBondForce.h"
+#include "openmm/CustomCVForce.h"
+#include "openmm/CustomExternalForce.h"
+#include "openmm/CustomGBForce.h"
+#include "openmm/CustomHbondForce.h"
 #include "openmm/CustomIntegrator.h"
+#include "openmm/CustomManyParticleForce.h"
+#include "openmm/CustomNonbondedForce.h"
+#include "openmm/CustomTorsionForce.h"
 #include "openmm/Force.h"
 #include "openmm/AndersenThermostat.h"
 #include "openmm/CMMotionRemover.h"
@@ -17,13 +30,16 @@
 #include "openmm/VariableLangevinIntegrator.h"
 #include "openmm/VariableVerletIntegrator.h"
 #include "openmm/internal/ContextImpl.h"
+#include "openmm/internal/ForceImpl.h"
 #include "ReferenceVirtualSites.h"
 #ifdef OPENMM_COLVARS_HAVE_CPU_FORCE_BUFFERS
 #include "CpuPlatform.h"
 #endif
 
 #include "colvaratoms.h"
+#include "colvar.h"
 #include "colvarbias.h"
+#include "colvarcomp.h"
 #include "colvarmodule.h"
 #include "colvarproxy_openmm_version.h"
 
@@ -313,7 +329,8 @@ bool config_has_geometrical_eabf(const std::string& configText)
         ++unnamedColvarIndex;
 
         const bool extended = token_value_is_on(block, "extendedlagrangian");
-        const bool external = contains_token(block, "alchlambda") || contains_token(block, "tabfalpha");
+        const bool external = contains_token(block, "alchlambda") ||
+            contains_token(block, "temperaturescaling") || contains_token(block, "externalparameter");
         if (extended && !external) {
             geometricalExtendedColvars.insert(name);
         }
@@ -345,37 +362,6 @@ std::string owner_config_text(const ColvarsForce& owner)
     std::ostringstream buffer;
     buffer << configFile.rdbuf();
     return buffer.str();
-}
-
-bool config_tabf_alpha_boundaries(const std::string& configText,
-                                  cvm::real& lower,
-                                  cvm::real& upper)
-{
-    const auto tokens = tokenize_colvars_config(strip_colvars_comments(configText));
-    for (const auto& block : top_level_blocks(tokens, "colvar")) {
-        if (!contains_token(block, "tabfalpha")) {
-            continue;
-        }
-        const std::string lowerText = token_value_after(block, "lowerboundary");
-        const std::string upperText = token_value_after(block, "upperboundary");
-        if (lowerText.empty() || upperText.empty()) {
-            return false;
-        }
-        try {
-            const double parsedLower = std::stod(lowerText);
-            const double parsedUpper = std::stod(upperText);
-            if (!std::isfinite(parsedLower) || !std::isfinite(parsedUpper) ||
-                parsedLower >= parsedUpper) {
-                return false;
-            }
-            lower = static_cast<cvm::real>(parsedLower);
-            upper = static_cast<cvm::real>(parsedUpper);
-            return true;
-        } catch (const std::exception&) {
-            return false;
-        }
-    }
-    return false;
 }
 
 bool is_monte_carlo_barostat(const Force& force)
@@ -529,10 +515,10 @@ private:
 
 } // namespace
 
-colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& system)
+colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, ContextImpl& context)
     : owner_(owner),
-      system_(system),
-      currentContext_(nullptr),
+      system_(context.getSystem()),
+      currentContext_(&context),
       biasEnergy_(0.0),
       isInitialized_(false),
       autoPbcResolved_(false),
@@ -542,20 +528,15 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& 
       stepMappingInitialized_(false),
       openmmInitialStep_(0),
       colvarsInitialStep_(0),
-      lastLambdaWritebackStep_(-1),
-      lastTabfAlphaWritebackStep_(-1),
       lastIntegrationTimestepFs_(-1.0),
       gaussianRngState_(make_random_seed(owner_.getRandomSeed())),
       gaussianRngHasSpare_(false),
       gaussianRngSpare_(0.0),
-      currentLambdaDerivativeValid_(false),
-      currentLambdaDerivative_(0.0),
-      tabfAlphaBoundariesValid_(false),
-      tabfAlphaLowerBoundary_(0.0),
-      tabfAlphaUpperBoundary_(0.0)
+      scalingIntegrator_(dynamic_cast<TemperatureScalingIntegrator*>(&context.getIntegrator()))
 {
-    tabfAlphaBoundariesValid_ = config_tabf_alpha_boundaries(
-        owner_config_text(owner_), tabfAlphaLowerBoundary_, tabfAlphaUpperBoundary_);
+    if (scalingIntegrator_ != nullptr) {
+        initialTemperatureScaling_ = scalingIntegrator_->getInitialFactor();
+    }
 
     version_int = get_version_from_string(COLVARPROXY_VERSION);
     engine_name_ = "OpenMM";
@@ -579,6 +560,10 @@ colvarproxy_openmm::colvarproxy_openmm(const ColvarsForce& owner, const System& 
     }
 
     initializeColvars();
+    initializeParameterDerivatives(context);
+    readDerivatives_ = [&context](std::map<std::string, double>& derivatives) {
+        context.getEnergyParameterDerivatives(derivatives);
+    };
     if (total_forces_enabled()) {
         for (int i = 0; i < system_.getNumParticles(); ++i) {
             if (system_.isVirtualSite(i)) {
@@ -719,7 +704,7 @@ void colvarproxy_openmm::log(std::string const& message)
 void colvarproxy_openmm::error(std::string const& message)
 {
     add_error_msg(message);
-    throw OpenMMException(format_colvars_error(message));
+    throw OpenMMException(format_colvars_error(message + parameterHint_));
 }
 
 cvm::real colvarproxy_openmm::rand_gaussian()
@@ -739,195 +724,353 @@ cvm::real colvarproxy_openmm::rand_gaussian()
     return radius * std::cos(angle);
 }
 
-int colvarproxy_openmm::get_alch_lambda(cvm::real* lambda)
-{
-    if (!owner_.getAlchemyEnabled()) {
-        return cvmodule->error("Error: alchemical lambda support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (lambda == nullptr) {
-        return COLVARS_BUG_ERROR;
-    }
-    if (currentContext_ == nullptr) {
-        *lambda = 0.0;
-        return COLVARS_OK;
-    }
-    *lambda = contextParameter(*currentContext_, owner_.getLambdaParameterName(), 0.0);
-    return COLVARS_OK;
-}
+namespace {
 
-int colvarproxy_openmm::send_alch_lambda()
-{
-    if (!owner_.getAlchemyEnabled()) {
-        return cvmodule->error("Error: alchemical lambda support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (currentContext_ == nullptr || !writesParameters()) {
-        return COLVARS_OK;
-    }
-    // Called at the end of calc(). OpenMM can re-evaluate forces within a single integrator step:
-    // publish lambda back to the Context only on the first evaluation of that step.
-    if (lastLambdaWritebackStep_ != evaluatedStep_) {
-        setContextParameter(*currentContext_, owner_.getLambdaParameterName(), cached_alch_lambda);
-        lastLambdaWritebackStep_ = evaluatedStep_;
-    }
-    return COLVARS_OK;
-}
+/// Values given by request_engine_external_param(); 0 is the main alchemical lambda in the base class
+enum ExternalParameterId { openmm_context_parameter = 1, openmm_temperature_scaling = 2 };
 
-int colvarproxy_openmm::request_alch_energy_freq(int freq)
-{
-    if (!owner_.getAlchemyEnabled()) {
-        return cvmodule->error("Error: alchemical lambda support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (freq != 1) {
-        return cvmodule->error("Error: alchemical Colvars in OpenMM require timeStepFactor 1.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    return COLVARS_OK;
-}
+/// How the energy of a force depends on a Context parameter
+enum class ParameterUse { None, WithDerivative, WithoutDerivative, Unknown };
 
-int colvarproxy_openmm::get_dE_dlambda(cvm::real* dEdLambda)
+template <class ForceType>
+bool defines_parameter(const ForceType& force, const std::string& name)
 {
-    if (!owner_.getAlchemyEnabled()) {
-        return cvmodule->error("Error: alchemical lambda support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (dEdLambda == nullptr) {
-        return COLVARS_BUG_ERROR;
-    }
-    if (currentContext_ == nullptr) {
-        *dEdLambda = 0.0;
-        return COLVARS_OK;
-    }
-
-    double derivative = currentLambdaDerivative_;
-    if (!currentLambdaDerivativeValid_) {
-        std::map<std::string, double> derivatives;
-        currentContext_->getEnergyParameterDerivatives(derivatives);
-        const auto derivative_found = derivatives.find(owner_.getLambdaParameterName());
-        if (derivative_found != derivatives.end()) {
-            derivative = derivative_found->second;
-        } else {
-            derivative =
-                contextParameter(*currentContext_, owner_.getLambdaDerivativeParameterName(), 0.0);
+    for (int i = 0; i < force.getNumGlobalParameters(); ++i) {
+        if (force.getGlobalParameterName(i) == name) {
+            return true;
         }
     }
-    if (owner_.getScaleLambdaDerivativeByTabfAlpha()) {
-        const double alpha = tabfAlpha(*currentContext_);
-        if (alpha <= 0.0) {
-            return cvmodule->error("Error: TABF alpha must be positive when scaling dE/dlambda.\n",
-                                   COLVARS_ERROR);
-        }
-        derivative /= alpha;
-    }
-    *dEdLambda = derivative;
-    return COLVARS_OK;
+    return false;
 }
 
-#ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
-int colvarproxy_openmm::get_tabf_alpha(cvm::real* alpha)
+template <class ForceType>
+bool find_use(const Force& force, const std::string& name, ParameterUse& use)
 {
-    if (!owner_.getTabfEnabled()) {
-        return cvmodule->error("Error: TABF alpha support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
+    const auto* typed = dynamic_cast<const ForceType*>(&force);
+    if (typed == nullptr) {
+        return false;
     }
-    if (alpha == nullptr) {
-        return COLVARS_BUG_ERROR;
-    }
-    if (currentContext_ == nullptr) {
-        *alpha = 1.0;
-        return COLVARS_OK;
-    }
-    *alpha = tabfAlpha(*currentContext_);
-    return COLVARS_OK;
-}
-
-#ifdef OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES
-int colvarproxy_openmm::get_tabf_alpha_boundaries(cvm::real* lower, cvm::real* upper)
-{
-    if (!owner_.getTabfEnabled()) {
-        return cvmodule->error("Error: TABF alpha support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (lower == nullptr || upper == nullptr) {
-        return COLVARS_BUG_ERROR;
-    }
-    if (!tabfAlphaBoundariesValid_) {
-        return cvmodule->error(
-            "Error: OpenMM TABF alpha requires finite lowerBoundary and upperBoundary "
-            "values with lowerBoundary < upperBoundary in the tabfAlpha colvar.\n",
-            COLVARS_INPUT_ERROR);
-    }
-    *lower = tabfAlphaLowerBoundary_;
-    *upper = tabfAlphaUpperBoundary_;
-    return COLVARS_OK;
-}
-#endif
-
-int colvarproxy_openmm::send_tabf_alpha()
-{
-    if (!owner_.getTabfEnabled()) {
-        return cvmodule->error("Error: TABF alpha support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (currentContext_ != nullptr && cached_tabf_alpha_changed) {
-        if (cached_tabf_alpha <= 0.0) {
-            return cvmodule->error("Error: TABF alpha must remain positive.\n", COLVARS_ERROR);
-        }
-        const bool wroteIntegrator =
-            setIntegratorGlobal(*currentContext_, owner_.getTabfAlphaParameterName(), cached_tabf_alpha);
-        if (!wroteIntegrator) {
-            setContextParameter(*currentContext_, owner_.getTabfAlphaParameterName(), cached_tabf_alpha);
-        } else {
-            try {
-                setContextParameter(*currentContext_, owner_.getTabfAlphaParameterName(), cached_tabf_alpha);
-            } catch (const OpenMMException&) {
+    use = ParameterUse::None;
+    if (defines_parameter(*typed, name)) {
+        use = ParameterUse::WithoutDerivative;
+        for (int i = 0; i < typed->getNumEnergyParameterDerivatives(); ++i) {
+            if (typed->getEnergyParameterDerivativeName(i) == name) {
+                use = ParameterUse::WithDerivative;
             }
         }
-        cached_tabf_alpha_changed = false;
+    }
+    return true;
+}
+
+/// Same, for forces that never provide a derivative
+template <class ForceType>
+bool find_use_without_derivative(const Force& force, const std::string& name, ParameterUse& use)
+{
+    const auto* typed = dynamic_cast<const ForceType*>(&force);
+    if (typed == nullptr) {
+        return false;
+    }
+    use = defines_parameter(*typed, name) ? ParameterUse::WithoutDerivative : ParameterUse::None;
+    return true;
+}
+
+ParameterUse parameter_use(const Force& force, const std::string& name)
+{
+    ParameterUse use = ParameterUse::Unknown;
+    if (const auto* cv = dynamic_cast<const CustomCVForce*>(&force)) {
+        // Its variables are forces, which may use the same parameter: the derivative includes their
+        // contributions if they provide them
+        find_use<CustomCVForce>(force, name, use);
+        const bool hasDerivative = use == ParameterUse::WithDerivative;
+        for (int i = 0; i < cv->getNumCollectiveVariables(); ++i) {
+            const ParameterUse inner = parameter_use(cv->getCollectiveVariable(i), name);
+            if (inner == ParameterUse::WithoutDerivative ||
+                (inner == ParameterUse::WithDerivative && !hasDerivative)) {
+                return ParameterUse::WithoutDerivative;
+            }
+        }
+        return use;
+    }
+    if (const auto* alchemical = dynamic_cast<const AlchemicalPMEForce*>(&force)) {
+        return alchemical->getLambdaParameterName() == name ? ParameterUse::WithDerivative : ParameterUse::None;
+    }
+    if (is_monte_carlo_barostat(force) || dynamic_cast<const AndersenThermostat*>(&force) != nullptr) {
+        // Their parameters (e.g. pressure) are not in the potential energy
+        return ParameterUse::None;
+    }
+    if (find_use<CustomNonbondedForce>(force, name, use) || find_use<CustomBondForce>(force, name, use) ||
+        find_use<CustomAngleForce>(force, name, use) || find_use<CustomTorsionForce>(force, name, use) ||
+        find_use<CustomCompoundBondForce>(force, name, use) ||
+        find_use<CustomCentroidBondForce>(force, name, use) || find_use<CustomGBForce>(force, name, use) ||
+        find_use_without_derivative<NonbondedForce>(force, name, use) ||
+        find_use_without_derivative<CustomExternalForce>(force, name, use) ||
+        find_use_without_derivative<CustomHbondForce>(force, name, use) ||
+        find_use_without_derivative<CustomManyParticleForce>(force, name, use)) {
+        return use;
+    }
+    return ParameterUse::Unknown;
+}
+
+/// Does this integrator restore the parameter values of the start of the step, or compute its own?
+bool overwrites_parameters(const Integrator& integrator, const std::string& platform)
+{
+    if (const auto* compound = dynamic_cast<const CompoundIntegrator*>(&integrator)) {
+        for (int i = 0; i < compound->getNumIntegrators(); ++i) {
+            const Integrator& child = compound->getIntegrator(i);
+            // Inside a CompoundIntegrator, TemperatureScalingIntegrator is only a CustomIntegrator
+            if (dynamic_cast<const TemperatureScalingIntegrator*>(&child) != nullptr ||
+                overwrites_parameters(child, platform)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    const auto* custom = dynamic_cast<const CustomIntegrator*>(&integrator);
+    if (custom == nullptr || dynamic_cast<const TemperatureScalingIntegrator*>(&integrator) != nullptr) {
+        return false;
+    }
+    if (platform == "Reference" || platform == "CPU") {
+        return true;
+    }
+    // GPU platforms only do so if the integrator computes any parameter
+    std::set<std::string> variables = {"dt"};
+    for (int i = 0; i < custom->getNumGlobalVariables(); ++i) {
+        variables.insert(custom->getGlobalVariableName(i));
+    }
+    for (int i = 0; i < custom->getNumComputations(); ++i) {
+        CustomIntegrator::ComputationType type;
+        std::string variable, expression;
+        custom->getComputationStep(i, type, variable, expression);
+        if (type == CustomIntegrator::ComputeGlobal && variables.count(variable) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+std::vector<std::string> colvarproxy_openmm::get_available_external_params() const
+{
+    std::vector<std::string> names;
+    if (currentContext_ != nullptr) {
+        for (const auto& parameter : currentContext_->getParameters()) {
+            if (parameter.first != TemperatureScalingIntegrator::factorName() &&
+                parameter.first != TemperatureScalingIntegrator::derivativeName()) {
+                names.push_back(parameter.first);
+            }
+        }
+    }
+    if (scalingIntegrator_ != nullptr) {
+        names.push_back(TemperatureScalingIntegrator::factorName());
+    }
+    return names;
+}
+
+int colvarproxy_openmm::request_engine_external_param(std::string const& name, std::string* canonical_name,
+                                                      int* engine_id, bool query_only)
+{
+    parameterHint_.clear();
+    if (name == TemperatureScalingIntegrator::factorName()) {
+        if (scalingIntegrator_ != nullptr) {
+            *canonical_name = name;
+            *engine_id = openmm_temperature_scaling;
+            return COLVARS_OK;
+        }
+        parameterHint_ = "It requires a TemperatureScalingIntegrator.\n";
+    } else if (name != TemperatureScalingIntegrator::derivativeName() && currentContext_ != nullptr &&
+               currentContext_->getParameters().count(name) > 0) {
+        *canonical_name = name;
+        *engine_id = name == "alchLambda" ? static_cast<int>(external_param_alch_lambda) :
+            static_cast<int>(openmm_context_parameter);
+        return COLVARS_OK;
+    } else {
+        parameterHint_ = "It must be a global parameter of a Force added to the System before ColvarsForce.\n";
+    }
+    if (query_only) {
+        return COLVARS_INPUT_ERROR;
+    }
+    return cvmodule->error("Error: the parameter \"" + name + "\" is not available.\n", COLVARS_INPUT_ERROR);
+}
+
+int colvarproxy_openmm::get_external_param_value(int index, cvm::real* value)
+{
+    if (external_params_ids[index] == openmm_temperature_scaling) {
+        *value = temperatureScaling();
+    } else {
+        *value = currentContext_->getParameter(external_params_names[index]);
     }
     return COLVARS_OK;
 }
 
-int colvarproxy_openmm::request_tabf_energy_freq(int freq)
+int colvarproxy_openmm::get_external_param_boundaries(int index, cvm::real* lower, cvm::real* upper)
 {
-    if (!owner_.getTabfEnabled()) {
-        return cvmodule->error("Error: TABF alpha support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (freq != 1) {
-        return cvmodule->error("Error: TABF alpha variables in OpenMM require timeStepFactor 1.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    return COLVARS_OK;
-}
-
-int colvarproxy_openmm::get_dE_dtabf_alpha(cvm::real* dEdAlpha)
-{
-    if (!owner_.getTabfEnabled()) {
-        return cvmodule->error("Error: TABF alpha support is disabled for this ColvarsForce.\n",
-                               COLVARS_NOT_IMPLEMENTED);
-    }
-    if (dEdAlpha == nullptr) {
-        return COLVARS_BUG_ERROR;
-    }
-    if (currentContext_ == nullptr) {
-        *dEdAlpha = 0.0;
+    if (external_params_ids[index] == external_param_alch_lambda) {
+        *lower = 0.0;
+        *upper = 1.0;
         return COLVARS_OK;
     }
+    return COLVARS_NOT_IMPLEMENTED; // Defined by the user in the colvar
+}
 
-    double derivative =
-        integratorGlobal(*currentContext_, owner_.getTabfAlphaDerivativeParameterName(),
-                         std::numeric_limits<double>::quiet_NaN());
-    if (std::isnan(derivative)) {
-        derivative =
-            contextParameter(*currentContext_, owner_.getTabfAlphaDerivativeParameterName(), 0.0);
+int colvarproxy_openmm::request_driven_external_param(int index, int freq)
+{
+    if (freq != 1) {
+        return cvmodule->error("Error: the parameter \"" + external_params_names[index] +
+                               "\" requires timeStepFactor 1.\n", COLVARS_NOT_IMPLEMENTED);
     }
-    *dEdAlpha = derivative;
+    // Also called for parameters that are only followed: see initializeParameterDerivatives()
     return COLVARS_OK;
 }
-#endif
+
+int colvarproxy_openmm::send_external_param_value(int index, cvm::real value)
+{
+    const std::string& name = external_params_names[index];
+    const bool scalesTemperature = external_params_ids[index] == openmm_temperature_scaling;
+    if (scalesTemperature && !(value > 0.0)) {
+        return cvmodule->error("Error: temperatureScaling must be positive.\n", COLVARS_ERROR);
+    }
+    if (!isInitialized_) {
+        // Restarting: the parameter of ColvarsForce itself is not in the Context yet
+        if (scalesTemperature) {
+            initialTemperatureScaling_ = value;
+        } else {
+            currentContext_->setParameter(name, value);
+        }
+        return COLVARS_OK;
+    }
+    if (!writesParameters()) {
+        return COLVARS_OK;
+    }
+    if (scalingIntegrator_ != nullptr) {
+        scalingIntegrator_->setParameterAfterStep(name, value);
+    } else {
+        currentContext_->setParameter(name, value);
+    }
+    return COLVARS_OK;
+}
+
+int colvarproxy_openmm::get_external_param_dE(int index, cvm::real* dE)
+{
+    if (external_params_ids[index] == openmm_temperature_scaling) {
+        // The energy is U/alpha, and the integrator gives its derivative
+        *dE = currentContext_->getParameter(TemperatureScalingIntegrator::derivativeName());
+        return COLVARS_OK;
+    }
+    // Zero if not needed by this configuration, or in a trial evaluation
+    const auto found = derivatives_.find(external_params_names[index]);
+    *dE = found == derivatives_.end() ? 0.0 : found->second / temperatureScaling();
+    return COLVARS_OK;
+}
+
+double colvarproxy_openmm::temperatureScaling() const
+{
+    if (scalingIntegrator_ == nullptr) {
+        return 1.0;
+    }
+    return isInitialized_ ? currentContext_->getParameter(TemperatureScalingIntegrator::factorName()) :
+        initialTemperatureScaling_;
+}
+
+std::map<std::string, double> colvarproxy_openmm::defaultParameters() const
+{
+    if (scalingIntegrator_ == nullptr) {
+        return {};
+    }
+    return {{TemperatureScalingIntegrator::factorName(), initialTemperatureScaling_},
+            {TemperatureScalingIntegrator::derivativeName(), 0.0}};
+}
+
+void colvarproxy_openmm::validateDrivenParameter(ContextImpl& context, const std::string& name) const
+{
+    const std::string platform = context.getPlatform().getName();
+    if (overwrites_parameters(context.getIntegrator(), platform)) {
+        throw OpenMMException("Colvars cannot drive the parameter \"" + name + "\" with this CustomIntegrator (e.g. "
+                              "MTSIntegrator): on platform " + platform + ", it overwrites the values set during a "
+                              "step. Use a standard integrator or TemperatureScalingIntegrator.");
+    }
+}
+
+void colvarproxy_openmm::initializeParameterDerivatives(ContextImpl& context)
+{
+    for (const colvar* cv : *cvmodule->variables()) {
+        const bool extended = cv->is_enabled(colvardeps::f_cv_extended_Lagrangian);
+        for (const auto& component : cv->get_cvcs()) {
+            std::string name;
+            if (const auto* parameter = dynamic_cast<const colvar::external_parameter*>(component.get())) {
+                name = parameter->get_param_name();
+                if (extended) {
+                    validateDrivenParameter(context, name);
+                } else if (!component->is_enabled(colvardeps::f_cvc_inv_gradient)) {
+                    continue; // Only follows the value
+                }
+            } else if (const auto* force = dynamic_cast<const colvar::alch_Flambda*>(component.get())) {
+                name = force->get_param_name();
+            } else {
+                continue;
+            }
+            if (name != TemperatureScalingIntegrator::factorName()) {
+                derivativeNames_.insert(name);
+            }
+        }
+    }
+
+    for (const std::string& name : derivativeNames_) {
+        const std::string needed = "Colvars needs the energy derivative with respect to the parameter \"" + name + "\"";
+        bool found = false;
+        bool afterOwner = false;
+        for (int i = 0; i < system_.getNumForces(); ++i) {
+            const Force& force = system_.getForce(i);
+            if (&force == &owner_) {
+                afterOwner = true;
+                continue;
+            }
+            ParameterUse use = parameter_use(force, name);
+            if (use == ParameterUse::Unknown && !afterOwner &&
+                context.getForceImpls()[i]->getDefaultParameters().count(name) > 0) {
+                cvmodule->log("Warning: assuming that " + force.getName() +
+                              " provides its energy derivative with respect to " + name + ".\n");
+                use = ParameterUse::WithDerivative;
+            }
+            if (use == ParameterUse::WithoutDerivative) {
+                throw OpenMMException(needed + ", but " + force.getName() + " depends on it without providing the "
+                                      "derivative. Custom forces need addEnergyParameterDerivative(\"" + name + "\"); "
+                                      "NonbondedForce cannot provide it.");
+            }
+            if (use == ParameterUse::WithDerivative) {
+                if (afterOwner) {
+                    throw OpenMMException(needed + ": " + force.getName() + ", which depends on it, must be added "
+                                          "to the System before ColvarsForce.");
+                }
+                found = true;
+            }
+        }
+        if (!found) {
+            throw OpenMMException(needed + ", but no Force provides it.");
+        }
+    }
+}
+
+void colvarproxy_openmm::updateParameterDerivatives()
+{
+    derivatives_.clear();
+    if (derivativeNames_.empty() || cvmodule->trial_evaluation()) {
+        return;
+    }
+    // OpenMM resets the derivatives in each evaluation: add those of the other force groups
+    std::map<std::string, double> current;
+    readDerivatives_(current);
+    for (const std::string& name : derivativeNames_) {
+        double sum = current.count(name) ? current.at(name) : 0.0;
+        for (const GroupForces* saved : missingGroupForces_) {
+            const auto found = saved->derivatives.find(name);
+            if (found != saved->derivatives.end()) {
+                sum += found->second;
+            }
+        }
+        derivatives_[name] = sum;
+    }
+}
 
 int colvarproxy_openmm::load_atoms_pdb(char const* filename,
                                       cvm::atom_group& atoms,
@@ -1110,7 +1253,7 @@ int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3
     }
     updatePbc(context);
     updatePositions(positions);
-    captureLambdaDerivative(context);
+    updateParameterDerivatives();
     updateTotalForces(context, positions, forceSnapshot);
 
     auto& appliedForces = *(modify_atom_applied_forces());
@@ -1127,6 +1270,14 @@ void colvarproxy_openmm::initializeStepDetection(ContextImpl& context)
     }
     validateBarostat();
     findPhysicalForceGroups(context);
+    if (scalingIntegrator_ != nullptr &&
+        (owner_.getForceGroup() != scalingIntegrator_->getColvarsForceGroup() ||
+         (physicalGroups_ & ~(1 << scalingIntegrator_->getPhysicalForceGroup())) != 0)) {
+        throw OpenMMException("TemperatureScalingIntegrator requires all physical forces in force group " +
+                              std::to_string(scalingIntegrator_->getPhysicalForceGroup()) +
+                              ", and ColvarsForce in group " +
+                              std::to_string(scalingIntegrator_->getColvarsForceGroup()) + ".");
+    }
 }
 
 void colvarproxy_openmm::findPhysicalForceGroups(ContextImpl& context)
@@ -1150,7 +1301,7 @@ void colvarproxy_openmm::findPhysicalForceGroups(ContextImpl& context)
 namespace {
 
 constexpr const char* incompleteStepMessage =
-    "Colvars needs total forces (e.g. for ABF), but the integrator does not evaluate "
+    "Colvars needs total forces (e.g. for ABF) or energy derivatives, but the integrator does not evaluate "
     "all force groups at the same positions as ColvarsForce in each step. With a multiple "
     "time step integrator, put ColvarsForce in the group evaluated least often. Groups that "
     "are not integrated can be excluded with setIntegrationForceGroups().";
@@ -1260,9 +1411,9 @@ bool colvarproxy_openmm::findRealStep(ContextImpl& context, const std::vector<Ve
     return hasTotalForces;
 }
 
-bool colvarproxy_openmm::needsOtherForceGroups(int groups) const
+bool colvarproxy_openmm::needsForcesOfGroups(int groups) const
 {
-    return total_force_requested && (physicalGroups_ & ~groups) != 0;
+    return needsAllForceGroups() && (physicalGroups_ & groups) != 0;
 }
 
 void colvarproxy_openmm::saveGroupForces(ContextImpl& context, const std::vector<Vec3>& positions, int groups,
@@ -1278,11 +1429,19 @@ void colvarproxy_openmm::saveGroupForces(ContextImpl& context, const std::vector
         saved = savedGroupForces_.insert(saved, GroupForces());
         saved->groups = groups;
     }
-    const auto& forces = completeForces(context, positions, forceSnapshot);
     saved->positions = positions;
-    saved->forces.clear();
-    for (int atomIndex : atoms_ids) {
-        saved->forces.push_back(forces.at(atomIndex));
+    if (total_force_requested) {
+        const auto& forces = completeForces(context, positions, forceSnapshot);
+        saved->forces.clear();
+        for (int atomIndex : atoms_ids) {
+            saved->forces.push_back(forces.at(atomIndex));
+        }
+    } else {
+        saved->forces.assign(atoms_ids.size(), Vec3());
+    }
+    if (!derivativeNames_.empty()) {
+        saved->derivatives.clear();
+        readDerivatives_(saved->derivatives);
     }
 }
 
@@ -1390,13 +1549,9 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
                               "at force evaluation. OpenMM adaptive integrators are not supported.");
     }
 
-    if (currentContext_ != &context) {
-        lastLambdaWritebackStep_ = -1;
-        lastTabfAlphaWritebackStep_ = -1;
-    }
     currentContext_ = &context;
 
-    const bool hasTotalForces = !total_force_requested || findMissingGroupForces(context, positions, groups);
+    const bool hasTotalForces = !needsAllForceGroups() || findMissingGroupForces(context, positions, groups);
     const bool isRealStep = findRealStep(context, positions, includeForces, hasTotalForces);
     ScopedTrialEvaluation scope(cvmodule, !isRealStep);
     if (isRealStep) {
@@ -1407,15 +1562,6 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
 
     int errorCode = updateInput(context, positions, forceSnapshot);
     errorCode |= cvmodule->calc();
-#ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
-    if (isRealStep && owner_.getTabfEnabled() && writesParameters() &&
-        lastTabfAlphaWritebackStep_ != evaluatedStep_) {
-        errorCode |= send_tabf_alpha();
-        if (errorCode == COLVARS_OK && cvmodule->get_error() == COLVARS_OK) {
-            lastTabfAlphaWritebackStep_ = evaluatedStep_;
-        }
-    }
-#endif
     if (errorCode != COLVARS_OK || cvmodule->get_error() != COLVARS_OK) {
         throw OpenMMException(format_colvars_error(get_error_msgs()));
     }
@@ -1554,6 +1700,8 @@ void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vect
         return;
     }
 
+    // The physical forces that act on the atoms are divided by the temperature scaling factor
+    const double scale = 1.0 / temperatureScaling();
     auto& totalForces = *(modify_atom_total_forces());
     for (size_t proxyIndex = 0; proxyIndex < atoms_ids.size(); ++proxyIndex) {
         Vec3 force = forces[atoms_ids[proxyIndex]];
@@ -1561,9 +1709,9 @@ void colvarproxy_openmm::updateTotalForces(ContextImpl& context, const std::vect
             force += saved->forces[proxyIndex];
         }
         totalForces[proxyIndex] = cvm::rvector(
-            force[0],
-            force[1],
-            force[2]);
+            scale * force[0],
+            scale * force[1],
+            scale * force[2]);
     }
     set_total_forces_valid();
 }
@@ -1610,90 +1758,4 @@ void colvarproxy_openmm::clearPreviousOpenMMForces(std::vector<Vec3>& forces) co
     for (int atomIndex : previousForceAtoms_) {
         forces[atomIndex] = Vec3();
     }
-}
-
-void colvarproxy_openmm::captureLambdaDerivative(ContextImpl& context)
-{
-    currentLambdaDerivativeValid_ = false;
-    currentLambdaDerivative_ = 0.0;
-    if (!owner_.getAlchemyEnabled()) {
-        return;
-    }
-
-    std::map<std::string, double> derivatives;
-    context.getEnergyParameterDerivatives(derivatives);
-    const auto derivative_found = derivatives.find(owner_.getLambdaParameterName());
-    if (derivative_found != derivatives.end()) {
-        currentLambdaDerivative_ = derivative_found->second;
-        currentLambdaDerivativeValid_ = true;
-        return;
-    }
-
-    const auto& parameters = context.getParameters();
-    if (parameters.find(owner_.getLambdaDerivativeParameterName()) != parameters.end()) {
-        currentLambdaDerivative_ =
-            contextParameter(context, owner_.getLambdaDerivativeParameterName(), 0.0);
-        currentLambdaDerivativeValid_ = true;
-    }
-}
-
-double colvarproxy_openmm::contextParameter(ContextImpl& context,
-                                           const std::string& name,
-                                           double defaultValue) const
-{
-    try {
-        return context.getParameter(name);
-    } catch (const OpenMMException&) {
-        return defaultValue;
-    }
-}
-
-void colvarproxy_openmm::setContextParameter(ContextImpl& context,
-                                            const std::string& name,
-                                            double value) const
-{
-    try {
-        context.setParameter(name, value);
-    } catch (const OpenMMException& exception) {
-        throw OpenMMException("Colvars-OpenMM failed to set context parameter \"" + name +
-                              "\": " + exception.what());
-    }
-}
-
-double colvarproxy_openmm::integratorGlobal(ContextImpl& context,
-                                           const std::string& name,
-                                           double defaultValue) const
-{
-    auto* customIntegrator = dynamic_cast<CustomIntegrator*>(&context.getIntegrator());
-    if (customIntegrator == nullptr) {
-        return defaultValue;
-    }
-    try {
-        return customIntegrator->getGlobalVariableByName(name);
-    } catch (const OpenMMException&) {
-        return defaultValue;
-    }
-}
-
-bool colvarproxy_openmm::setIntegratorGlobal(ContextImpl& context,
-                                            const std::string& name,
-                                            double value) const
-{
-    auto* customIntegrator = dynamic_cast<CustomIntegrator*>(&context.getIntegrator());
-    if (customIntegrator == nullptr) {
-        return false;
-    }
-    try {
-        customIntegrator->setGlobalVariableByName(name, value);
-        return true;
-    } catch (const OpenMMException&) {
-        return false;
-    }
-}
-
-double colvarproxy_openmm::tabfAlpha(ContextImpl& context) const
-{
-    return integratorGlobal(context,
-                            owner_.getTabfAlphaParameterName(),
-                            contextParameter(context, owner_.getTabfAlphaParameterName(), 1.0));
 }

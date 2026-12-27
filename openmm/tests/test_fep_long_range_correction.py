@@ -72,7 +72,7 @@ class TestFEPLongRangeCorrection(unittest.TestCase):
         for lam in lambdas:
             with self.subTest(lam=lam):
                 if continuous:
-                    context.setParameter("lambda", lam)
+                    context.setParameter("alchLambda", lam)
                 else:
                     set_context_lambda(context, prepared.config, lam)
                 state = context.getState(energy=True, forces=True, parameterDerivatives=continuous)
@@ -81,7 +81,7 @@ class TestFEPLongRangeCorrection(unittest.TestCase):
                 self.assertTrue(math.isfinite(energy))
                 self.assertTrue(all(math.isfinite(x) for force in forces for x in force))
                 if continuous:
-                    self.assertTrue(math.isfinite(state.getEnergyParameterDerivatives()["lambda"]))
+                    self.assertTrue(math.isfinite(state.getEnergyParameterDerivatives()["alchLambda"]))
 
     def test_discrete_fep_midwindow(self):
         self.check_system(prepare_fep_system, (0.0, 0.25, 1.0))

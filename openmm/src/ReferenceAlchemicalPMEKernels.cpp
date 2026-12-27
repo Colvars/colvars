@@ -98,11 +98,6 @@ public:
         if (data->energyParameterDerivatives != nullptr) {
             (*data->energyParameterDerivatives)[owner_->getLambdaParameterName()] += dEdLambda;
         }
-        auto& parameters = const_cast<std::map<std::string, double>&>(context.getParameters());
-        auto derivativeParameter = parameters.find(owner_->getLambdaDerivativeParameterName());
-        if (derivativeParameter != parameters.end()) {
-            derivativeParameter->second = dEdLambda;
-        }
         return includeEnergy ? energy : 0.0;
     }
 

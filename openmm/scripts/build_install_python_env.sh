@@ -114,8 +114,8 @@ cmake --build "${build_dir}" -j
 cmake --install "${build_dir}"
 
 python - <<'PY'
-from openmm_colvars import AlchemicalPMEForce, ColvarsForce, ColvarsTABFIntegrator
+from openmm_colvars import AlchemicalPMEForce, ColvarsForce, TemperatureScalingIntegrator
 from openmm_fep import FEPAtoms, FEPConfig, prepare_lambda_abf_system
-print("Installed openmm_colvars:", ColvarsForce, AlchemicalPMEForce, ColvarsTABFIntegrator)
+print("Installed openmm_colvars:", ColvarsForce, AlchemicalPMEForce, TemperatureScalingIntegrator)
 print("Installed openmm_fep:", FEPAtoms, FEPConfig, prepare_lambda_abf_system)
 PY

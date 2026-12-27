@@ -16,7 +16,7 @@ class AlchemicalPMEForceImpl;
  *
  * This first implementation is intentionally conservative: it exposes a small
  * NAMD/OpenMM-FEP style parameter model and computes an analytic dU/dlambda
- * companion context parameter for Colvars alchLambda/eABF.
+ * for Colvars alchLambda/eABF.
  */
 class AlchemicalPMEForce : public OpenMM::Force {
 public:
@@ -61,8 +61,6 @@ public:
     const std::string& getLambdaParameterName() const;
     void setLambdaParameterName(const std::string& name);
 
-    const std::string& getLambdaDerivativeParameterName() const;
-    void setLambdaDerivativeParameterName(const std::string& name);
 
     double getElectrostaticLambdaStart() const;
     void setElectrostaticLambdaStart(double lambdaStart);
@@ -109,7 +107,6 @@ private:
     std::vector<ParticleInfo> particles_;
     std::vector<ExceptionInfo> exceptions_;
     std::string lambdaParameterName_;
-    std::string lambdaDerivativeParameterName_;
     double electrostaticLambdaStart_;
     NonbondedMethod nonbondedMethod_;
     double cutoffDistance_;

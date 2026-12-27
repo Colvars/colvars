@@ -32,12 +32,10 @@ public:
     explicit ColvarsForce(const std::string& configFile);
 
     ColvarsForce(const std::string& configFile,
-                 const std::string& outputPrefix,
-                 const std::string& lambdaParameterName = "lambda");
+                 const std::string& outputPrefix);
 
     static ColvarsForce fromConfigString(const std::string& configString,
-                                         const std::string& outputPrefix,
-                                         const std::string& lambdaParameterName = "lambda");
+                                         const std::string& outputPrefix);
 
     ConfigSource getConfigSource() const;
     const std::string& getConfig() const;
@@ -56,27 +54,6 @@ public:
 
     int getRestartFrequency() const;
     void setRestartFrequency(int restartFrequency);
-
-    const std::string& getLambdaParameterName() const;
-    void setLambdaParameterName(const std::string& lambdaParameterName);
-
-    const std::string& getLambdaDerivativeParameterName() const;
-    void setLambdaDerivativeParameterName(const std::string& derivativeParameterName);
-
-    const std::string& getTabfAlphaParameterName() const;
-    void setTabfAlphaParameterName(const std::string& alphaParameterName);
-
-    const std::string& getTabfAlphaDerivativeParameterName() const;
-    void setTabfAlphaDerivativeParameterName(const std::string& derivativeParameterName);
-
-    bool getTabfEnabled() const;
-    void setTabfEnabled(bool enabled);
-
-    bool getScaleLambdaDerivativeByTabfAlpha() const;
-    void setScaleLambdaDerivativeByTabfAlpha(bool enabled);
-
-    bool getAlchemyEnabled() const;
-    void setAlchemyEnabled(bool enabled);
 
     double getTargetTemperature() const;
     void setTargetTemperature(double temperatureK);
@@ -112,13 +89,6 @@ private:
     std::string outputPrefix_;
     std::string restartOutputPrefix_;
     std::string restartInputPrefix_;
-    std::string lambdaParameterName_;
-    std::string lambdaDerivativeParameterName_;
-    std::string tabfAlphaParameterName_;
-    std::string tabfAlphaDerivativeParameterName_;
-    bool alchemyEnabled_;
-    bool tabfEnabled_;
-    bool scaleLambdaDerivativeByTabfAlpha_;
     PbcMode pbcMode_;
     double targetTemperatureK_;
     int randomSeed_;

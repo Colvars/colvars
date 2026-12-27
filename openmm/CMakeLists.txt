@@ -11,9 +11,6 @@ option(OPENMM_COLVARS_BUILD_PYTHON "Build Python bindings for OpenMM-Colvars" ON
 option(OPENMM_COLVARS_ENABLE_CUDA_KERNELS
     "Build CUDA-platform host/device kernels for AlchemicalPMEForce when OpenMM CUDA internal headers are available"
     OFF)
-option(OPENMM_COLVARS_FORCE_DISABLE_TABF_ALPHA
-    "Build without TABF proxy hooks even if the Colvars source tree provides them"
-    OFF)
 set(OPENMM_COLVARS_PYTHON_INSTALL_DIR "" CACHE PATH
     "Python site-packages directory for installing openmm_colvars; empty means use the active Python environment")
 
@@ -114,28 +111,6 @@ endif()
 set(COLVARS_CORE_DIR "${COLVARS_SOURCE_DIR}/src")
 if (NOT EXISTS "${COLVARS_CORE_DIR}/colvarmodule.cpp")
     message(FATAL_ERROR "COLVARS_SOURCE_DIR must contain src/colvarmodule.cpp")
-endif()
-
-set(OPENMM_COLVARS_HAS_TABF_ALPHA OFF)
-set(OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES OFF)
-if (OPENMM_COLVARS_FORCE_DISABLE_TABF_ALPHA)
-    message(STATUS "Colvars TABF alpha backend hooks disabled by OPENMM_COLVARS_FORCE_DISABLE_TABF_ALPHA")
-elseif (EXISTS "${COLVARS_CORE_DIR}/colvarproxy_system.h")
-    file(READ "${COLVARS_CORE_DIR}/colvarproxy_system.h" OPENMM_COLVARS_PROXY_SYSTEM_H)
-    string(FIND "${OPENMM_COLVARS_PROXY_SYSTEM_H}" "get_tabf_alpha" OPENMM_COLVARS_TABF_ALPHA_POS)
-    if (NOT OPENMM_COLVARS_TABF_ALPHA_POS EQUAL -1)
-        set(OPENMM_COLVARS_HAS_TABF_ALPHA ON)
-    endif()
-    string(FIND "${OPENMM_COLVARS_PROXY_SYSTEM_H}" "get_tabf_alpha_boundaries"
-        OPENMM_COLVARS_TABF_ALPHA_BOUNDARIES_POS)
-    if (NOT OPENMM_COLVARS_TABF_ALPHA_BOUNDARIES_POS EQUAL -1)
-        set(OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES ON)
-    endif()
-endif()
-if (OPENMM_COLVARS_HAS_TABF_ALPHA)
-    message(STATUS "Colvars TABF alpha backend hooks detected")
-else()
-    message(STATUS "Colvars TABF alpha backend hooks not detected; building OpenMM-Colvars without TABF proxy overrides")
 endif()
 
 file(GLOB COLVARS_SOURCES CONFIGURE_DEPENDS "${COLVARS_CORE_DIR}/[^.]*.cpp")
@@ -314,7 +289,7 @@ set(OPENMM_COLVARS_SOURCES
     src/ReferenceAlchemicalPMEKernels.cpp
     src/ColvarsForce.cpp
     src/ColvarsForceImpl.cpp
-    src/ColvarsTABFIntegrator.cpp
+    src/TemperatureScalingIntegrator.cpp
     src/colvarproxy_openmm.cpp
     ${OPENMM_COLVARS_REFERENCE_PME_SOURCES}
     ${OPENMM_COLVARS_LEPTON_OBJECTS}
@@ -353,12 +328,6 @@ endif()
 target_compile_definitions(OpenMMColvars
     PUBLIC ${OPENMM_COLVARS_OPENMM_DEFINITIONS}
     PRIVATE LEPTON ${OPENMM_COLVARS_CUDA_DEFINITIONS})
-if (OPENMM_COLVARS_HAS_TABF_ALPHA)
-    target_compile_definitions(OpenMMColvars PRIVATE OPENMM_COLVARS_HAS_TABF_ALPHA=1)
-endif()
-if (OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES)
-    target_compile_definitions(OpenMMColvars PRIVATE OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES=1)
-endif()
 if (TARGET OpenMMColvarsLepton)
     target_link_libraries(OpenMMColvars PRIVATE OpenMMColvarsLepton)
 endif()
@@ -425,7 +394,7 @@ if (OPENMM_COLVARS_BUILD_PYTHON)
                 "${CMAKE_CURRENT_SOURCE_DIR}/python/openmm_colvars.i"
                 "${CMAKE_CURRENT_SOURCE_DIR}/python/openmm_colvars_openmm_import.i"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/ColvarsForce.h"
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/ColvarsTABFIntegrator.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/TemperatureScalingIntegrator.h"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/AlchemicalPMEForce.h"
             VERBATIM)
 

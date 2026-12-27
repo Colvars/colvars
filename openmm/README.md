@@ -25,10 +25,9 @@ deferred device path for ABF-family total-force sampling.
 - Geometry-based Colvars operating on OpenMM particle positions.
 - Colvars bias energies and forces applied back to OpenMM.
 - ABF-family total-force collection.
-- TABF `tabfAlpha` communication when supported by the selected Colvars source.
-- `ColvarsTABFIntegrator` for OpenMM-side `U/alpha` dynamics.
+- Temperature scaling (tABF) with `TemperatureScalingIntegrator`.
 - Orthorhombic and triclinic periodic boxes.
-- Alchemical lambda through OpenMM context parameters.
+- Alchemical lambda and other OpenMM global parameters, followed or driven by Colvars.
 - Colvars `customFunction` expressions through OpenMM's Lepton library.
 - NAMD-style dual-topology FEP helpers and `.fepout` output.
 - C++ and Python interfaces.
@@ -377,7 +376,6 @@ ABF/eABF total-force collection.
 #include "ColvarsForce.h"
 
 ColvarsPlugin::ColvarsForce colvars("colvars.in", "output/colvars");
-colvars.setLambdaParameterName("lambda");
 system.addForce(&colvars);
 ```
 
@@ -387,31 +385,66 @@ To construct a force from an in-memory configuration:
 auto colvars = ColvarsPlugin::ColvarsForce::fromConfigString(configText, "colvars");
 ```
 
-### Alchemical lambda
+### Engine parameters
 
-`alchLambda` reads and writes an OpenMM context parameter. Its default name is
-`lambda`; change it with `setLambdaParameterName()`.
+Colvars variables can follow or drive the global parameters of the OpenMM
+`Context`, under their own names:
 
-`alchFlambda` requires `dE/dlambda`. The interface first reads OpenMM's internal
-energy-parameter derivative cache. If no derivative is present, it falls back
-to a context parameter named `dE_dlambda`; change that name with
-`setLambdaDerivativeParameterName()`.
+- `externalParameter { parameter X }` is the global parameter `X`.
+- `alchLambda { }` is the parameter named `alchLambda`, with values from 0 to 1.
+- `temperatureScaling { }` is the scaling factor of `TemperatureScalingIntegrator`
+  (see below).
 
-### TABF alpha
+The forces that define a parameter must be added to the `System` before
+`ColvarsForce`. A variable follows the parameter, or drives it with
+`extendedLagrangian on`.
 
-When the Colvars source provides `tabfAlpha`, the interface implements the TABF
-backend hooks. Enable it on each force by calling `setTabfEnabled(true)` before
-creating the OpenMM `Context`.
+Driving a parameter, or using `alchFlambda`, needs the derivative of the energy:
 
-The default OpenMM variable names are `tabf_alpha` and `tabf_dE_dalpha`.
-`ColvarsTABFIntegrator` applies physical forces as `f/alpha`, leaves Colvars
-bias forces unscaled, and publishes
-`d(U/alpha)/dalpha = -U/alpha^2`. Put physical forces and `ColvarsForce` in
-separate force groups; the default groups are 0 and 1, respectively.
+- Custom forces must call `addEnergyParameterDerivative()` for this parameter.
+- `NonbondedForce` cannot provide derivatives: using the parameter in its offsets
+  is an error. To scale its energy, use it as a variable of a `CustomCVForce`.
+- On the Reference and CPU platforms, a `CustomIntegrator` (e.g. `MTSIntegrator`)
+  overwrites the values set by Colvars, which is also an error. Use a standard
+  integrator, or `TemperatureScalingIntegrator`.
 
-When combining `alchLambda` with TABF, call
-`setScaleLambdaDerivativeByTabfAlpha(true)` so the proxy returns
-`dU/dlambda / alpha`.
+### Temperature scaling (tABF)
+
+`TemperatureScalingIntegrator` divides the potential energy of the physical
+forces by a factor alpha, and leaves the forces from Colvars unscaled. Physical
+forces must all be in one force group, and `ColvarsForce` in another one (0 and
+1 by default). The range of alpha is that of the variable, which must have both
+boundaries.
+
+```python
+from openmm_colvars import ColvarsForce, TemperatureScalingIntegrator
+
+config = """
+colvar {
+  name alpha
+  width 0.01
+  lowerBoundary 1.0
+  upperBoundary 2.0
+  extendedLagrangian on
+  extendedMass 1000        # To be adapted to the system
+  temperatureScaling { }
+}
+abf {
+  colvars alpha
+  fullSamples 500
+}
+"""
+colvars = ColvarsForce.fromConfigString(config, "out")
+colvars.setForceGroup(1)
+colvars.setTargetTemperature(300)
+system.addForce(colvars)
+
+# Step size (ps), temperature (K), friction coefficient (1/ps)
+integrator = TemperatureScalingIntegrator(0.002, 300, 1.0)
+```
+
+The current factor is the `Context` parameter `temperatureScaling`. Forces and
+energy derivatives given to Colvars are those of the scaled energy.
 
 ## OpenMM FEP helpers
 

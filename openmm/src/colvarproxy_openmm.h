@@ -6,8 +6,11 @@
 
 #include "colvarproxy.h"
 
-#include <memory>
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -17,6 +20,10 @@ class ContextImpl;
 class Integrator;
 class ReferenceVirtualSites;
 class System;
+}
+
+namespace ColvarsPlugin {
+class TemperatureScalingIntegrator;
 }
 
 using OpenMM::ContextImpl;
@@ -30,7 +37,7 @@ using ColvarsPlugin::ColvarsForce;
 /// only during the current computeForce() call.
 class colvarproxy_openmm final : public colvarproxy {
 public:
-    colvarproxy_openmm(const ColvarsForce& owner, const System& system);
+    colvarproxy_openmm(const ColvarsForce& owner, ContextImpl& context);
     ~colvarproxy_openmm() override;
 
     int setup() override;
@@ -50,20 +57,13 @@ public:
     void error(std::string const& message) override;
     cvm::real rand_gaussian() override;
 
-    int get_alch_lambda(cvm::real* lambda) override;
-    int send_alch_lambda() override;
-    int request_alch_energy_freq(int freq) override;
-    int get_dE_dlambda(cvm::real* dEdLambda) override;
-
-#ifdef OPENMM_COLVARS_HAS_TABF_ALPHA
-    int get_tabf_alpha(cvm::real* alpha) override;
-#ifdef OPENMM_COLVARS_HAS_TABF_ALPHA_BOUNDARIES
-    int get_tabf_alpha_boundaries(cvm::real* lower, cvm::real* upper) override;
-#endif
-    int send_tabf_alpha() override;
-    int request_tabf_energy_freq(int freq) override;
-    int get_dE_dtabf_alpha(cvm::real* dEdAlpha) override;
-#endif
+    // Parameters controlled by the engine: the global parameters of the Context, under their own names
+    std::vector<std::string> get_available_external_params() const override;
+    int get_external_param_value(int index, cvm::real* value) override;
+    int get_external_param_boundaries(int index, cvm::real* lower, cvm::real* upper) override;
+    int request_driven_external_param(int index, int freq) override;
+    int send_external_param_value(int index, cvm::real value) override;
+    int get_external_param_dE(int index, cvm::real* dE) override;
 
     int load_atoms_pdb(char const* filename,
                        cvm::atom_group& atoms,
@@ -98,11 +98,19 @@ public:
     /// The integrator starts a step. Returns true if it must evaluate forces again at the current positions
     bool markStep(ContextImpl& context);
 
-    /// Does ABF need forces that are not part of an evaluation of these force groups?
-    bool needsOtherForceGroups(int groups) const;
+    /// Default values of the parameters that ColvarsForce defines, for TemperatureScalingIntegrator only
+    std::map<std::string, double> defaultParameters() const;
+
+    /// Does Colvars need the forces or energy derivatives of an evaluation of these groups, without its own?
+    bool needsForcesOfGroups(int groups) const;
     /// Keep the forces of an evaluation that does not include Colvars, to add them to the total force
     void saveGroupForces(ContextImpl& context, const std::vector<Vec3>& positions, int groups,
                          const std::vector<Vec3>* forceSnapshot);
+
+    /// Does Colvars use derivatives of the energy with respect to Context parameters?
+    bool needsParameterDerivatives() const { return !derivativeNames_.empty(); }
+    /// Replace ContextImpl::getEnergyParameterDerivatives() by a faster function
+    void setDerivativeReader(std::function<void(std::map<std::string, double>&)> reader) { readDerivatives_ = reader; }
 
     /// Prepare for the evaluation that ends a run; returns false if it has been done already
     bool beginFinalEvaluation(ContextImpl& context);
@@ -112,6 +120,10 @@ public:
     void addForcesToOpenMM(std::vector<Vec3>& forces) const;
 
     double biasEnergy() const;
+
+protected:
+    int request_engine_external_param(std::string const& name, std::string* canonical_name, int* engine_id,
+                                      bool query_only) override;
 
 private:
     int updateInput(ContextImpl& context, const std::vector<Vec3>& positions,
@@ -141,12 +153,15 @@ private:
                            const std::vector<Vec3>* forceSnapshot);
     bool inferTotalForcesSameStep() const;
     void clearPreviousOpenMMForces(std::vector<Vec3>& forces) const;
-    void captureLambdaDerivative(ContextImpl& context);
-    double contextParameter(ContextImpl& context, const std::string& name, double defaultValue) const;
-    void setContextParameter(ContextImpl& context, const std::string& name, double value) const;
-    double integratorGlobal(ContextImpl& context, const std::string& name, double defaultValue) const;
-    bool setIntegratorGlobal(ContextImpl& context, const std::string& name, double value) const;
-    double tabfAlpha(ContextImpl& context) const;
+    /// Find the energy derivatives needed by Colvars, and check that OpenMM can compute them
+    void initializeParameterDerivatives(ContextImpl& context);
+    /// Can OpenMM keep parameter values that are set during a step?
+    void validateDrivenParameter(ContextImpl& context, const std::string& name) const;
+    void updateParameterDerivatives();
+    /// Factor that divides the forces and energies from OpenMM (1 without TemperatureScalingIntegrator)
+    double temperatureScaling() const;
+    /// Forces or energy derivatives of all force groups are needed at each step
+    bool needsAllForceGroups() const { return total_force_requested || !derivativeNames_.empty(); }
 
     const ColvarsForce& owner_;
     const System& system_;
@@ -183,6 +198,7 @@ private:
         std::vector<Vec3> positions;
         /// Forces on the atoms requested by Colvars, in the same order
         std::vector<Vec3> forces;
+        std::map<std::string, double> derivatives;
     };
     /// Bit mask of the groups that contribute to the total force
     int physicalGroups_ = 0;
@@ -190,8 +206,6 @@ private:
     std::vector<const GroupForces*> missingGroupForces_;
     long long openmmInitialStep_;
     cvm::step_number colvarsInitialStep_;
-    long long lastLambdaWritebackStep_;
-    long long lastTabfAlphaWritebackStep_;
     Vec3 lastPbcA_;
     Vec3 lastPbcB_;
     Vec3 lastPbcC_;
@@ -202,11 +216,15 @@ private:
     std::uint64_t gaussianRngState_;
     bool gaussianRngHasSpare_;
     cvm::real gaussianRngSpare_;
-    bool currentLambdaDerivativeValid_;
-    double currentLambdaDerivative_;
-    bool tabfAlphaBoundariesValid_;
-    cvm::real tabfAlphaLowerBoundary_;
-    cvm::real tabfAlphaUpperBoundary_;
+    ColvarsPlugin::TemperatureScalingIntegrator* scalingIntegrator_;
+    /// Value of the factor when the Context is created
+    double initialTemperatureScaling_ = 1.0;
+    /// Parameters whose energy derivatives are needed
+    std::set<std::string> derivativeNames_;
+    std::map<std::string, double> derivatives_;
+    std::function<void(std::map<std::string, double>&)> readDerivatives_;
+    /// Added to the next error message
+    std::string parameterHint_;
 };
 
 #endif

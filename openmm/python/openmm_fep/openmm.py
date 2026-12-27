@@ -36,8 +36,7 @@ class PreparedLambdaABFSystem:
     colvars_force: object | None
     force_group_electrostatics: int
     force_group_vdw: int
-    lambda_parameter_name: str = "lambda"
-    lambda_derivative_parameter_name: str = "dE_dlambda"
+    lambda_parameter_name: str = "alchLambda"
     alchemical_pme_force: object | None = None
 
 
@@ -483,8 +482,7 @@ def prepare_lambda_abf_system(
     system,
     config: FEPConfig,
     colvars_force=None,
-    lambda_parameter_name: str = "lambda",
-    lambda_derivative_parameter_name: str = "dE_dlambda",
+    lambda_parameter_name: str = "alchLambda",
 ) -> PreparedLambdaABFSystem:
     """Prepare a continuous-lambda OpenMM System for Colvars alchLambda/eABF.
 
@@ -492,7 +490,7 @@ def prepare_lambda_abf_system(
     ``openmm_colvars.AlchemicalPMEForce`` so PME energy, forces and
     ``dE/dlambda`` are available to Colvars.  Soft-core vdW terms are custom
     forces whose expressions depend directly on the same OpenMM global
-    ``lambda`` parameter.
+    parameter, named ``alchLambda`` by default like the Colvars component.
     """
 
     openmm = _require_openmm()
@@ -536,7 +534,6 @@ def prepare_lambda_abf_system(
 
     alch_pme = AlchemicalPMEForce()
     alch_pme.setLambdaParameterName(lambda_parameter_name)
-    alch_pme.setLambdaDerivativeParameterName(lambda_derivative_parameter_name)
     if hasattr(alch_pme, "setElectrostaticLambdaStart"):
         alch_pme.setElectrostaticLambdaStart(float(config.alch_elec_lambda_start))
     _copy_pme_force_settings(nbforce, alch_pme)
@@ -660,12 +657,6 @@ def prepare_lambda_abf_system(
         new_system.addForce(bonds)
 
     if colvars_force is not None:
-        if hasattr(colvars_force, "setLambdaParameterName"):
-            colvars_force.setLambdaParameterName(lambda_parameter_name)
-        if hasattr(colvars_force, "setLambdaDerivativeParameterName"):
-            colvars_force.setLambdaDerivativeParameterName(lambda_derivative_parameter_name)
-        if hasattr(colvars_force, "setAlchemyEnabled"):
-            colvars_force.setAlchemyEnabled(True)
         if hasattr(colvars_force, "setUsesPeriodicBoundaryConditions"):
             colvars_force.setUsesPeriodicBoundaryConditions(_system_uses_periodic_nonbonded(new_system))
         new_system.addForce(colvars_force)
@@ -677,7 +668,6 @@ def prepare_lambda_abf_system(
         group_elec,
         group_vdw,
         lambda_parameter_name,
-        lambda_derivative_parameter_name,
         alch_pme,
     )
 

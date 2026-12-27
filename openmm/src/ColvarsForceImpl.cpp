@@ -1,4 +1,5 @@
 #include "ColvarsForceImpl.h"
+#include "TemperatureScalingIntegrator.h"
 #include "colvarproxy_openmm.h"
 
 #include "openmm/CustomExternalForce.h"
@@ -36,6 +37,80 @@ KERNEL void addForces(GLOBAL const real* RESTRICT forces,
 }
 )";
 
+const char* derivativeSumSource = R"(
+KERNEL void sumDerivatives(GLOBAL const mixed* RESTRICT buffer, GLOBAL mixed* RESTRICT sums,
+                           int bufferSize, int numDerivatives) {
+    LOCAL mixed local[GROUP_SIZE];
+    for (int parameter = 0; parameter < numDerivatives; parameter++) {
+        mixed sum = 0;
+        for (int index = numDerivatives*GLOBAL_ID+parameter; index < bufferSize; index += numDerivatives*GLOBAL_SIZE)
+            sum += buffer[index];
+        local[LOCAL_ID] = sum;
+        for (int i = 1; i < GROUP_SIZE; i *= 2) {
+            SYNC_THREADS;
+            if (LOCAL_ID%(i*2) == 0)
+                local[LOCAL_ID] += local[LOCAL_ID+i];
+        }
+        if (LOCAL_ID == 0)
+            sums[GROUP_ID*numDerivatives+parameter] = local[0];
+        SYNC_THREADS;
+    }
+}
+)";
+
+/// Sums the energy derivatives that OpenMM accumulates for each thread. OpenMM's own function uses a single
+/// group of threads, which takes most of the time of a step for small systems.
+class CudaDerivativeReader {
+public:
+    explicit CudaDerivativeReader(CudaContext& context) : context_(context) {}
+
+    void read(std::map<std::string, double>& derivatives)
+    {
+        const auto& names = context_.getEnergyParamDerivNames();
+        const int numDerivatives = static_cast<int>(names.size());
+        if (numDerivatives == 0) {
+            return;
+        }
+        ContextSelector selector(context_);
+        CudaArray& buffer = context_.getEnergyParamDerivBuffer();
+        if (!sums_.isInitialized()) {
+            sums_.initialize(context_, NumGroups * numDerivatives, buffer.getElementSize(), "colvarsDerivativeSums");
+            std::map<std::string, std::string> defines;
+            defines["GROUP_SIZE"] = std::to_string(GroupSize);
+            kernel_ = context_.compileProgram(derivativeSumSource, defines)->createKernel("sumDerivatives");
+            kernel_->addArg(buffer);
+            kernel_->addArg(sums_);
+            kernel_->addArg(static_cast<int>(buffer.getSize()));
+            kernel_->addArg(numDerivatives);
+        }
+        kernel_->execute(NumGroups * GroupSize, GroupSize);
+        derivatives = context_.getEnergyParamDerivWorkspace();
+        if (buffer.getElementSize() == sizeof(double)) {
+            add<double>(names, derivatives);
+        } else {
+            add<float>(names, derivatives);
+        }
+    }
+
+private:
+    static constexpr int NumGroups = 64;
+    static constexpr int GroupSize = 256;
+
+    template <class Real>
+    void add(const std::vector<std::string>& names, std::map<std::string, double>& derivatives)
+    {
+        std::vector<Real> values(sums_.getSize());
+        sums_.download(values);
+        for (size_t i = 0; i < values.size(); ++i) {
+            derivatives[names[i % names.size()]] += values[i];
+        }
+    }
+
+    CudaContext& context_;
+    CudaArray sums_;
+    ComputeKernel kernel_;
+};
+
 // The native virtual-site kernel resolves the current force array at launch.
 // Point it at a copy so the live buffer still receives its normal, single redistribution.
 class ScopedCudaForceBufferSwap {
@@ -64,10 +139,14 @@ public:
           computeContext_(computeContext),
           cudaContext_(computeContext),
           force_(force),
+          derivativeReader_(computeContext),
           snapshotVirtualSiteForces_(snapshotVirtualSiteForces),
           forceGroupFlag_(std::uint32_t{1} <<
                           static_cast<unsigned>(force.getOwner().getForceGroup()))
     {
+        force_.getProxy().setDerivativeReader([this](std::map<std::string, double>& derivatives) {
+            derivativeReader_.read(derivatives);
+        });
         ContextSelector selector(computeContext_);
         const int numParticles = context_.getSystem().getNumParticles();
         const int paddedNumParticles = computeContext_.getPaddedNumAtoms();
@@ -98,7 +177,7 @@ public:
     {
         (void) includeEnergy;
         const bool evaluatesColvars = (static_cast<std::uint32_t>(groups) & forceGroupFlag_) != 0;
-        if (!evaluatesColvars && !(includeForces && force_.getProxy().needsOtherForceGroups(groups))) {
+        if (!evaluatesColvars && !(includeForces && force_.getProxy().needsForcesOfGroups(groups))) {
             return 0.0;
         }
 
@@ -147,6 +226,7 @@ private:
     ComputeContext& computeContext_;
     CudaContext& cudaContext_;
     ColvarsForceImpl& force_;
+    CudaDerivativeReader derivativeReader_;
     bool snapshotVirtualSiteForces_;
     std::uint32_t forceGroupFlag_;
     CudaArray scratch_;
@@ -282,6 +362,17 @@ void validateTotalForceConfiguration(ContextImpl& context,
     validateTotalForceOrdering(context, owner, proxy);
 }
 
+void validateDerivativePlatform(ContextImpl& context, const colvarproxy_openmm& proxy)
+{
+    // Other platforms compute ColvarsForce at the same time as the other forces
+    const std::string platformName = context.getPlatform().getName();
+    if (proxy.needsParameterDerivatives() && platformName != "Reference" && platformName != "CPU") {
+        throw OpenMMException(
+            "Colvars cannot use energy derivatives (e.g. to drive alchLambda) on platform \"" + platformName +
+            "\". Use Reference or CPU, or build with OPENMM_COLVARS_ENABLE_CUDA_KERNELS=ON and use CUDA.");
+    }
+}
+
 void validateNonDeferredForceGroup(const ColvarsForce& owner)
 {
     if (owner.getForceGroup() == 31) {
@@ -309,7 +400,7 @@ void ColvarsForceImpl::initialize(ContextImpl& context)
             throw OpenMMException(
                 "CUDA ColvarsForce currently supports a single CUDA context only");
         }
-        proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
+        proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context);
         validateTotalForceConfiguration(context, owner_, *proxy_, true);
         proxy_->initializeStepDetection(context);
         CudaContext& computeContext = *data->contexts[0];
@@ -324,8 +415,9 @@ void ColvarsForceImpl::initialize(ContextImpl& context)
 #endif
     validateNonDeferredForceGroup(owner_);
     CustomCPPForceImpl::initialize(context);
-    proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
+    proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context);
     validateTotalForceConfiguration(context, owner_, *proxy_, false);
+    validateDerivativePlatform(context, *proxy_);
     proxy_->initializeStepDetection(context);
 }
 
@@ -339,7 +431,7 @@ double ColvarsForceImpl::calcForcesAndEnergy(ContextImpl& context,
     }
     if ((groups & (1 << owner_.getForceGroup())) == 0) {
         // The preceding forces have been computed: ABF may need them later in this step
-        if (includeForces && proxy_->needsOtherForceGroups(groups)) {
+        if (includeForces && proxy_->needsForcesOfGroups(groups)) {
             std::vector<Vec3> positions;
             context.getPositions(positions);
             proxy_->saveGroupForces(context, positions, groups, nullptr);
@@ -364,6 +456,9 @@ void ColvarsForceImpl::finishRun(ContextImpl& context)
     if (proxy_->beginFinalEvaluation(context)) {
         const int groups = context.getIntegrator().getIntegrationForceGroups();
         try {
+            if (auto* scaling = dynamic_cast<TemperatureScalingIntegrator*>(&context.getIntegrator())) {
+                scaling->updateDerivative(context);
+            }
             context.calcForcesAndEnergy(true, false, groups | (1 << owner_.getForceGroup()));
         } catch (...) {
             proxy_->endFinalEvaluation();
@@ -390,7 +485,7 @@ double ColvarsForceImpl::computeForce(ContextImpl& context,
 {
     std::fill(forces.begin(), forces.end(), Vec3());
     if (proxy_ == nullptr) {
-        proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context.getSystem());
+        proxy_ = std::make_unique<colvarproxy_openmm>(owner_, context);
     }
 
     const double energy = proxy_->calculate(context, positions, includeForces, groups, forceSnapshot);
@@ -400,10 +495,5 @@ double ColvarsForceImpl::computeForce(ContextImpl& context,
 
 std::map<std::string, double> ColvarsForceImpl::getDefaultParameters()
 {
-    std::map<std::string, double> parameters;
-    if (owner_.getAlchemyEnabled()) {
-        parameters[owner_.getLambdaParameterName()] = 0.0;
-        parameters[owner_.getLambdaDerivativeParameterName()] = 0.0;
-    }
-    return parameters;
+    return proxy_ == nullptr ? std::map<std::string, double>() : proxy_->defaultParameters();
 }

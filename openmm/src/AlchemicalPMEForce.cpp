@@ -41,8 +41,7 @@ void validateFinite(double value, const std::string& label)
 } // namespace
 
 AlchemicalPMEForce::AlchemicalPMEForce()
-    : lambdaParameterName_("lambda"),
-      lambdaDerivativeParameterName_("dE_dlambda"),
+    : lambdaParameterName_("alchLambda"),
       electrostaticLambdaStart_(0.0),
       nonbondedMethod_(PME),
       cutoffDistance_(1.0),
@@ -177,17 +176,6 @@ void AlchemicalPMEForce::setLambdaParameterName(const std::string& name)
 {
     validateName(name, "lambdaParameterName");
     lambdaParameterName_ = name;
-}
-
-const std::string& AlchemicalPMEForce::getLambdaDerivativeParameterName() const
-{
-    return lambdaDerivativeParameterName_;
-}
-
-void AlchemicalPMEForce::setLambdaDerivativeParameterName(const std::string& name)
-{
-    validateName(name, "lambdaDerivativeParameterName");
-    lambdaDerivativeParameterName_ = name;
 }
 
 double AlchemicalPMEForce::getElectrostaticLambdaStart() const

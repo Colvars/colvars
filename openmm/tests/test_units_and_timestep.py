@@ -54,14 +54,12 @@ abf {{
 """
 
 
-def make_context(config, prefix, platform_name, positions, integrator, tabf_readback=False, alchemy=False):
+def make_context(config, prefix, platform_name, positions, integrator):
     system = mm.System()
     for _ in positions:
         system.addParticle(12.0)
     force = ColvarsForce.fromConfigString(config, str(prefix))
     force.setRandomSeed(17)
-    force.setTabfEnabled(tabf_readback)
-    force.setAlchemyEnabled(alchemy)
     system.addForce(force)
     platform = mm.Platform.getPlatformByName(platform_name)
     properties = {"Precision": "double"} if platform_name == "CUDA" else {}
@@ -71,22 +69,22 @@ def make_context(config, prefix, platform_name, positions, integrator, tabf_read
 
 
 def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
-        initial_dt_fs=None, change_after_steps=0, probe_before_change=False, tabf_readback=False):
+        initial_dt_fs=None, change_after_steps=0, probe_before_change=False, post_step_readback=False):
     # Evaluate forces at every integration step.
     start_dt_fs = dt_fs if initial_dt_fs is None else initial_dt_fs
     integrator = mm.CustomIntegrator(start_dt_fs * unit.femtoseconds)
     integrator.addUpdateContextState()
     integrator.addPerDofVariable("observedForce", 0)
     integrator.addComputePerDof("observedForce", "f")
-    if tabf_readback:
-        # Translate both atoms for the first two steps so the TABF cache is
-        # refreshed. Keep the last geometry unchanged for the final readback.
+    if post_step_readback:
+        # Translate both atoms for the first two steps so forces are
+        # recomputed. Keep the last geometry unchanged for the final readback.
         integrator.addGlobalVariable("phase", 0)
         integrator.addComputePerDof("x", "x+0.001*step(1.5-phase)")
         integrator.addComputeGlobal("phase", "phase+1")
     else:
         integrator.addComputePerDof("x", "x")  # Invalidate OpenMM's force cache.
-    system, force, context = make_context(config, prefix, platform_name, positions, integrator, tabf_readback)
+    system, force, context = make_context(config, prefix, platform_name, positions, integrator)
     if initial_dt_fs is not None:
         if change_after_steps:
             integrator.step(change_after_steps)
@@ -95,7 +93,7 @@ def run(config, prefix, platform_name, positions, dt_fs=1, steps=0,
         integrator.setStepSize(dt_fs * unit.femtoseconds)
     if steps > change_after_steps:
         integrator.step(steps - change_after_steps)
-    if not tabf_readback:
+    if not post_step_readback:
         force.finishRun(context)  # Evaluate the last step
     state = context.getState(energy=True, forces=True)
     del context  # Close the Colvars trajectory before reading it.
@@ -188,18 +186,18 @@ class TestUnitsAndTimestep(unittest.TestCase):
                         integrator.step(1)
                     del context
 
-    def test_tabf_post_step_readback_keeps_completed_step(self):
+    def test_post_step_readback_keeps_completed_step(self):
         config = EABF_CONFIG.format(damping=1)
         positions = [(0, 0, 0), (1, 0, 0)]
         with tempfile.TemporaryDirectory() as tmp:
             for platform in PLATFORMS:
                 with self.subTest(platform=platform):
-                    options = dict(steps=3, initial_dt_fs=1, change_after_steps=3, tabf_readback=True)
+                    options = dict(steps=3, initial_dt_fs=1, change_after_steps=3, post_step_readback=True)
                     prefix = Path(tmp) / platform
                     baseline, trajectory = run(config, prefix, platform, positions, dt_fs=1, **options)
                     changed, recorded = run(config, prefix.with_name(platform + "-changed"),
                                             platform, positions, dt_fs=2, **options)
-                    # TABF permits reusing the preceding step for a readback of the same geometry.
+                    # OpenMM permits reusing the preceding step for a readback of the same geometry.
                     self.assertEqual([r["step"] for r in trajectory], [0, 1, 2])
                     self.assertEqual(recorded, trajectory)
                     self.assertEqual(changed.getPotentialEnergy(), baseline.getPotentialEnergy())
