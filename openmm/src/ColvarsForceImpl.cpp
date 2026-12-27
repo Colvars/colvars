@@ -176,6 +176,10 @@ public:
                                  int groups) override
     {
         (void) includeEnergy;
+        if (!computeContext_.getForcesValid()) {
+            // The neighbor list was too small: OpenMM will enlarge it, and repeat this evaluation
+            return 0.0;
+        }
         const bool evaluatesColvars = (static_cast<std::uint32_t>(groups) & forceGroupFlag_) != 0;
         if (!evaluatesColvars && !(includeForces && force_.getProxy().needsForcesOfGroups(groups))) {
             return 0.0;

@@ -399,5 +399,82 @@ class TestFinishRun(unittest.TestCase):
                         self.assertEqual(trajectory(second)[-1]["step"], 20)
 
 
+class TestNeighborListOverflow(unittest.TestCase):
+    """GPU platforms repeat an evaluation when the neighbor list is too small. The forces of the first
+    attempt are incomplete, and must not be used. An energy query beforehand enlarges the list."""
+
+    SIDE = 16
+    OUTPUT = "outputAppliedForce on\n outputTotalForce on"
+    CONFIGS = {
+        "abf": COLVAR.format(options=OUTPUT) + ABF,
+        "metadynamics": COLVAR.format(options="outputAppliedForce on") + BIASES["metadynamics"],
+        "extended": COLVAR.format(options=EXTENDED.replace("Damping 1", "Damping 0") + "\n outputEnergy on")
+        + "harmonic { colvars d\n centers 0.5\n forceConstant 5 }\n",
+        "lambda": """colvarsTrajFrequency 1
+            colvar {
+              name l
+              outputTotalForce on
+              extendedLagrangian on
+              extendedMass 1000
+              extendedLangevinDamping 0
+              reflectingLowerBoundary on
+              reflectingUpperBoundary on
+              alchLambda { }
+            }
+            """,
+    }
+
+    def set_spacing(self, context, spacing):
+        length = spacing * self.SIDE
+        context.setPeriodicBoxVectors(mm.Vec3(length, 0, 0), mm.Vec3(0, length, 0), mm.Vec3(0, 0, length))
+        # Slightly irregular, so that forces are not zero
+        context.setPositions([mm.Vec3(*(spacing * (n + 0.5) + 0.01 * ((7 * i + 3 * j + 5 * k + 11 * n) % 13) / 13
+                                        for n in (i, j, k)))
+                              for i in range(self.SIDE) for j in range(self.SIDE) for k in range(self.SIDE)])
+
+    def run_dense(self, name, platform, enlarge_first, dilute_steps, prefix):
+        system = mm.System()
+        system.setDefaultPeriodicBoxVectors(mm.Vec3(9.6, 0, 0), mm.Vec3(0, 9.6, 0), mm.Vec3(0, 0, 9.6))
+        nonbonded = mm.CustomNonbondedForce("(1+alchLambda)*0.8*((0.2/r)^12-(0.2/r)^6)")
+        nonbonded.addGlobalParameter("alchLambda", 0.5)
+        nonbonded.addEnergyParameterDerivative("alchLambda")
+        nonbonded.setNonbondedMethod(nonbonded.CutoffPeriodic)
+        nonbonded.setCutoffDistance(1.2)
+        for _ in range(self.SIDE**3):
+            system.addParticle(12)
+            nonbonded.addParticle([])
+        system.addForce(nonbonded)
+        force = ColvarsForce.fromConfigString(self.CONFIGS[name], str(prefix))
+        system.addForce(force)
+        integrator = mm.VerletIntegrator(0.001)
+        properties = {"Precision": "double"} if platform == "CUDA" else {}
+        context = mm.Context(system, integrator, mm.Platform.getPlatformByName(platform), properties)
+        if enlarge_first:
+            self.set_spacing(context, 0.2)
+            context.getState(energy=True)
+        if dilute_steps:
+            self.set_spacing(context, 0.6)
+            integrator.step(dilute_steps)
+        self.set_spacing(context, 0.2)
+        integrator.step(5)
+        force.finishRun(context)
+        del context
+        return trajectory(prefix), samples(prefix) if name == "abf" else None
+
+    @unittest.skipUnless("CUDA" in PLATFORMS, "CUDA only")
+    def test_overflow(self):
+        for name in self.CONFIGS:
+            for dilute_steps in (0, 5):
+                with self.subTest(name=name, dilute_steps=dilute_steps), tempfile.TemporaryDirectory() as tmp:
+                    expected, count = self.run_dense(name, "CUDA", True, dilute_steps, Path(tmp) / "a")
+                    rows, other_count = self.run_dense(name, "CUDA", False, dilute_steps, Path(tmp) / "b")
+                    self.assertEqual(len(rows), len(expected))
+                    self.assertEqual(count, other_count)
+                    for row, reference in zip(rows, expected):
+                        for column, value in reference.items():
+                            self.assertAlmostEqual(row[column], value, delta=1e-7 * (1 + abs(value)),
+                                                   msg=f"{column} at step {reference['step']}")
+
+
 if __name__ == "__main__":
     unittest.main()
