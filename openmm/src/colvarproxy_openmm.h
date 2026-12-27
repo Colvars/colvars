@@ -54,6 +54,7 @@ public:
 
     void add_energy(cvm::real energy) override;
     void log(std::string const& message) override;
+    /// Record an error message, without throwing an exception
     void error(std::string const& message) override;
     cvm::real rand_gaussian() override;
 
@@ -143,6 +144,8 @@ private:
     const std::vector<Vec3>& completeForces(ContextImpl& context, const std::vector<Vec3>& positions,
                                             const std::vector<Vec3>* forceSnapshot);
     void initializeColvars();
+    /// Raise recorded errors as an exception; only to be used outside of calls to the Colvars library
+    void throwOnError(int errorCode);
     void updateAtomIndexMap();
     void updatePbc(ContextImpl& context);
     bool shouldUsePbc(ContextImpl& context) const;

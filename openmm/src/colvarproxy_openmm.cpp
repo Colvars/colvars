@@ -48,6 +48,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -65,12 +66,16 @@ bool starts_with_record(const std::string& line)
     return line.rfind("ATOM  ", 0) == 0 || line.rfind("HETATM", 0) == 0;
 }
 
-double parse_pdb_double(const std::string& line, size_t offset, size_t count)
+/// Read a number from fixed columns; returns false if it is missing or invalid
+bool read_pdb_number(const std::string& line, size_t offset, size_t count, double& value)
 {
-    if (line.size() < offset + count) {
-        throw OpenMMException("PDB record is shorter than expected");
+    if (line.size() <= offset) {
+        return false;
     }
-    return std::stod(line.substr(offset, count));
+    const std::string field = line.substr(offset, count);
+    char* end = nullptr;
+    value = std::strtod(field.c_str(), &end);
+    return end != field.c_str() && field.find_first_not_of(" \t\r", end - field.c_str()) == std::string::npos;
 }
 
 char normalized_pdb_field(const std::string& field)
@@ -81,41 +86,29 @@ char normalized_pdb_field(const std::string& field)
     return static_cast<char>(std::toupper(static_cast<unsigned char>(field[0])));
 }
 
-double pdb_field_value(const std::string& line, char field)
+bool is_pdb_selector_field(char field)
 {
-    switch (field) {
-        case 'O':
-            return parse_pdb_double(line, 54, 6);
-        case 'B':
-            return parse_pdb_double(line, 60, 6);
-        case 'X':
-            return parse_pdb_double(line, 30, 8);
-        case 'Y':
-            return parse_pdb_double(line, 38, 8);
-        case 'Z':
-            return parse_pdb_double(line, 46, 8);
-        default:
-            throw OpenMMException("Unsupported PDB selector field");
-    }
+    return field != '\0' && std::string("OBXYZ").find(field) != std::string::npos;
 }
 
-bool pdb_field_matches(const std::string& line, char field, double requestedValue)
+/// Is this atom selected by the given field? Returns false if the field cannot be read
+bool match_pdb_field(const std::string& line, char field, double requestedValue, bool& matches)
 {
-    if (field == '\0') {
-        return true;
+    static const std::map<char, std::pair<size_t, size_t>> columns = {
+        {'O', {54, 6}}, {'B', {60, 6}}, {'X', {30, 8}}, {'Y', {38, 8}}, {'Z', {46, 8}}};
+    double value = 0.0;
+    const auto& column = columns.at(field);
+    if (!read_pdb_number(line, column.first, column.second, value)) {
+        return false;
     }
-    const double value = pdb_field_value(line, field);
-    if (requestedValue != 0.0) {
-        return value == requestedValue;
-    }
-    return value != 0.0;
+    matches = requestedValue != 0.0 ? value == requestedValue : value != 0.0;
+    return true;
 }
 
-cvm::atom_pos pdb_position_angstrom(const std::string& line)
+bool read_pdb_position(const std::string& line, cvm::atom_pos& position)
 {
-    return cvm::atom_pos(parse_pdb_double(line, 30, 8),
-                         parse_pdb_double(line, 38, 8),
-                         parse_pdb_double(line, 46, 8));
+    return read_pdb_number(line, 30, 8, position.x) && read_pdb_number(line, 38, 8, position.y) &&
+           read_pdb_number(line, 46, 8, position.z);
 }
 
 bool is_orthorhombic(const Vec3& a, const Vec3& b, const Vec3& c)
@@ -581,17 +574,21 @@ colvarproxy_openmm::~colvarproxy_openmm()
 
 void colvarproxy_openmm::initializeColvars()
 {
-    int errorCode = COLVARS_OK;
-    errorCode |= set_unit_system(owner_.getUnitSystem(), false);
-    errorCode |= set_target_temperature(owner_.getTargetTemperature());
-    errorCode |= parse_module_config();
-    errorCode |= setup();
-    errorCode |= cvmodule->setup_input();
-    errorCode |= cvmodule->setup_output();
+    // Stop at the first operation that fails: the next ones could only report its consequences
+    throwOnError(set_unit_system(owner_.getUnitSystem(), false));
+    throwOnError(set_target_temperature(owner_.getTargetTemperature()));
+    throwOnError(parse_module_config());
+    throwOnError(setup());
+    throwOnError(cvmodule->setup_input());
+    throwOnError(cvmodule->setup_output());
+    isInitialized_ = true;
+}
+
+void colvarproxy_openmm::throwOnError(int errorCode)
+{
     if (errorCode != COLVARS_OK || cvmodule->get_error() != COLVARS_OK) {
         throw OpenMMException(format_colvars_error(get_error_msgs()));
     }
-    isInitialized_ = true;
 }
 
 int colvarproxy_openmm::setup()
@@ -703,8 +700,12 @@ void colvarproxy_openmm::log(std::string const& message)
 
 void colvarproxy_openmm::error(std::string const& message)
 {
+    // Colvars must return normally after an error: throwOnError() raises the exception afterwards
     add_error_msg(message);
-    throw OpenMMException(format_colvars_error(message + parameterHint_));
+    if (!parameterHint_.empty()) {
+        add_error_msg(parameterHint_);
+        parameterHint_.clear();
+    }
 }
 
 cvm::real colvarproxy_openmm::rand_gaussian()
@@ -1078,8 +1079,8 @@ int colvarproxy_openmm::load_atoms_pdb(char const* filename,
                                       double pdbFieldValue)
 {
     const char field = normalized_pdb_field(pdbField);
-    if (field == '\0') {
-        return cvmodule->error("Error: load_atoms_pdb requires a PDB selector field.\n",
+    if (!is_pdb_selector_field(field)) {
+        return cvmodule->error("Error: selecting atoms from a PDB file requires one of the fields O, B, X, Y or Z.\n",
                                COLVARS_INPUT_ERROR);
     }
 
@@ -1097,7 +1098,13 @@ int colvarproxy_openmm::load_atoms_pdb(char const* filename,
         if (!starts_with_record(line)) {
             continue;
         }
-        if (pdb_field_matches(line, field, pdbFieldValue)) {
+        bool useThisAtom = false;
+        if (!match_pdb_field(line, field, pdbFieldValue, useThisAtom)) {
+            return cvmodule->error("Error: cannot read field " + std::string(1, field) + " of atom number " +
+                                       std::to_string(pdbAtomIndex + 1) + " in PDB file \"" + filenameString + "\".\n",
+                                   COLVARS_INPUT_ERROR);
+        }
+        if (useThisAtom) {
             if (pdbAtomIndex >= system_.getNumParticles()) {
                 return cvmodule->error(
                     "Error: PDB file \"" + filenameString + "\" selects atom number " +
@@ -1124,6 +1131,9 @@ int colvarproxy_openmm::load_coords_pdb(char const* filename,
 {
     const char field = normalized_pdb_field(pdbField);
     const std::string filenameString = filename == nullptr ? std::string() : std::string(filename);
+    if (sortedIds.empty() && field != '\0' && !is_pdb_selector_field(field)) {
+        return cvmodule->error("Error: the PDB field must be one of O, B, X, Y or Z.\n", COLVARS_INPUT_ERROR);
+    }
     int previousId = -1;
     for (int atomId : sortedIds) {
         if (atomId < 0 || atomId >= system_.getNumParticles()) {
@@ -1156,16 +1166,27 @@ int colvarproxy_openmm::load_coords_pdb(char const* filename,
             continue;
         }
 
-        bool useThisAtom = pdb_field_matches(line, field, pdbFieldValue);
-        if (!sortedIds.empty()) {
+        bool useThisAtom = true;
+        bool valid = true;
+        if (sortedIds.empty()) {
+            valid = field == '\0' || match_pdb_field(line, field, pdbFieldValue, useThisAtom);
+        } else {
             useThisAtom = nextSortedId < sortedIds.size() && sortedIds[nextSortedId] == pdbAtomIndex;
             if (useThisAtom) {
                 ++nextSortedId;
             }
         }
 
+        cvm::atom_pos pos;
+        if (valid && useThisAtom) {
+            valid = read_pdb_position(line, pos);
+        }
+        if (!valid) {
+            return cvmodule->error("Error: cannot read atom number " + std::to_string(pdbAtomIndex + 1) +
+                                       " in PDB file \"" + filenameString + "\".\n",
+                                   COLVARS_INPUT_ERROR);
+        }
         if (useThisAtom) {
-            const auto pos = pdb_position_angstrom(line);
             selectedPositions.emplace_back(angstrom_to_internal(pos.x),
                                            angstrom_to_internal(pos.y),
                                            angstrom_to_internal(pos.z));
@@ -1258,7 +1279,7 @@ int colvarproxy_openmm::updateInput(ContextImpl& context, const std::vector<Vec3
 
     auto& appliedForces = *(modify_atom_applied_forces());
     std::fill(appliedForces.begin(), appliedForces.end(), cvm::rvector(0.0, 0.0, 0.0));
-    return COLVARS_OK;
+    return cvmodule->get_error();
 }
 
 void colvarproxy_openmm::initializeStepDetection(ContextImpl& context)
@@ -1479,9 +1500,8 @@ void colvarproxy_openmm::endFinalEvaluation()
 
 void colvarproxy_openmm::writeFinalOutput()
 {
-    if (post_run() != COLVARS_OK || cvmodule->get_error() != COLVARS_OK) {
-        throw OpenMMException(format_colvars_error(get_error_msgs()));
-    }
+    throwOnError(COLVARS_OK); // Do not write the results of a step that failed
+    throwOnError(post_run());
 }
 
 void colvarproxy_openmm::validateBarostat() const
@@ -1538,6 +1558,8 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
     if (!isInitialized_) {
         initializeColvars();
     }
+    // Errors are permanent: the state of Colvars is undefined after a step that failed
+    throwOnError(COLVARS_OK);
 
     // A CompoundIntegrator can switch to an adaptive integrator between calls.
     const Integrator* integrator = &current_integrator(context.getIntegrator());
@@ -1560,11 +1582,8 @@ double colvarproxy_openmm::calculate(ContextImpl& context, const std::vector<Vec
         lastRealStep_ = evaluatedStep_;
     }
 
-    int errorCode = updateInput(context, positions, forceSnapshot);
-    errorCode |= cvmodule->calc();
-    if (errorCode != COLVARS_OK || cvmodule->get_error() != COLVARS_OK) {
-        throw OpenMMException(format_colvars_error(get_error_msgs()));
-    }
+    throwOnError(updateInput(context, positions, forceSnapshot));
+    throwOnError(cvmodule->calc());
     return biasEnergy();
 }
 
