@@ -595,7 +595,10 @@ int colvar::dipole_magnitude::init(std::string const &conf)
 {
   int error_code = cvc::init(conf);
   atoms = parse_group(conf, "atoms");
-  if (!atoms) error_code |= COLVARS_INPUT_ERROR;
+  if (!atoms) {
+    return error_code | COLVARS_INPUT_ERROR;
+  }
+  error_code |= atoms->enable(f_ag_charges);
   return error_code;
 }
 

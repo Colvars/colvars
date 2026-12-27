@@ -230,6 +230,10 @@ int cvm::atom_group::init_dependencies() {
     init_feature(f_ag_collect_atom_ids, "collect_atom_ids", f_type_dynamic);
     exclude_feature_self(f_ag_collect_atom_ids, f_ag_scalable);
 
+    // Scalable groups do not have the charges of each atom
+    init_feature(f_ag_charges, "atomic_charges", f_type_static);
+    exclude_feature_self(f_ag_charges, f_ag_scalable);
+
     // check that everything is initialized
     for (i = 0; i < colvardeps::f_ag_ntot; i++) {
       if (is_not_set(i)) {
@@ -258,6 +262,7 @@ int cvm::atom_group::init_dependencies() {
   feature_states[f_ag_fitting_group].available = true;
   feature_states[f_ag_explicit_gradient].available = true;
   feature_states[f_ag_collect_atom_ids].available = true;
+  feature_states[f_ag_charges].available = true;
 
   return COLVARS_OK;
 }

@@ -450,6 +450,8 @@ public:
     f_ag_scalable_com,
     /// \brief Build list of atoms involved in atom group
     f_ag_collect_atom_ids,
+    /// \brief The charges of the atoms are used, not only their masses
+    f_ag_charges,
     f_ag_ntot
   };
 
