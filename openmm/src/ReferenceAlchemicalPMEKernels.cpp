@@ -34,28 +34,17 @@ using AlchemicalPME::cross;
 using AlchemicalPME::dot;
 using AlchemicalPME::orderedPair;
 
-void reciprocalBoxVectors(const Vec3 boxVectors[3], Vec3 recipBoxVectors[3])
+Vec3 minimumImage(const Vec3& delta, const Vec3 boxVectors[3])
 {
     const double volume = dot(boxVectors[0], cross(boxVectors[1], boxVectors[2]));
     if (std::abs(volume) < std::numeric_limits<double>::epsilon()) {
         throw OpenMMException("AlchemicalPMEForce requires a non-singular periodic box");
     }
-    recipBoxVectors[0] = cross(boxVectors[1], boxVectors[2])*(1.0/volume);
-    recipBoxVectors[1] = cross(boxVectors[2], boxVectors[0])*(1.0/volume);
-    recipBoxVectors[2] = cross(boxVectors[0], boxVectors[1])*(1.0/volume);
-}
-
-Vec3 minimumImage(const Vec3& delta, const Vec3 boxVectors[3])
-{
-    Vec3 recip[3];
-    reciprocalBoxVectors(boxVectors, recip);
-    double x = dot(delta, recip[0]);
-    double y = dot(delta, recip[1]);
-    double z = dot(delta, recip[2]);
-    x -= std::floor(x + 0.5);
-    y -= std::floor(y + 0.5);
-    z -= std::floor(z + 0.5);
-    return boxVectors[0]*x + boxVectors[1]*y + boxVectors[2]*z;
+    Vec3 result = delta;
+    result -= boxVectors[2]*std::floor(result[2]/boxVectors[2][2] + 0.5);
+    result -= boxVectors[1]*std::floor(result[1]/boxVectors[1][1] + 0.5);
+    result -= boxVectors[0]*std::floor(result[0]/boxVectors[0][0] + 0.5);
+    return result;
 }
 
 double getContextParameter(ContextImpl& context, const std::string& name, double defaultValue)

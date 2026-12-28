@@ -16,11 +16,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <limits>
+#include <locale>
 #include <map>
 #include <memory>
 #include <numeric>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -646,9 +649,9 @@ public:
         defines["GRID_SIZE_X"] = std::to_string(nx);
         defines["GRID_SIZE_Y"] = std::to_string(ny);
         defines["GRID_SIZE_Z"] = std::to_string(nz);
-        defines["EWALD_ALPHA"] = std::to_string(alpha);
-        defines["RECIP_EXP_FACTOR"] = std::to_string(AlchemicalPME::Pi*AlchemicalPME::Pi/(alpha*alpha));
-        defines["EPSILON_FACTOR"] = std::to_string(std::sqrt(AlchemicalPME::CoulombConstant));
+        defines["EWALD_ALPHA"] = realLiteral(alpha);
+        defines["RECIP_EXP_FACTOR"] = realLiteral(AlchemicalPME::Pi*AlchemicalPME::Pi/(alpha*alpha));
+        defines["EPSILON_FACTOR"] = realLiteral(std::sqrt(AlchemicalPME::CoulombConstant));
         const std::string cudaSource =
             std::string(AlchemicalPMECudaSourcePart1) +
             AlchemicalPMECudaSourcePart2 +
@@ -678,7 +681,10 @@ private:
     }
 
     static std::string realLiteral(double value) {
-        return std::to_string(value);
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream << std::setprecision(std::numeric_limits<double>::max_digits10) << value;
+        return stream.str();
     }
 
     double getEwaldAlpha() const {
