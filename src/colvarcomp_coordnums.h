@@ -249,7 +249,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::switching_function(
     }
   }
 
-  constexpr bool use_tolerance = flags & (ef_use_pairlist | ef_tolerance);
+  constexpr bool use_tolerance = (flags & (ef_use_pairlist | ef_tolerance)) != 0;
   cvm::real func, inv_one_pairlist_tol;
   if (use_tolerance) {
     inv_one_pairlist_tol = 1 / (1.0-pairlist_tol);
@@ -309,7 +309,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::compute_pair_coordnum(
   cvm::real pairlist_tol_l2_max,
   cvm::system_boundary_conditions const &bc)
 {
-  constexpr bool use_tolerance = flags & (ef_use_pairlist | ef_tolerance);
+  constexpr bool use_tolerance = (flags & (ef_use_pairlist | ef_tolerance)) != 0;
   const cvm::atom_pos pos1{a1x, a1y, a1z};
   const cvm::atom_pos pos2{a2x, a2y, a2z};
 
