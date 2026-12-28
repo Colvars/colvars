@@ -2,6 +2,7 @@
 #define OPENMM_ALCHEMICAL_PME_UTILITIES_H
 
 #include "AlchemicalPMEForce.h"
+#include "openmm/OpenMMException.h"
 #include "openmm/Vec3.h"
 
 #include <algorithm>
@@ -72,6 +73,15 @@ inline double clamp01(double value)
     return std::max(0.0, std::min(1.0, value));
 }
 
+// Interpolated parameters are constant outside of [0, 1].  At both end points, the derivative is that
+// of the inner side.
+inline bool lambdaInRange(double lambda)
+{
+    return lambda >= 0.0 && lambda <= 1.0;
+}
+
+// Expects lambda within [0, 1].  Where the schedule starts or ends inside of this range, the derivative is
+// that of the right-hand side, as in the lambda schedules of openmm_fep.
 inline void interpolateElectrostaticEndpoint(double value0,
                                              double value1,
                                              double lambda,
@@ -79,44 +89,40 @@ inline void interpolateElectrostaticEndpoint(double value0,
                                              double& value,
                                              double& dValue)
 {
-    if (electrostaticLambdaStart <= 0.0) {
-        value = interpolate(value0, value1, lambda);
-        dValue = derivative(value0, value1);
-        return;
-    }
-
-    const double valueTol = 1.0e-12;
-    const bool grow = std::abs(value0) <= valueTol && std::abs(value1) > valueTol;
-    const bool vanish = std::abs(value1) <= valueTol && std::abs(value0) > valueTol;
-    if (grow) {
-        const double denom = 1.0 - electrostaticLambdaStart;
-        if (lambda <= electrostaticLambdaStart) {
-            value = 0.0;
-            dValue = 0.0;
+    if (electrostaticLambdaStart > 0.0) {
+        const double valueTol = 1.0e-12;
+        const double range = 1.0 - electrostaticLambdaStart;
+        if (std::abs(value0) <= valueTol && std::abs(value1) > valueTol) {
+            const bool active = lambda >= electrostaticLambdaStart;
+            value = active ? value1*(lambda - electrostaticLambdaStart)/range : 0.0;
+            dValue = active ? value1/range : 0.0;
+            return;
         }
-        else {
-            const double schedule = clamp01((lambda - electrostaticLambdaStart)/denom);
-            value = value1*schedule;
-            dValue = schedule < 1.0 ? value1/denom : 0.0;
+        if (std::abs(value1) <= valueTol && std::abs(value0) > valueTol) {
+            const bool active = lambda < range;
+            value = active ? value0*(1.0 - lambda/range) : 0.0;
+            dValue = active ? -value0/range : 0.0;
+            return;
         }
-        return;
-    }
-    if (vanish) {
-        const double end = 1.0 - electrostaticLambdaStart;
-        if (lambda >= end) {
-            value = 0.0;
-            dValue = 0.0;
-        }
-        else {
-            const double schedule = clamp01(1.0 - lambda/end);
-            value = value0*schedule;
-            dValue = schedule > 0.0 ? -value0/end : 0.0;
-        }
-        return;
     }
 
     value = interpolate(value0, value1, lambda);
     dValue = derivative(value0, value1);
+}
+
+inline void validatePMEParameters(const AlchemicalPMEForce& force)
+{
+    double alpha = 0.0;
+    int nx = 0, ny = 0, nz = 0;
+    force.getPMEParameters(alpha, nx, ny, nz);
+    if (alpha == 0.0 || nx <= 0 || ny <= 0 || nz <= 0) {
+        throw OpenMM::OpenMMException("AlchemicalPMEForce PME mode requires explicit non-zero PME parameters");
+    }
+    // ReferencePME writes out of bounds otherwise
+    if (std::min(nx, std::min(ny, nz)) <= force.getPMEInterpolationOrder()) {
+        throw OpenMM::OpenMMException(
+            "AlchemicalPMEForce requires PME grid dimensions larger than the interpolation order");
+    }
 }
 
 inline double dot(const OpenMM::Vec3& a, const OpenMM::Vec3& b)

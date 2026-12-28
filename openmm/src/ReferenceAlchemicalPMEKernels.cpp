@@ -30,9 +30,12 @@ using AlchemicalPME::SqrtPi;
 using AlchemicalPME::buildExceptionPairs;
 using AlchemicalPME::buildExceptionStates;
 using AlchemicalPME::buildParticleStates;
+using AlchemicalPME::clamp01;
 using AlchemicalPME::cross;
 using AlchemicalPME::dot;
+using AlchemicalPME::lambdaInRange;
 using AlchemicalPME::orderedPair;
+using AlchemicalPME::validatePMEParameters;
 
 Vec3 minimumImage(const Vec3& delta, const Vec3 boxVectors[3])
 {
@@ -100,7 +103,8 @@ private:
                      std::vector<Vec3>& forces,
                      const Vec3 boxVectors[3],
                      double& dEdLambda) {
-        const double lambda = getContextParameter(context, owner_->getLambdaParameterName(), 0.0);
+        const double lambdaParameter = getContextParameter(context, owner_->getLambdaParameterName(), 0.0);
+        const double lambda = clamp01(lambdaParameter);
         buildParticleStates(*owner_, lambda, particleState_);
         buildExceptionStates(*owner_, lambda, exceptionState_);
 
@@ -119,8 +123,8 @@ private:
         double alpha = 0.0;
         int nx = 0, ny = 0, nz = 0;
         owner_->getPMEParameters(alpha, nx, ny, nz);
-        if (usePME && (alpha == 0.0 || nx <= 0 || ny <= 0 || nz <= 0)) {
-            throw OpenMMException("AlchemicalPMEForce PME mode requires explicit non-zero PME parameters");
+        if (usePME) {
+            validatePMEParameters(*owner_);
         }
 
         double energy = 0.0;
@@ -199,15 +203,25 @@ private:
             }
             const double r2 = dot(delta, delta);
             const double r = std::sqrt(r2);
-            if (r == 0.0) {
-                throw OpenMMException("AlchemicalPMEForce encountered an exception with identical particle positions");
-            }
-            const double invR = 1.0/r;
-            const double invR2 = invR*invR;
             const auto& pi = particleState_[e.particle1];
             const auto& pj = particleState_[e.particle2];
             const double normalChargeProd = pi.charge*pj.charge;
             const double normalDChargeProd = pi.dCharge*pj.charge + pi.charge*pj.dCharge;
+            if (r == 0.0) {
+                if (e.chargeProd != 0.0 || e.dChargeProd != 0.0 || (e.sigma != 0.0 && e.epsilon != 0.0)) {
+                    throw OpenMMException("AlchemicalPMEForce encountered an exception with identical particle positions");
+                }
+                // Excluded particles may overlap, e.g. the two end states of a dual topology.
+                if (usePME) {
+                    // Limit of erf(alpha*r)/r
+                    const double screening = CoulombConstant*2.0*alpha/SqrtPi;
+                    energy -= screening*normalChargeProd;
+                    dEdLambda -= screening*normalDChargeProd;
+                }
+                continue;
+            }
+            const double invR = 1.0/r;
+            const double invR2 = invR*invR;
             if (e.chargeProd != 0.0 || e.dChargeProd != 0.0 ||
                 (usePME && (normalChargeProd != 0.0 || normalDChargeProd != 0.0))) {
                 double effectiveChargeProd = e.chargeProd;
@@ -295,6 +309,9 @@ private:
             dEdLambda -= CoulombConstant*Pi*totalCharge*totalDCharge/(volume*alpha*alpha);
         }
 
+        if (!lambdaInRange(lambdaParameter)) {
+            dEdLambda = 0.0;
+        }
         return energy;
     }
 

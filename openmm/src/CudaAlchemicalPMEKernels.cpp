@@ -124,47 +124,26 @@ DEVICE double3 sub3(double3 a, double3 b) {
     return makeDouble3(a.x-b.x, a.y-b.y, a.z-b.z);
 }
 
-DEVICE real clamp01(real value) {
-    return fmin((real) 1, fmax((real) 0, value));
-}
-
+// Same as interpolateElectrostaticEndpoint() in AlchemicalPMEUtilities.h
 DEVICE void interpolateElectrostaticEndpoint(real value0, real valueDelta, real lambda,
                                              real electrostaticLambdaStart,
                                              real* value, real* dValue) {
-    if (electrostaticLambdaStart <= (real) 0) {
-        *value = value0 + lambda*valueDelta;
-        *dValue = valueDelta;
-        return;
-    }
-    const real value1 = value0 + valueDelta;
-    const real valueTol = (real) 1.0e-12;
-    const bool grow = fabs(value0) <= valueTol && fabs(value1) > valueTol;
-    const bool vanish = fabs(value1) <= valueTol && fabs(value0) > valueTol;
-    if (grow) {
-        const real denom = (real) 1 - electrostaticLambdaStart;
-        if (lambda <= electrostaticLambdaStart) {
-            *value = (real) 0;
-            *dValue = (real) 0;
+    if (electrostaticLambdaStart > (real) 0) {
+        const real value1 = value0 + valueDelta;
+        const real valueTol = (real) 1.0e-12;
+        const real range = (real) 1 - electrostaticLambdaStart;
+        if (fabs(value0) <= valueTol && fabs(value1) > valueTol) {
+            const bool active = lambda >= electrostaticLambdaStart;
+            *value = active ? value1*(lambda - electrostaticLambdaStart)/range : (real) 0;
+            *dValue = active ? value1/range : (real) 0;
+            return;
         }
-        else {
-            const real schedule = clamp01((lambda - electrostaticLambdaStart)/denom);
-            *value = value1*schedule;
-            *dValue = schedule < (real) 1 ? value1/denom : (real) 0;
+        if (fabs(value1) <= valueTol && fabs(value0) > valueTol) {
+            const bool active = lambda < range;
+            *value = active ? value0*((real) 1 - lambda/range) : (real) 0;
+            *dValue = active ? -value0/range : (real) 0;
+            return;
         }
-        return;
-    }
-    if (vanish) {
-        const real end = (real) 1 - electrostaticLambdaStart;
-        if (lambda >= end) {
-            *value = (real) 0;
-            *dValue = (real) 0;
-        }
-        else {
-            const real schedule = clamp01((real) 1 - lambda/end);
-            *value = value0*schedule;
-            *dValue = schedule > (real) 0 ? -value0/end : (real) 0;
-        }
-        return;
     }
     *value = value0 + lambda*valueDelta;
     *dValue = valueDelta;
@@ -558,6 +537,31 @@ public:
                epsilon01 == epsilon02 && epsilon11 == epsilon12;
     }
 
+    // Particles linked by an exception belong together when OpenMM reorders identical molecules
+    int getNumParticleGroups() override {
+        return force_.getNumExceptions();
+    }
+
+    void getParticlesInGroup(int index, std::vector<int>& particles) override {
+        particles.resize(2);
+        double chargeProd0, chargeProd1, sigma0, sigma1, epsilon0, epsilon1;
+        force_.getExceptionParameters(index, particles[0], particles[1], chargeProd0, chargeProd1,
+                                      sigma0, sigma1, epsilon0, epsilon1);
+    }
+
+    bool areGroupsIdentical(int group1, int group2) override {
+        int particle1, particle2;
+        double chargeProd01, chargeProd11, sigma01, sigma11, epsilon01, epsilon11;
+        double chargeProd02, chargeProd12, sigma02, sigma12, epsilon02, epsilon12;
+        force_.getExceptionParameters(group1, particle1, particle2, chargeProd01, chargeProd11,
+                                      sigma01, sigma11, epsilon01, epsilon11);
+        force_.getExceptionParameters(group2, particle1, particle2, chargeProd02, chargeProd12,
+                                      sigma02, sigma12, epsilon02, epsilon12);
+        return chargeProd01 == chargeProd02 && chargeProd11 == chargeProd12 &&
+               sigma01 == sigma02 && sigma11 == sigma12 &&
+               epsilon01 == epsilon02 && epsilon11 == epsilon12;
+    }
+
 private:
     const AlchemicalPMEForce& force_;
 };
@@ -638,10 +642,8 @@ public:
         double alpha = 1.0;
         int nx = 1, ny = 1, nz = 1;
         if (force.getNonbondedMethod() == AlchemicalPMEForce::PME) {
+            AlchemicalPME::validatePMEParameters(force);
             force.getPMEParameters(alpha, nx, ny, nz);
-            if (alpha == 0.0 || nx <= 0 || ny <= 0 || nz <= 0) {
-                throw OpenMMException("AlchemicalPMEForce PME mode requires explicit non-zero PME parameters");
-            }
         }
         defines["M_PI"] = "3.14159265358979323846";
         defines["NUM_ATOMS"] = std::to_string(numAtoms_);
@@ -898,6 +900,9 @@ private:
         int nx = 0, ny = 0, nz = 0;
         owner_->getPMEParameters(alpha, nx, ny, nz);
         double electrostaticLambdaStart = owner_->getElectrostaticLambdaStart();
+        // Constant charges outside of [0, 1]: see also lambdaSource()
+        const bool lambdaInRange = AlchemicalPME::lambdaInRange(lambda);
+        lambda = AlchemicalPME::clamp01(lambda);
         float lambdaFloat = static_cast<float>(lambda);
         float electrostaticLambdaStartFloat = static_cast<float>(electrostaticLambdaStart);
         float alphaFloat = static_cast<float>(alpha);
@@ -986,6 +991,8 @@ private:
         int energyBufferSize = cu_->getEnergyBuffer().getSize();
         int numDerivatives = static_cast<int>(cu_->getEnergyParamDerivNames().size());
         int includeEnergyInt = includeEnergy ? 1 : 0;
+        // A negative index leaves out the derivative
+        int lambdaDerivativeIndex = lambdaInRange ? lambdaDerivativeIndex_ : -1;
         void* argsFinish[] = {
             &pmeEnergyBuffer_.getDevicePointer(),
             &pmeScalarBuffer_.getDevicePointer(),
@@ -994,7 +1001,7 @@ private:
             &pmeWorkSize,
             &energyBufferSize,
             &numDerivatives,
-            &lambdaDerivativeIndex_,
+            &lambdaDerivativeIndex,
             &includeEnergyInt
         };
         cu_->executeKernel(pmeFinishKernel_, argsFinish, energyBufferSize, threadBlockSize_);
@@ -1137,64 +1144,12 @@ private:
         uploadBoxVectorsIfNeeded();
     }
 
-    std::string utilityCommonSource(const std::string& derivVariable,
-                                    const std::string& lambdaName,
-                                    const std::string& particleParams1Name,
-                                    const std::string& particleParams2Name,
-                                    const std::string& exceptionParams1Name,
-                                    const std::string& exceptionParams2Name,
-                                    bool pmeException) const {
-        const double alpha = getEwaldAlpha();
-        const double twoOverSqrtPi = 2.0/AlchemicalPME::SqrtPi;
+    // Defines alchLambda, within [0, 1], and alchInRange, the factor of all derivatives
+    static std::string lambdaSource(const std::string& globalParameter) {
         std::string source;
-        source += "const real alchLambda = "+lambdaName+"[0];\n";
-        source += "const real alchElecStart = (real) "+realLiteral(owner_->getElectrostaticLambdaStart())+";\n";
-        source += "real alchClamp = (alchLambda < 0 ? 0 : (alchLambda > 1 ? 1 : alchLambda));\n";
-        source += "real alchActive = (alchElecStart <= 0 ? alchLambda : (alchLambda-alchElecStart)/(1-alchElecStart));\n";
-        source += "alchActive = (alchActive < 0 ? 0 : (alchActive > 1 ? 1 : alchActive));\n";
-        source += "real alchDActive = (alchElecStart <= 0 ? 1 : ((alchLambda <= alchElecStart || alchLambda >= 1) ? 0 : RECIP(1-alchElecStart)));\n";
-        source += "real tempAlchEnergy = 0;\n";
-        source += "real tempAlchDeriv = 0;\n";
-        source += "real tempAlchForce = 0;\n";
-        source += "real sigma = 0;\n";
-        source += "real dSigma = 0;\n";
-        source += "real epsilon = 0;\n";
-        source += "real dEpsilon = 0;\n";
-        source += "real chargeProd = 0;\n";
-        source += "real dChargeProd = 0;\n";
-        source += "real invR2 = invR*invR;\n";
-        source += "real r = RECIP(invR);\n";
-        source += "real sr = 0;\n";
-        source += "real sr2 = 0;\n";
-        source += "real sr6 = 0;\n";
-        source += "real sr12 = 0;\n";
-        if (pmeException) {
-            source += "const real alchAlpha = (real) "+realLiteral(alpha)+";\n";
-            source += "const real alchTwoOverSqrtPi = (real) "+realLiteral(twoOverSqrtPi)+";\n";
-            source += "(void) alchAlpha;\n";
-            source += "(void) alchTwoOverSqrtPi;\n";
-        }
-        source += "(void) "+particleParams1Name+";\n";
-        source += "(void) "+particleParams2Name+";\n";
-        source += "(void) "+exceptionParams1Name+";\n";
-        source += "(void) "+exceptionParams2Name+";\n";
-        source += "(void) alchClamp;\n";
-        source += "(void) alchActive;\n";
-        source += "(void) alchDActive;\n";
-        source += "(void) tempAlchEnergy;\n";
-        source += "(void) tempAlchDeriv;\n";
-        source += "(void) tempAlchForce;\n";
-        source += "(void) sigma;\n";
-        source += "(void) dSigma;\n";
-        source += "(void) epsilon;\n";
-        source += "(void) dEpsilon;\n";
-        source += "(void) chargeProd;\n";
-        source += "(void) dChargeProd;\n";
-        source += "(void) sr;\n";
-        source += "(void) sr2;\n";
-        source += "(void) sr6;\n";
-        source += "(void) sr12;\n";
-        source += "(void) "+derivVariable+";\n";
+        source += "const real alchLambdaParameter = "+globalParameter+";\n";
+        source += "const real alchLambda = alchLambdaParameter < 0 ? 0 : (alchLambdaParameter > 1 ? 1 : alchLambdaParameter);\n";
+        source += "const real alchInRange = alchLambdaParameter >= 0 && alchLambdaParameter <= 1 ? 1 : 0;\n";
         return source;
     }
 
@@ -1206,40 +1161,24 @@ private:
                                                  const std::string& lambdaStart) const {
         std::string source;
         source += "{\n";
+        source += "// Same as interpolateElectrostaticEndpoint() in AlchemicalPMEUtilities.h\n";
         source += "real alchValue0 = "+value0+";\n";
         source += "real alchValueDelta = "+valueDelta+";\n";
         source += "real alchValue1 = alchValue0 + alchValueDelta;\n";
-        source += "if ("+lambdaStart+" <= 0) {\n";
-        source += "    "+valueName+" = alchValue0 + "+lambda+"*alchValueDelta;\n";
-        source += "    "+derivName+" = alchValueDelta;\n";
+        source += "real alchRange = 1-"+lambdaStart+";\n";
+        source += "if ("+lambdaStart+" > 0 && fabs(alchValue0) <= (real) 1.0e-12 && fabs(alchValue1) > (real) 1.0e-12) {\n";
+        source += "    bool alchIsActive = "+lambda+" >= "+lambdaStart+";\n";
+        source += "    "+valueName+" = alchIsActive ? alchValue1*("+lambda+"-"+lambdaStart+")/alchRange : 0;\n";
+        source += "    "+derivName+" = alchIsActive ? alchValue1/alchRange : 0;\n";
+        source += "}\n";
+        source += "else if ("+lambdaStart+" > 0 && fabs(alchValue1) <= (real) 1.0e-12 && fabs(alchValue0) > (real) 1.0e-12) {\n";
+        source += "    bool alchIsActive = "+lambda+" < alchRange;\n";
+        source += "    "+valueName+" = alchIsActive ? alchValue0*(1-"+lambda+"/alchRange) : 0;\n";
+        source += "    "+derivName+" = alchIsActive ? -alchValue0/alchRange : 0;\n";
         source += "}\n";
         source += "else {\n";
-        source += "    bool alchGrow = fabs(alchValue0) <= (real) 1.0e-12 && fabs(alchValue1) > (real) 1.0e-12;\n";
-        source += "    bool alchVanish = fabs(alchValue1) <= (real) 1.0e-12 && fabs(alchValue0) > (real) 1.0e-12;\n";
-        source += "    if (alchGrow) {\n";
-        source += "        real alchDenom = 1-"+lambdaStart+";\n";
-        source += "        if ("+lambda+" <= "+lambdaStart+") { "+valueName+" = 0; "+derivName+" = 0; }\n";
-        source += "        else {\n";
-        source += "            real alchSchedule = ("+lambda+"-"+lambdaStart+")/alchDenom;\n";
-        source += "            alchSchedule = alchSchedule < 0 ? 0 : (alchSchedule > 1 ? 1 : alchSchedule);\n";
-        source += "            "+valueName+" = alchValue1*alchSchedule;\n";
-        source += "            "+derivName+" = alchSchedule < 1 ? alchValue1/alchDenom : 0;\n";
-        source += "        }\n";
-        source += "    }\n";
-        source += "    else if (alchVanish) {\n";
-        source += "        real alchEnd = 1-"+lambdaStart+";\n";
-        source += "        if ("+lambda+" >= alchEnd) { "+valueName+" = 0; "+derivName+" = 0; }\n";
-        source += "        else {\n";
-        source += "            real alchSchedule = 1-"+lambda+"/alchEnd;\n";
-        source += "            alchSchedule = alchSchedule < 0 ? 0 : (alchSchedule > 1 ? 1 : alchSchedule);\n";
-        source += "            "+valueName+" = alchValue0*alchSchedule;\n";
-        source += "            "+derivName+" = alchSchedule > 0 ? -alchValue0/alchEnd : 0;\n";
-        source += "        }\n";
-        source += "    }\n";
-        source += "    else {\n";
-        source += "        "+valueName+" = alchValue0 + "+lambda+"*alchValueDelta;\n";
-        source += "        "+derivName+" = alchValueDelta;\n";
-        source += "    }\n";
+        source += "    "+valueName+" = alchValue0 + "+lambda+"*alchValueDelta;\n";
+        source += "    "+derivName+" = alchValueDelta;\n";
         source += "}\n";
         source += "}\n";
         return source;
@@ -1262,7 +1201,7 @@ private:
         }
         std::string source;
         source += usesCutoff ? "if (atom1 < NUM_ATOMS && atom2 < NUM_ATOMS && r2 > 0 && r2 < (real) "+realLiteral(cutoff2)+") {\n" : "if (atom1 < NUM_ATOMS && atom2 < NUM_ATOMS && r2 > 0) {\n";
-        source += "const real alchLambda = alchemicalPMEUtilityGlobals["+std::to_string(lambdaGlobalParamIndex_)+"];\n";
+        source += lambdaSource("alchemicalPMEUtilityGlobals["+std::to_string(lambdaGlobalParamIndex_)+"]");
         source += "const real alchElecStart = (real) "+realLiteral(owner_->getElectrostaticLambdaStart())+";\n";
         source += "const int alchAtom1 = alchemicalPMEAtomIndex[atom1];\n";
         source += "const int alchAtom2 = alchemicalPMEAtomIndex[atom2];\n";
@@ -1272,9 +1211,6 @@ private:
         source += "const real4 alchemicalPMEUtilityParticleParams12 = alchemicalPMEUtilityParticleParams1[alchAtom2];\n";
         source += "const real4 alchemicalPMEUtilityParticleParams21 = alchemicalPMEUtilityParticleParams2[alchAtom1];\n";
         source += "const real4 alchemicalPMEUtilityParticleParams22 = alchemicalPMEUtilityParticleParams2[alchAtom2];\n";
-        source += "real alchActive = (alchElecStart <= 0 ? alchLambda : (alchLambda-alchElecStart)/(1-alchElecStart));\n";
-        source += "alchActive = (alchActive < 0 ? 0 : (alchActive > 1 ? 1 : alchActive));\n";
-        source += "real alchDActive = (alchElecStart <= 0 ? 1 : ((alchLambda <= alchElecStart || alchLambda >= 1) ? 0 : RECIP(1-alchElecStart)));\n";
         source += "real qi = 0;\n";
         source += "real dqi = 0;\n";
         source += electrostaticInterpolationSource("qi", "dqi", "alchemicalPMEUtilityParticleParams11.x",
@@ -1302,7 +1238,7 @@ private:
             source += "real erfcAlphaR = ERFC(alphaR);\n";
             source += "real prefactor = (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*chargeProd*invR;\n";
             source += "tempEnergy += prefactor*erfcAlphaR;\n";
-            source += derivVariable+" += interactionScale*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*invR*erfcAlphaR;\n";
+            source += derivVariable+" += interactionScale*alchInRange*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*invR*erfcAlphaR;\n";
             source += "dEdR += prefactor*(erfcAlphaR + alphaR*expAlphaRSqr*(real) "+realLiteral(twoOverSqrtPi)+")*invR2;\n";
         }
         else {
@@ -1312,12 +1248,12 @@ private:
                 source += "real reactionFieldC = (real) "+realLiteral(reactionFieldC)+";\n";
                 source += "real reactionFieldEnergy = invR + reactionFieldK*r2 - reactionFieldC;\n";
                 source += "tempEnergy += prefactor*reactionFieldEnergy;\n";
-                source += derivVariable+" += interactionScale*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*reactionFieldEnergy;\n";
+                source += derivVariable+" += interactionScale*alchInRange*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*reactionFieldEnergy;\n";
                 source += "dEdR += prefactor*(invR2*invR - 2*reactionFieldK);\n";
             }
             else {
                 source += "tempEnergy += prefactor*invR;\n";
-                source += derivVariable+" += interactionScale*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*invR;\n";
+                source += derivVariable+" += interactionScale*alchInRange*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*dChargeProd*invR;\n";
                 source += "dEdR += prefactor*invR2*invR;\n";
             }
         }
@@ -1330,7 +1266,7 @@ private:
         source += "    real sr6 = sr2*sr2*sr2;\n";
         source += "    real sr12 = sr6*sr6;\n";
         source += "    tempEnergy += 4*epsilon*(sr12-sr6);\n";
-        source += derivVariable+" += interactionScale*(4*dEpsilon*(sr12-sr6) + 4*epsilon*(12*sr12-6*sr6)*(dSigma/sigma));\n";
+        source += derivVariable+" += interactionScale*alchInRange*(4*dEpsilon*(sr12-sr6) + 4*epsilon*(12*sr12-6*sr6)*(dSigma/sigma));\n";
         source += "    dEdR += 24*epsilon*(2*sr12-sr6)*invR2;\n";
         source += "}\n";
         source += "}\n";
@@ -1357,11 +1293,8 @@ private:
         source += "real invR = RSQRT(r2);\n";
         source += "real invR2 = invR*invR;\n";
         source += "real r = RECIP(invR);\n";
-        source += "real alchLambda = "+lambdaArg+"["+std::to_string(lambdaGlobalParamIndex_)+"];\n";
+        source += lambdaSource(lambdaArg+"["+std::to_string(lambdaGlobalParamIndex_)+"]");
         source += "real alchElecStart = (real) "+realLiteral(owner_->getElectrostaticLambdaStart())+";\n";
-        source += "real alchActive = (alchElecStart <= 0 ? alchLambda : (alchLambda-alchElecStart)/(1-alchElecStart));\n";
-        source += "alchActive = (alchActive < 0 ? 0 : (alchActive > 1 ? 1 : alchActive));\n";
-        source += "real alchDActive = (alchElecStart <= 0 ? 1 : ((alchLambda <= alchElecStart || alchLambda >= 1) ? 0 : RECIP(1-alchElecStart)));\n";
         source += "int exceptionIndex = index + "+std::to_string(exceptionStartIndex)+";\n";
         source += "int2 exceptionAtoms = "+exceptionAtomsArg+"[index];\n";
         source += "(void) exceptionAtoms;\n";
@@ -1378,20 +1311,23 @@ private:
         source += "real dEpsilon = exceptionParams2.y;\n";
         source += "real tempEnergy = 0;\n";
         source += "real tempForce = 0;\n";
-        source += "tempEnergy += (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionChargeProd*invR;\n";
-        source += derivVariable+" += (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionDChargeProd*invR;\n";
-        source += "tempForce += (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionChargeProd*invR;\n";
+        // Excluded particles may overlap
+        source += "if (exceptionChargeProd != 0 || exceptionDChargeProd != 0) {\n";
+        source += "    tempEnergy += (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionChargeProd*invR;\n";
+        source += "    "+derivVariable+" += alchInRange*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionDChargeProd*invR;\n";
+        source += "    tempForce += (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*exceptionChargeProd*invR;\n";
+        source += "}\n";
         source += "if (sigma != 0 && epsilon != 0) {\n";
         source += "    real sr = sigma*invR;\n";
         source += "    real sr2 = sr*sr;\n";
         source += "    real sr6 = sr2*sr2*sr2;\n";
         source += "    real sr12 = sr6*sr6;\n";
         source += "    tempEnergy += 4*epsilon*(sr12-sr6);\n";
-        source += derivVariable+" += 4*dEpsilon*(sr12-sr6) + 4*epsilon*(12*sr12-6*sr6)*(dSigma/sigma);\n";
+        source += derivVariable+" += alchInRange*(4*dEpsilon*(sr12-sr6) + 4*epsilon*(12*sr12-6*sr6)*(dSigma/sigma));\n";
         source += "    tempForce += 24*epsilon*(2*sr12-sr6);\n";
         source += "}\n";
         source += "energy += tempEnergy;\n";
-        source += "delta *= tempForce*invR2;\n";
+        source += "delta *= (tempForce != 0 ? tempForce*invR2 : 0);\n";
         source += "real3 force1 = -delta;\n";
         source += "real3 force2 = delta;\n";
         return source;
@@ -1410,7 +1346,7 @@ private:
         source += "real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;\n";
         source += "real invR = RSQRT(r2);\n";
         source += "real r = RECIP(invR);\n";
-        source += "real alchLambda = "+lambdaArg+"["+std::to_string(lambdaGlobalParamIndex_)+"];\n";
+        source += lambdaSource(lambdaArg+"["+std::to_string(lambdaGlobalParamIndex_)+"]");
         source += "real alchElecStart = (real) "+realLiteral(owner_->getElectrostaticLambdaStart())+";\n";
         source += "real4 particle1Params1 = "+particleParams1Arg+"[exceptionAtoms.x];\n";
         source += "real4 particle2Params1 = "+particleParams1Arg+"[exceptionAtoms.y];\n";
@@ -1425,13 +1361,18 @@ private:
         source += "real normalChargeProd = qi*qj;\n";
         source += "real normalDChargeProd = dqi*qj + qi*dqj;\n";
         source += "real alphaR = (real) "+realLiteral(alpha)+"*r;\n";
-        source += "real erfAlphaR = ERF(alphaR);\n";
-        source += "real expAlphaRSqr = EXP(-alphaR*alphaR);\n";
-        source += "real tempEnergy = -(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalChargeProd*erfAlphaR*invR;\n";
-        source += derivVariable+" -= (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalDChargeProd*erfAlphaR*invR;\n";
-        source += "real tempForce = -(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalChargeProd*invR*(erfAlphaR - alphaR*expAlphaRSqr*(real) "+realLiteral(twoOverSqrtPi)+");\n";
-        source += "energy += tempEnergy;\n";
-        source += "delta *= tempForce*invR*invR;\n";
+        // Excluded particles may overlap: use the limit of erf(alpha*r)/r, as NonbondedForce does
+        source += "real screening = (real) "+realLiteral(twoOverSqrtPi*alpha)+";\n";
+        source += "real forceScale = 0;\n";
+        source += "if (alphaR > (real) 1e-6) {\n";
+        source += "    real erfAlphaR = ERF(alphaR);\n";
+        source += "    real expAlphaRSqr = EXP(-alphaR*alphaR);\n";
+        source += "    screening = erfAlphaR*invR;\n";
+        source += "    forceScale = invR*invR*invR*(erfAlphaR - alphaR*expAlphaRSqr*(real) "+realLiteral(twoOverSqrtPi)+");\n";
+        source += "}\n";
+        source += "energy -= (real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalChargeProd*screening;\n";
+        source += derivVariable+" -= alchInRange*(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalDChargeProd*screening;\n";
+        source += "delta *= -(real) "+realLiteral(AlchemicalPME::CoulombConstant)+"*normalChargeProd*forceScale;\n";
         source += "real3 force1 = -delta;\n";
         source += "real3 force2 = delta;\n";
         return source;
