@@ -189,6 +189,19 @@ std::string strip_colvars_comments(const std::string& input)
     return output;
 }
 
+std::string lowercase_token(std::string token)
+{
+    std::transform(token.begin(), token.end(), token.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    return token;
+}
+
+bool token_equals(const std::string& token, const std::string& keyword)
+{
+    return lowercase_token(token) == lowercase_token(keyword);
+}
+
 std::vector<std::string> tokenize_colvars_config(const std::string& input)
 {
     std::vector<std::string> tokens;
@@ -209,7 +222,7 @@ std::vector<std::string> tokenize_colvars_config(const std::string& input)
             }
             continue;
         }
-        token.push_back(static_cast<char>(std::tolower(ch)));
+        token.push_back(static_cast<char>(ch));
     }
     if (!token.empty()) {
         tokens.push_back(token);
@@ -222,7 +235,7 @@ std::vector<std::vector<std::string>> top_level_blocks(const std::vector<std::st
 {
     std::vector<std::vector<std::string>> blocks;
     for (size_t index = 0; index + 1 < tokens.size(); ++index) {
-        if (tokens[index] != keyword || tokens[index + 1] != "{") {
+        if (!token_equals(tokens[index], keyword) || tokens[index + 1] != "{") {
             continue;
         }
         int depth = 1;
@@ -248,9 +261,9 @@ std::vector<std::vector<std::string>> top_level_blocks(const std::vector<std::st
 bool token_value_is_on(const std::vector<std::string>& tokens, const std::string& key)
 {
     for (size_t index = 0; index + 1 < tokens.size(); ++index) {
-        if (tokens[index] == key) {
-            return tokens[index + 1] == "on" || tokens[index + 1] == "yes" ||
-                   tokens[index + 1] == "true" || tokens[index + 1] == "1";
+        if (token_equals(tokens[index], key)) {
+            return token_equals(tokens[index + 1], "on") || token_equals(tokens[index + 1], "yes") ||
+                   token_equals(tokens[index + 1], "true") || tokens[index + 1] == "1";
         }
     }
     return false;
@@ -259,7 +272,7 @@ bool token_value_is_on(const std::vector<std::string>& tokens, const std::string
 std::string token_value_after(const std::vector<std::string>& tokens, const std::string& key)
 {
     for (size_t index = 0; index + 1 < tokens.size(); ++index) {
-        if (tokens[index] == key && tokens[index + 1] != "{") {
+        if (token_equals(tokens[index], key) && tokens[index + 1] != "{") {
             return tokens[index + 1];
         }
     }
@@ -268,7 +281,9 @@ std::string token_value_after(const std::vector<std::string>& tokens, const std:
 
 bool contains_token(const std::vector<std::string>& tokens, const std::string& value)
 {
-    return std::find(tokens.begin(), tokens.end(), value) != tokens.end();
+    return std::find_if(tokens.begin(), tokens.end(), [&](const std::string& token) {
+        return token_equals(token, value);
+    }) != tokens.end();
 }
 
 std::vector<std::string> abf_colvars(const std::vector<std::string>& tokens)
@@ -281,7 +296,7 @@ std::vector<std::string> abf_colvars(const std::vector<std::string>& tokens)
     };
 
     for (size_t index = 0; index + 1 < tokens.size(); ++index) {
-        if (tokens[index] != "colvars") {
+        if (!token_equals(tokens[index], "colvars")) {
             continue;
         }
         std::vector<std::string> names;
@@ -297,7 +312,7 @@ std::vector<std::string> abf_colvars(const std::vector<std::string>& tokens)
             return names;
         }
         while (cursor < tokens.size() && tokens[cursor] != "}" &&
-               abfKeys.find(tokens[cursor]) == abfKeys.end()) {
+               abfKeys.find(lowercase_token(tokens[cursor])) == abfKeys.end()) {
             if (tokens[cursor] != "{") {
                 names.push_back(tokens[cursor]);
             }
@@ -312,14 +327,14 @@ bool config_has_geometrical_eabf(const std::string& configText)
 {
     const auto tokens = tokenize_colvars_config(strip_colvars_comments(configText));
     std::set<std::string> geometricalExtendedColvars;
-    int unnamedColvarIndex = 0;
+    int colvarIndex = 1;
 
     for (const auto& block : top_level_blocks(tokens, "colvar")) {
         std::string name = token_value_after(block, "name");
         if (name.empty()) {
-            name = "colvar" + std::to_string(unnamedColvarIndex);
+            name = "colvar" + std::to_string(colvarIndex);
         }
-        ++unnamedColvarIndex;
+        ++colvarIndex;
 
         const bool extended = token_value_is_on(block, "extendedlagrangian");
         const bool external = contains_token(block, "alchlambda") ||
