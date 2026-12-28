@@ -781,17 +781,25 @@ int colvar::init_extended_Lagrangian(std::string const &conf)
     if (ext_gamma != 0.0) {
       enable(f_cv_Langevin);
       cvmodule->cite_feature("BAOA integrator");
-      ext_gamma *= 1.0e-3; // correct as long as input is required in ps-1 and cvmodule->dt() is in fs
-      // Adjust Langevin sigma for slow time step if time_step_factor != 1
-      // Eq. (6a) in https://doi.org/10.1021/acs.jctc.2c00585
-      ext_sigma = cvm::sqrt((1.0 - cvm::exp(-2.0 * ext_gamma * cvmodule->dt() * cvm::real(time_step_factor)))
-                             * ext_mass * proxy->boltzmann() * temp);
+      ext_gamma *= 1.0e-3; // Convert ps^-1 to fs^-1 (cvmodule->dt() is in fs)
+      ext_momentum_variance = ext_mass * proxy->boltzmann() * temp;
+      // Langevin coefficients are computed at integration time, when the timestep is known
+      ext_langevin_dt = 0.0;
+      ext_langevin_decay = 1.0;
+      ext_sigma = 0.0;
     } else {
       ext_sigma = 0.0;
     }
 
     auto const *param = is_enabled(f_cv_external) ?
       dynamic_cast<colvar::external_parameter const *>(cvcs[0].get()) : nullptr;
+    if (param && param->requires_user_boundaries() &&
+        !(is_enabled(f_cv_lower_boundary) && is_enabled(f_cv_upper_boundary) &&
+          lower_boundary.real_value > 0.0)) {
+      return cvmodule->error("Error: driving " + param->get_param_name() +
+                             " requires lowerBoundary and upperBoundary, both positive.\n",
+                             COLVARS_INPUT_ERROR);
+    }
     bool const reflect_required = param && param->requires_reflecting_boundaries();
     bool reflect_lower = reflect_required;
     bool reflect_upper = reflect_required;
@@ -1059,7 +1067,10 @@ void colvar::do_feature_side_effects(int id)
 {
   switch (id) {
     case f_cv_total_force_calc:
-      cvmodule->request_total_force();
+      // The force on an external parameter is an energy derivative: atomic forces are not needed
+      if (!is_enabled(f_cv_external)) {
+        cvmodule->request_total_force();
+      }
       break;
     case f_cv_collect_atom_ids:
       // Needed for getting gradients vias collect_gradients
@@ -1590,6 +1601,17 @@ int colvar::calc_cvc_values(int first_cvc, size_t num_cvcs)
 int colvar::collect_cvc_values()
 {
   int error_code = COLVARS_OK;
+
+  if (!cvmodule->trial_evaluation()) {
+    has_trial_values = false;
+  } else if (!has_trial_values) {
+    // The state file must contain the values of the last real step
+    x_last_step = x;
+    x_reported_last_step = x_reported;
+    v_reported_last_step = v_reported;
+    has_trial_values = true;
+  }
+
   x.reset();
 
   // combine them appropriately, using either a scripted function or a polynomial
@@ -1641,7 +1663,7 @@ int colvar::collect_cvc_values()
     cvmodule->log("Colvar \""+this->name+"\" has value "+
               cvm::to_str(x, cvmodule->cv_width, cvmodule->cv_prec)+".\n");
 
-  if (after_restart) {
+  if (after_restart && !cvmodule->trial_evaluation()) {
     x_old = x_restart;
     if (cvmodule->proxy->simulation_running()) {
       cvm::real const jump2 = dist2(x, x_restart) / (width*width);
@@ -1765,10 +1787,16 @@ int colvar::collect_cvc_gradients()
 }
 
 
+bool colvar::total_forces_valid() const
+{
+  return is_enabled(f_cv_external) || cvmodule->proxy->total_forces_valid();
+}
+
+
 int colvar::calc_cvc_total_force(int first_cvc, size_t num_cvcs)
 {
   int error_code = COLVARS_OK;
-  if (!cvmodule->proxy->total_forces_valid()) {
+  if (!total_forces_valid()) {
     // This is not a step when valid total forces are available
     return error_code;
   }
@@ -1826,7 +1854,7 @@ int colvar::collect_cvc_total_forces()
   int error_code = COLVARS_OK;
   if (is_enabled(f_cv_total_force_calc)) {
     ft.reset();
-    if (cvmodule->proxy->total_forces_valid()) {
+    if (total_forces_valid()) {
       for (size_t i = 0; i < cvcs.size();  i++) {
         if (!cvcs[i]->is_enabled()) continue;
           if (cvmodule->debug())
@@ -1923,7 +1951,9 @@ int colvar::collect_cvc_Jacobians()
 
 int colvar::calc_colvar_properties()
 {
-  if (is_enabled(f_cv_fdiff_velocity)) {
+  bool const trial = cvmodule->trial_evaluation();
+
+  if (is_enabled(f_cv_fdiff_velocity) && !trial) {
     // calculate the velocity by finite differences
     if (cvmodule->step_relative() == 0) {
       x_old = x;
@@ -1939,7 +1969,11 @@ int colvar::calc_colvar_properties()
     // initialize the restraint center in the first step to the value
     // just calculated from the cvcs
     // Do the same if no simulation is running (eg. VMD postprocessing)
-    if ((cvmodule->step_relative() == 0 && !after_restart) || x_ext.type() == colvarvalue::type_notset || !cvmodule->proxy->simulation_running()) {
+    // A trial may come first, and use its own value, but it does not count as the first step
+    bool const first_step = !after_restart && (cvmodule->step_relative() == 0 || prev_timestep < 0);
+    bool const step_done = cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep;
+    if ((first_step || x_ext.type() == colvarvalue::type_notset || !cvmodule->proxy->simulation_running()) &&
+        !(trial && step_done)) {
       x_ext = x;
       cvmodule->log("Initializing extended coordinate to colvar value.\n");
       if (is_enabled(f_cv_reflecting_lower_boundary) && x_ext < lower_boundary) {
@@ -1956,7 +1990,7 @@ int colvar::calc_colvar_properties()
 
     // Special case of a repeated timestep (eg. multiple NAMD "run" statements)
     // revert values of the extended coordinate and velocity prior to latest integration
-    if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep) {
+    if (step_done && !trial) {
       // Detect jumps due to discrete changes in coordinates (eg. in replica exchange schemes)
       cvm::real const jump2 = dist2(x, x_old) / (width*width);
       if (jump2 > 0.25) {
@@ -1996,7 +2030,7 @@ int colvar::calc_colvar_properties()
   }
 
   // At the end of the first update after a restart, we can reset the flag
-  after_restart = false;
+  if (!trial) after_restart = false;
   return COLVARS_OK;
 }
 
@@ -2203,6 +2237,13 @@ void colvar::update_extended_Lagrangian()
   }
   f_ext += f_system;
 
+  if (cvmodule->trial_evaluation()) {
+    // Only the spring energy depends on the trial coordinates: keep the extended
+    // coordinate and its velocity, and the kinetic energy of the last real step
+    potential_energy = 0.5 * ext_force_k * this->dist2(x_ext, x);
+    return;
+  }
+
   if ( ! is_enabled(f_cv_total_force_current_step)) {
     if (is_enabled(f_cv_subtract_applied_force)) {
       // Report a "system" force without the biases on this colvar
@@ -2249,10 +2290,19 @@ void colvar::update_extended_Lagrangian()
 
   // [O] leap to v_(i+1/2) (10c)
   if (is_enabled(f_cv_Langevin)) {
+    // Recompute the coefficients whenever the effective timestep changes
+    // (including timeStepFactor): some backends only know the timestep
+    // after the configuration is read, and it may change between runs.
+    // Eq. (6a) in https://doi.org/10.1021/acs.jctc.2c00585
+    if (dt != ext_langevin_dt) {
+      cvm::real const exponent = -dt * ext_gamma;
+      ext_langevin_decay = cvm::exp(exponent);
+      ext_sigma = cvm::sqrt(-std::expm1(2.0 * exponent) * ext_momentum_variance);
+      ext_langevin_dt = dt;
+    }
     colvarvalue rnd(x);
     rnd.set_random(this->cvmodule);
-    // ext_sigma has been computed at init time according to (10c)
-    v_ext = cvm::exp(- 1.0 * dt * ext_gamma) * v_ext + ext_sigma * rnd / ext_mass;
+    v_ext = ext_langevin_decay * v_ext + ext_sigma * rnd / ext_mass;
   }
   // [A] Second half step in position (10d)
   x_ext  += dt * v_ext / 2.0;
@@ -2677,6 +2727,7 @@ int colvar::check_matching_state(std::string const &conf)
 int colvar::set_state_params(std::string const &conf)
 {
   int error_code = COLVARS_OK;
+  has_trial_values = false;
   if ( !(get_keyval(conf, "x", x, x, colvarparse::parse_silent)) ) {
     error_code |= cvmodule->error("Error: restart file does not contain "
                              "the value of the colvar \""+
@@ -2842,6 +2893,11 @@ std::string const colvar::get_state_params() const
 {
   std::ostringstream os;
 
+  // Trial evaluations do not belong to the trajectory
+  colvarvalue const &x_state = has_trial_values ? x_last_step : x;
+  colvarvalue const &x_reported_state = has_trial_values ? x_reported_last_step : x_reported;
+  colvarvalue const &v_reported_state = has_trial_values ? v_reported_last_step : v_reported;
+
   os << "  name " << name << "\n"
      << "  x "
      << std::setprecision(cvmodule->cv_prec)
@@ -2849,27 +2905,27 @@ std::string const colvar::get_state_params() const
   if (is_enabled(f_cv_external) && is_enabled(f_cv_extended_Lagrangian)) {
     // For an external colvar, x is one timestep in the future after integration
     // write x at beginning of timestep
-    os << x_reported << "\n";
+    os << x_reported_state << "\n";
   } else {
-    os << x << "\n";
+    os << x_state << "\n";
   }
 
   if (is_enabled(f_cv_output_velocity)) {
     os << "  v "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << v_reported << "\n";
+       << v_reported_state << "\n";
   }
 
   if (is_enabled(f_cv_extended_Lagrangian)) {
     os << "  extended_x "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << x_reported << "\n"
+       << x_reported_state << "\n"
        << "  extended_v "
        << std::setprecision(cvmodule->cv_prec)
        << std::setw(cvmodule->cv_width)
-       << v_reported << "\n";
+       << v_reported_state << "\n";
   }
 
   return os.str();

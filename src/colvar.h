@@ -188,6 +188,12 @@ protected:
   cvm::real ext_force_k = 0.0;
   /// Friction coefficient for Langevin extended dynamics
   cvm::real ext_gamma = 0.0;
+  /// Equilibrium momentum variance (mass times kBT)
+  cvm::real ext_momentum_variance = 0.0;
+  /// Effective time step for the cached Langevin coefficients
+  cvm::real ext_langevin_dt = 0.0;
+  /// Velocity decay factor for Langevin extended dynamics
+  cvm::real ext_langevin_decay = 1.0;
   /// Amplitude of Gaussian white noise for Langevin extended dynamics
   cvm::real ext_sigma = 0.0;
 
@@ -316,6 +322,9 @@ public:
   int calc_cvc_gradients(int first, size_t num_cvcs);
   /// \brief Same as \link colvar::calc_cvc_values \endlink but for total forces
   int calc_cvc_total_force(int first, size_t num_cvcs);
+  /// \brief Whether total forces are available at this step (always true for a parameter
+  /// controlled by the engine: its force is an energy derivative, not a projection of atomic forces)
+  bool total_forces_valid() const;
   /// \brief Same as \link colvar::calc_cvc_values \endlink but for Jacobian derivatives/forces
   int calc_cvc_Jacobians(int first, size_t num_cvcs);
 
@@ -506,6 +515,13 @@ protected:
 
   /// True if a state file was just read
   bool                   after_restart;
+
+  /// \brief Do the current values come from a trial evaluation?
+  /// See colvarmodule::set_trial_evaluation()
+  bool has_trial_values = false;
+
+  /// Values at the last real step, for the state file, if has_trial_values is true
+  colvarvalue x_last_step, x_reported_last_step, v_reported_last_step;
 
   /// Time series of values and velocities used in correlation
   /// functions

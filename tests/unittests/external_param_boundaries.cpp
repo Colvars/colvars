@@ -19,6 +19,7 @@ class param_proxy : public colvarproxy_stub {
 public:
   enum { temperature_scaling_id = 10 };
   bool fail_boundaries = false;
+  bool no_boundaries = false;
   bool reject_send = false;
   bool reject_frequency = false;
   bool provide_dE = false;
@@ -68,6 +69,7 @@ public:
   {
     if (get_external_param_id(index) == temperature_scaling_id) {
       ++boundary_queries;
+      if (no_boundaries) return COLVARS_NOT_IMPLEMENTED;
       if (fail_boundaries) {
         return cvmodule->error("Error: cannot query the boundaries.", COLVARS_INPUT_ERROR);
       }
@@ -79,7 +81,7 @@ public:
   }
   bool external_param_clamped(int index) const override
   {
-    return get_external_param_id(index) == temperature_scaling_id;
+    return !no_boundaries && get_external_param_id(index) == temperature_scaling_id;
   }
   int request_driven_external_param(int index, int freq) override
   {
@@ -264,6 +266,8 @@ int main()
            cv->is_enabled(colvardeps::f_cv_reflecting_lower_boundary) &&
            cv->is_enabled(colvardeps::f_cv_reflecting_upper_boundary),
            "reflecting boundaries by default");
+    report(cv && cv->is_enabled(colvardeps::f_cv_total_force_calc) && !proxy.total_forces_enabled(),
+           "no request for atomic total forces");
   }
   {
     param_proxy proxy;
@@ -284,6 +288,43 @@ int main()
     report((rc & COLVARS_INPUT_ERROR) &&
            reported_once(proxy, "requires reflectingLowerBoundary and reflectingUpperBoundary"),
            "reflecting boundaries required");
+  }
+
+  // If the engine has no range for temperatureScaling, the user must define it to drive the parameter
+  {
+    std::string const both = "lowerBoundary 1\nupperBoundary 2\n";
+    struct { char const *name, *options, *error; } const cases[] = {
+      {"user boundaries", both.c_str(), ""},
+      {"no boundaries", "", "requires lowerBoundary and upperBoundary, both positive"},
+      {"no upper boundary", "lowerBoundary 1\n", "requires lowerBoundary and upperBoundary, both positive"},
+      {"zero lower boundary", "lowerBoundary 0\nupperBoundary 2\n",
+       "requires lowerBoundary and upperBoundary, both positive"},
+      {"reflection disabled", "lowerBoundary 1\nupperBoundary 2\nreflectingLowerBoundary off\n",
+       "requires reflectingLowerBoundary and reflectingUpperBoundary"},
+    };
+    for (auto const &c : cases) {
+      param_proxy proxy;
+      proxy.no_boundaries = true;
+      int const rc = proxy.cvmodule->read_config_string(
+        std::string("colvar {\n name a\n width 0.01\n temperatureScaling {}\n extendedLagrangian on\n"
+                    " extendedMass 1\n") + c.options + "}\n");
+      std::string const error(c.error);
+      bool ok = false;
+      if (error.empty()) {
+        colvar *cv = proxy.cvmodule->colvar_by_name("a");
+        ok = rc == COLVARS_OK && cv &&
+          cv->is_enabled(colvardeps::f_cv_reflecting_lower_boundary) &&
+          cv->is_enabled(colvardeps::f_cv_reflecting_upper_boundary) &&
+          cv->lower_boundary.real_value == 1.0 && cv->upper_boundary.real_value == 2.0;
+      } else {
+        ok = (rc & COLVARS_INPUT_ERROR) && reported_once(proxy, error);
+      }
+      report(ok, std::string("no engine range: ") + c.name);
+    }
+    param_proxy proxy;
+    proxy.no_boundaries = true;
+    report(proxy.cvmodule->read_config_string(static_alpha) == COLVARS_OK,
+           "no engine range: following needs no boundaries");
   }
 
   // UI and CZAR estimators assume a constant temperature

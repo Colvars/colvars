@@ -150,6 +150,7 @@ int colvar::dipole_angle::init(std::string const &conf)
     return error_code | COLVARS_INPUT_ERROR;
   }
 
+  error_code |= group1->enable(f_ag_charges);
   error_code |= init_total_force_params(conf);
   return error_code;
 }

@@ -60,6 +60,18 @@ cvm::atom_group::simple_atom cvm::atom_group::init_atom_from_proxy(
   colvarproxy* const    p,
   int atom_number) {
   const int atom_proxy_index = p->init_atom(atom_number);
+  if (p->cvmodule->get_error()) {
+    // Same as above: the index is not valid if the atom was not found
+    return cvm::atom_group::simple_atom{
+      /*.proxy_index = */atom_proxy_index,
+      /*.id = */0,
+      /*.mass = */0.0,
+      /*.charge = */0.0,
+      /*.pos = */{0, 0, 0},
+      /*.vel = */{0, 0, 0},
+      /*.total_force = */{0, 0, 0},
+      /*.grad = */{0, 0, 0}};
+  }
   const int atom_id = p->get_atom_id(atom_proxy_index);
   const cvm::real atom_mass = p->get_atom_mass(atom_proxy_index);
   const cvm::real atom_charge = p->get_atom_charge(atom_proxy_index);
@@ -218,6 +230,10 @@ int cvm::atom_group::init_dependencies() {
     init_feature(f_ag_collect_atom_ids, "collect_atom_ids", f_type_dynamic);
     exclude_feature_self(f_ag_collect_atom_ids, f_ag_scalable);
 
+    // Scalable groups do not have the charges of each atom
+    init_feature(f_ag_charges, "atomic_charges", f_type_static);
+    exclude_feature_self(f_ag_charges, f_ag_scalable);
+
     // check that everything is initialized
     for (i = 0; i < colvardeps::f_ag_ntot; i++) {
       if (is_not_set(i)) {
@@ -246,6 +262,7 @@ int cvm::atom_group::init_dependencies() {
   feature_states[f_ag_fitting_group].available = true;
   feature_states[f_ag_explicit_gradient].available = true;
   feature_states[f_ag_collect_atom_ids].available = true;
+  feature_states[f_ag_charges].available = true;
 
   return COLVARS_OK;
 }

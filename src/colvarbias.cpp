@@ -903,6 +903,10 @@ int colvarbias_ti::init_grids()
 
 int colvarbias_ti::update()
 {
+  if (cvmodule->trial_evaluation()) {
+    // Also keep ti_bin, which may be waiting for the total forces of the last real step
+    return COLVARS_OK;
+  }
   return update_system_forces(NULL);
 }
 

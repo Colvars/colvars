@@ -643,10 +643,14 @@ template <bool use_group1_com, bool use_group2_com, int compute_flags>
 int colvar::coordnum::compute_coordnum()
 {
   bool const use_pairlist = pairlist.get();
-  bool const rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  bool const rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
 
   if (use_pairlist) {
-    if (rebuild_pairlist) {
+    if (cvmodule->trial_evaluation()) {
+      // The list may not include pairs that are close in the trial coordinates
+      constexpr int flags = compute_flags | ef_tolerance;
+      main_loop<use_group1_com, use_group2_com, flags>();
+    } else if (rebuild_pairlist) {
       constexpr int flags = compute_flags | ef_use_pairlist | ef_rebuild_pairlist;
       main_loop<use_group1_com, use_group2_com, flags>();
     } else {
@@ -713,7 +717,15 @@ void colvar::coordnum::calc_gradients()
 int colvar::coordnum::calc_value_gpu() {
   int error_code = COLVARS_OK;
   const bool use_pairlist = b_enable_pairlist;
-  const bool rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  if (use_pairlist && cvmodule->trial_evaluation()) {
+    // The list may not include pairs that are close in the trial coordinates
+    // TODO: instantiate the kernels with ef_tolerance, as on the CPU
+    return cvmodule->error("Error: trial evaluations (e.g. for a Monte Carlo barostat) of the component \"" +
+                               function_type() + "\" are not supported on the GPU when tolerance > 0. " +
+                               "Please set tolerance to 0, or compute this variable on the CPU.\n",
+                           COLVARS_NOT_IMPLEMENTED);
+  }
+  const bool rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
   const bool gradients = is_enabled(f_cvc_gradient);
   const int flags = (use_pairlist ? ef_use_pairlist : 0) +
                     (rebuild_pairlist ? ef_rebuild_pairlist : 0) +
@@ -952,10 +964,14 @@ template <int flags> inline void colvar::selfcoordnum::selfcoordnum_sequential_l
 template<int compute_flags> int colvar::selfcoordnum::compute_selfcoordnum()
 {
   bool const use_pairlist = pairlist.get();
-  bool const rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  bool const rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
 
   if (use_pairlist) {
-    if (rebuild_pairlist) {
+    if (cvmodule->trial_evaluation()) {
+      // The list may not include pairs that are close in the trial coordinates
+      int constexpr flags = compute_flags | ef_tolerance;
+      selfcoordnum_sequential_loop<flags>();
+    } else if (rebuild_pairlist) {
       int constexpr flags = compute_flags | ef_use_pairlist | ef_rebuild_pairlist;
       selfcoordnum_sequential_loop<flags>();
     } else {

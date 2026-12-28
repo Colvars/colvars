@@ -317,7 +317,8 @@ public:
   /// \brief Whether the current evaluation is a new point of the trajectory
   ///
   /// False if the engine repeats a step that was already computed, e.g. at the
-  /// start of a new "run" command. Biases record data only from new points;
+  /// start of a new "run" command, and in trial evaluations (see
+  /// set_trial_evaluation()). Biases record data only from new points;
   /// each bias adds its own rules for step zero (colvarbias::can_accumulate_data()).
   bool evaluating_new_step() const;
 
@@ -642,6 +643,16 @@ public:
 
   /// Main worker function
   int calc();
+
+  /// \brief Mark the following calls to calc() as trial evaluations (or not)
+  ///
+  /// A trial evaluation computes energy and forces for coordinates that may not
+  /// be part of the trajectory, e.g. a Monte Carlo barostat move. It does not
+  /// integrate extended coordinates, update the state of biases or write output.
+  void set_trial_evaluation(bool flag) { b_trial_evaluation = flag; }
+
+  /// Whether the current evaluation should leave the state of the module unchanged
+  bool trial_evaluation() const { return b_trial_evaluation; }
 
   /// Calculate collective variables
   int calc_colvars();
@@ -978,6 +989,9 @@ public:
 
   /// Use scripted colvars forces?
   bool use_scripted_forces = false;
+
+  /// See set_trial_evaluation()
+  bool b_trial_evaluation = false;
 
   /// Wait for all biases before calculating scripted forces?
   bool scripting_after_biases = true;
