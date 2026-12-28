@@ -87,7 +87,8 @@ class FEPOutWriter:
 
     def start_window(self, lambda1: float, lambda2: float, lambda_idws: float | None = None) -> None:
         line = f"#NEW FEP WINDOW: LAMBDA SET TO {lambda1:g} LAMBDA2 {lambda2:g}"
-        if lambda_idws is not None:
+        # Like NAMD, omit the negative value of the final single-direction window
+        if lambda_idws is not None and lambda_idws >= 0.0:
             line += f" LAMBDA_IDWS {lambda_idws:g}"
         self._write(line + "\n")
 

@@ -543,6 +543,14 @@ conditions. Use `PbcMode::Enabled` or `PbcMode::Disabled` to override this.
 - `openmm_fep` expects a standard OpenMM system with exactly one
   `NonbondedForce`.
 - `alch_decouple=True` is not implemented.
+- Besides nonbonded forces, `openmm_fep` accepts only bonded terms, restraints,
+  thermostats and barostats, and a `CustomCVForce` made of these. Others (e.g.
+  implicit solvent, `DrudeForce`, forces from plugins) are rejected, as they could
+  have nonbonded parameters that do not depend on lambda. If a force needs no
+  scaling, such as `ColvarsForce`, add it to the prepared system.
+- `openmm_fep` does not scale bonded terms, including nonbonded interactions written
+  as custom bonded forces (e.g. 1-4 interactions in a `CustomBondForce`).
+- `openmm_fep` rejects LJPME, and a `NonbondedForce` that already has parameter offsets.
 - Arbitrary pre-existing `CustomNonbondedForce` objects require force-specific
   alchemical rules. OpenMM CHARMM NBFIX terms are handled explicitly.
 - PME electrostatics use OpenMM-native charge scaling and are not intended to

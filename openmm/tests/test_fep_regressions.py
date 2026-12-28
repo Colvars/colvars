@@ -10,6 +10,7 @@ from openmm import unit
 from openmm_fep import (
     FEPAtoms,
     FEPConfig,
+    FEPOutWriter,
     PreparedFEPSystem,
     prepare_fep_system,
     prepare_lambda_abf_system,
@@ -135,6 +136,24 @@ class TestFEPRunRegressions(unittest.TestCase):
             self.assertEqual(simulation.steps, [3, 1])
             self.assertEqual(sum(simulation.steps), config.steps[0])
             self.assertNotIn("#Free energy change", output.read_text(encoding="utf-8"))
+
+
+    def test_window_headers_omit_negative_idws(self):
+        """NAMD prints LAMBDA_IDWS only for a window with backward sampling"""
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "headers.fepout"
+            with FEPOutWriter(output, 300.0) as writer:
+                for window in make_config(double_wide=True).iter_windows():
+                    writer.start_window(window.lambda1, window.lambda2, window.lambda_idws)
+            headers = [line for line in output.read_text(encoding="utf-8").splitlines() if "NEW FEP WINDOW" in line]
+        self.assertEqual(
+            headers,
+            [
+                "#NEW FEP WINDOW: LAMBDA SET TO 0 LAMBDA2 0.5",
+                "#NEW FEP WINDOW: LAMBDA SET TO 0.5 LAMBDA2 1 LAMBDA_IDWS 0",
+                "#NEW FEP WINDOW: LAMBDA SET TO 1 LAMBDA2 0.5",
+            ],
+        )
 
 
 class TestFEPSwitchingRegressions(unittest.TestCase):

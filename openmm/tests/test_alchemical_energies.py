@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Energies and forces of alchemical systems, compared with native OpenMM forces."""
+"""Energies, forces and lambda derivatives of alchemical systems, compared with native OpenMM forces
+and with finite differences."""
 
 import copy
 import os
@@ -8,7 +9,7 @@ import unittest
 import numpy as np
 import openmm as mm
 from openmm import unit
-from openmm_colvars import AlchemicalPMEForce
+from openmm_colvars import AlchemicalPMEForce, ColvarsForce
 from openmm_fep import FEPAtoms, FEPConfig, prepare_fep_system, prepare_lambda_abf_system
 from openmm_fep.openmm import set_context_lambda
 
@@ -106,6 +107,21 @@ def evaluate(context):
             state.getForces(asNumpy=True).value_in_unit(KJ/unit.nanometer))
 
 
+def energy_at(context, lam, groups=-1):
+    context.setParameter(LAMBDA, lam)
+    return context.getState(energy=True, groups=groups).getPotentialEnergy().value_in_unit(KJ)
+
+
+def derivative_at(context, lam, groups=-1):
+    context.setParameter(LAMBDA, lam)
+    return context.getState(parameterDerivatives=True, groups=groups).getEnergyParameterDerivatives()[LAMBDA]
+
+
+def one_sided_difference(context, lam, step, groups):
+    return (-3*energy_at(context, lam, groups) + 4*energy_at(context, lam+step, groups)
+            - energy_at(context, lam+2*step, groups))/(2*step)
+
+
 class TestAlchemicalEnergies(unittest.TestCase):
     def assertSame(self, actual, expected, energy_tolerance=1e-3, force_tolerance=1e-3):
         self.assertAlmostEqual(actual[0], expected[0], delta=energy_tolerance)
@@ -138,6 +154,48 @@ class TestAlchemicalEnergies(unittest.TestCase):
                         set_context_lambda(fep, config, lam)
                         continuous.setParameter(LAMBDA, lam)
                         self.assertSame(evaluate(continuous), evaluate(fep))
+
+    def test_lambda_derivatives(self):
+        """Includes the end points, and 0.5, where electrostatic schedules start or end: right-hand derivative"""
+        for platform in PLATFORMS:
+            for method in METHODS:
+                system, positions = dual_topology(method)
+                for schedule in SCHEDULES:
+                    prepared = prepare_lambda_abf_system(system, make_config(*schedule))
+                    context = make_context(prepared.system, positions, platform)
+                    for name, group in (("elec", prepared.force_group_electrostatics),
+                                        ("vdw", prepared.force_group_vdw)):
+                        for lam in (0.0, 0.2, 0.5, 0.77, 1.0):
+                            with self.subTest(platform=platform, method=method, schedule=schedule, term=name, lam=lam):
+                                expected = one_sided_difference(context, lam, 5e-4 if lam < 1.0 else -5e-4, 1 << group)
+                                self.assertAlmostEqual(derivative_at(context, lam, 1 << group), expected, delta=0.02)
+
+    def test_constant_outside_of_range(self):
+        system, positions = dual_topology()
+        for platform in PLATFORMS:
+            for schedule in SCHEDULES:
+                context = make_context(prepare_lambda_abf_system(system, make_config(*schedule)).system,
+                                       positions, platform)
+                for lam, end in ((-0.1, 0.0), (1.1, 1.0)):
+                    with self.subTest(platform=platform, schedule=schedule, lam=lam):
+                        self.assertAlmostEqual(energy_at(context, lam), energy_at(context, end), delta=1e-6)
+                        self.assertEqual(derivative_at(context, lam), 0.0)
+
+    def test_overlapping_chains(self):
+        """Growing and vanishing atoms may have the same positions"""
+        config = make_config(0.0)
+        for method in METHODS:
+            system, positions = dual_topology(method, overlap=True)
+            for platform in PLATFORMS:
+                fep = make_context(prepare_fep_system(system, config).system, positions, platform)
+                context = make_context(prepare_lambda_abf_system(system, config).system, positions, platform)
+                for lam in (0.0, 0.4, 1.0):
+                    with self.subTest(platform=platform, method=method, lam=lam):
+                        set_context_lambda(fep, config, lam)
+                        context.setParameter(LAMBDA, lam)
+                        self.assertSame(evaluate(context), evaluate(fep))
+                        expected = one_sided_difference(context, lam, 5e-4 if lam < 1.0 else -5e-4, -1)
+                        self.assertAlmostEqual(derivative_at(context, lam), expected, delta=0.02)
 
     def test_exception_between_identical_particles(self):
         """On GPUs, OpenMM reorders identical particles unless an exception distinguishes them"""
@@ -200,6 +258,83 @@ class TestUnsupportedInput(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(mm.OpenMMException, "larger than the interpolation order"):
                             run()
+
+    def assertRejected(self, system, message):
+        for prepare in (prepare_fep_system, prepare_lambda_abf_system):
+            with self.subTest(prepare=prepare.__name__):
+                with self.assertRaisesRegex(NotImplementedError, message):
+                    prepare(system, make_config())
+
+    def test_unsupported_forces(self):
+        plugin = ColvarsForce.fromConfigString("colvarsTrajFrequency 0", "unused")
+        # Some of these do not exist in older versions of OpenMM
+        forces = [(getattr(mm, name)(), name) for name in (
+            "AmoebaMultipoleForce", "ConstantPotentialForce", "CustomGBForce", "DrudeForce", "GBSAOBCForce",
+            "GayBerneForce", "LCPOForce") if hasattr(mm, name)]
+        forces += [(mm.CustomHbondForce("0"), "CustomHbondForce"),
+                   (mm.CustomManyParticleForce(3, "0"), "CustomManyParticleForce"),
+                   (plugin, "ColvarsForce.*add it to the prepared system")]
+        for force, message in forces:
+            with self.subTest(force=message):
+                system, _ = dual_topology()
+                system.addForce(force)
+                self.assertRejected(system, message)
+
+    def test_collective_variables(self):
+        for inner, valid in ((mm.HarmonicBondForce(), True), (mm.NonbondedForce(), False),
+                             (mm.CustomNonbondedForce("0"), False), (mm.CustomGBForce(), False)):
+            for nested in (False, True):
+                name = type(inner).__name__
+                with self.subTest(inner=name, nested=nested):
+                    force = mm.CustomCVForce("cv")
+                    force.addCollectiveVariable("cv", copy.deepcopy(inner))
+                    if nested:
+                        outer = mm.CustomCVForce("cv")
+                        outer.addCollectiveVariable("cv", force)
+                        force = outer
+                    system, _ = dual_topology()
+                    system.addForce(force)
+                    if valid:
+                        prepare_fep_system(system, make_config())
+                        prepare_lambda_abf_system(system, make_config())
+                    else:
+                        self.assertRejected(system, f"{name} in a CustomCVForce")
+
+    def test_supported_forces(self):
+        vector = mm.Vec3(1, 1, 1)
+        for force in (mm.HarmonicBondForce(), mm.HarmonicAngleForce(), mm.PeriodicTorsionForce(),
+                      mm.RBTorsionForce(), mm.CMAPTorsionForce(), mm.CustomBondForce("0"),
+                      mm.CustomAngleForce("0"), mm.CustomTorsionForce("0"), mm.CustomCompoundBondForce(2, "0"),
+                      mm.CustomCentroidBondForce(2, "0"), mm.CustomExternalForce("0"),
+                      mm.RMSDForce([vector]*3), mm.MonteCarloBarostat(1.0, 300.0),
+                      mm.MonteCarloAnisotropicBarostat(vector, 300.0), mm.AndersenThermostat(300.0, 1.0),
+                      mm.CMMotionRemover()):
+            name = type(force).__name__
+            system, _ = dual_topology()
+            system.addForce(force)
+            for prepare in (prepare_fep_system, prepare_lambda_abf_system):
+                with self.subTest(force=name, prepare=prepare.__name__):
+                    prepared = prepare(system, make_config()).system
+                    self.assertIn(name, [type(f).__name__ for f in prepared.getForces()])
+
+    def test_unsupported_nonbonded_options(self):
+        def particle_offset(force):
+            force.addGlobalParameter("other", 1.0)
+            force.addParticleParameterOffset("other", 0, 0.25, 0.0, 0.0)
+
+        def exception_offset(force):
+            force.addGlobalParameter("other", 1.0)
+            force.addExceptionParameterOffset("other", 0, 0.25, 0.0, 0.0)
+
+        def ljpme(force):
+            force.setNonbondedMethod(mm.NonbondedForce.LJPME)
+
+        for modify, message in ((ljpme, "LJPME"), (particle_offset, "parameter offsets"),
+                                (exception_offset, "parameter offsets")):
+            with self.subTest(option=modify.__name__):
+                system, _ = dual_topology()
+                modify(nonbonded_force(system))
+                self.assertRejected(system, message)
 
 
 if __name__ == "__main__":

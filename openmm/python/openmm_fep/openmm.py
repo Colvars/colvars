@@ -223,6 +223,71 @@ def _find_free_force_group(system, reserved: set[int] | None = None) -> int:
     raise ValueError("no free OpenMM force groups available")
 
 
+# Forces that alchemical transformations leave unchanged: bonded terms, restraints, and those that are not
+# interactions.  Others may have nonbonded parameters, which would stay unscaled.  Names rather than classes,
+# because some do not exist in all versions of OpenMM.
+_UNCHANGED_FORCES = frozenset(
+    (
+        "AmoebaTorsionTorsionForce",
+        "CMAPTorsionForce",
+        "CustomAngleForce",
+        "CustomBondForce",
+        "CustomCentroidBondForce",
+        "CustomCompoundBondForce",
+        "CustomTorsionForce",
+        "HarmonicAngleForce",
+        "HarmonicBondForce",
+        "PeriodicTorsionForce",
+        "RBTorsionForce",
+        "CustomExternalForce",
+        "CustomVolumeForce",
+        "OrientationRestraintForce",
+        "RGForce",
+        "RMSDForce",
+        "AndersenThermostat",
+        "CMMotionRemover",
+        "MonteCarloAnisotropicBarostat",
+        "MonteCarloBarostat",
+        "MonteCarloFlexibleBarostat",
+        "MonteCarloMembraneBarostat",
+        "RPMDMonteCarloBarostat",
+    )
+)
+# These have their own checks
+_NONBONDED_FORCES = frozenset(("NonbondedForce", "CustomNonbondedForce"))
+
+
+def _check_force_is_unchanged(force, where: str = "") -> None:
+    kind = type(force).__name__
+    if kind == "CustomCVForce":
+        for i in range(force.getNumCollectiveVariables()):
+            _check_force_is_unchanged(force.getCollectiveVariable(i), " in a CustomCVForce")
+    elif kind not in _UNCHANGED_FORCES:
+        # Python sees forces from plugins such as Colvars as "Force"
+        label = f"{kind} ({force.getName()})" if kind != force.getName() else kind
+        raise NotImplementedError(
+            f"alchemical transformations do not support {label}{where}; if it needs no scaling by lambda, "
+            "add it to the prepared system instead"
+        )
+
+
+def _check_system_forces(system) -> None:
+    for i in range(system.getNumForces()):
+        force = system.getForce(i)
+        if type(force).__name__ not in _NONBONDED_FORCES:
+            _check_force_is_unchanged(force)
+
+
+def _check_nonbonded_force(nbforce) -> None:
+    openmm = _require_openmm()
+    if nbforce.getNonbondedMethod() == openmm.NonbondedForce.LJPME:
+        raise NotImplementedError("alchemical transformations do not support LJPME; use PME instead")
+    if nbforce.getNumParticleParameterOffsets() or nbforce.getNumExceptionParameterOffsets():
+        raise NotImplementedError(
+            "alchemical transformations do not support a NonbondedForce that already has parameter offsets"
+        )
+
+
 def _is_nonbonded_exception(nbforce, atom_i: int, atom_j: int) -> bool:
     wanted = {atom_i, atom_j}
     for idx in range(nbforce.getNumExceptions()):
@@ -383,10 +448,17 @@ def _add_same_partition_electrostatic_correction(
     system.addForce(correction)
 
 
+def _clamped_lambda_expression(name: str) -> str:
+    """Clamp a parameter to [0, 1], keeping its derivative at both end points (unlike min() and max())."""
+    return f"select(step({name})*step(1-{name}), {name}, step({name}))"
+
+
 def _lambda_schedule_expression(
     name: str, config: FEPConfig, lambda_parameter_name: str, clamp_lambda: bool = True
 ) -> str:
-    lam = f"min(1,max(0,{lambda_parameter_name}))" if clamp_lambda else lambda_parameter_name
+    lam = _clamped_lambda_expression(lambda_parameter_name) if clamp_lambda else lambda_parameter_name
+    # Where a schedule starts or ends within (0, 1), the derivative is that of the right-hand side,
+    # as in AlchemicalPMEForce.  At the end points 0 and 1, it is that of the inner side.
     if name == "elec_grow":
         start = float(config.alch_elec_lambda_start)
         if start >= 1.0:
@@ -397,12 +469,16 @@ def _lambda_schedule_expression(
         if start >= 1.0:
             return f"1-step({lam})"
         end = 1.0 - start
-        return f"select(step({end}-({lam})), 1-({lam})/{end}, 0)"
+        if start <= 0.0:
+            return f"1-({lam})"
+        return f"select(step(({lam})-{end}), 0, 1-({lam})/{end})"
     if name == "vdw_grow":
         end = float(config.alch_vdw_lambda_end)
         if end <= 0.0:
             return "1"
-        return f"select(step({end}-({lam})), ({lam})/{end}, 1)"
+        if end >= 1.0:
+            return f"({lam})"
+        return f"select(step(({lam})-{end}), 1, ({lam})/{end})"
     if name == "vdw_vanish":
         end = float(config.alch_vdw_lambda_end)
         if end <= 0.0:
@@ -437,7 +513,7 @@ def _add_same_partition_electrostatic_lambda_correction(
         "grow_elec-grow_elec^2, vanish_elec-vanish_elec^2);"
         f"grow_elec={grow_elec};"
         f"vanish_elec={vanish_elec};"
-        f"lambda_clamped=min(1,max(0,{lambda_parameter_name}))"
+        f"lambda_clamped={_clamped_lambda_expression(lambda_parameter_name)}"
     )
     correction = openmm.CustomNonbondedForce(expression)
     correction.addGlobalParameter(lambda_parameter_name, 0.0)
@@ -513,6 +589,8 @@ def prepare_lambda_abf_system(
 
     if config.alch_decouple:
         raise NotImplementedError("alch_decouple=True is not implemented yet")
+    # Before the copy, which fails for forces that cannot be serialized
+    _check_system_forces(system)
     new_system = copy.deepcopy(system)
     config.validate(new_system.getNumParticles())
 
@@ -532,6 +610,7 @@ def prepare_lambda_abf_system(
         )
 
     nbforce = nbforces[0]
+    _check_nonbonded_force(nbforce)
     group_elec = _find_free_force_group(new_system)
     group_vdw = _find_free_force_group(new_system, {group_elec})
     grow = set(config.alch_atoms.grow)
@@ -615,7 +694,7 @@ def prepare_lambda_abf_system(
             "epsilon_pair=sqrt(epsilon1*epsilon2);"
             f"lambda_grow={lambda_grow};"
             f"lambda_vanish={lambda_vanish};"
-            f"lambda_clamped=min(1,max(0,{lambda_parameter_name}))"
+            f"lambda_clamped={_clamped_lambda_expression(lambda_parameter_name)}"
         )
         custom = openmm.CustomNonbondedForce(expression)
         custom.addGlobalParameter(lambda_parameter_name, 0.0)
@@ -650,7 +729,7 @@ def prepare_lambda_abf_system(
             "lambda_bond=lambda_type*lambda_grow+(1-lambda_type)*lambda_vanish;"
             f"lambda_grow={lambda_grow};"
             f"lambda_vanish={lambda_vanish};"
-            f"lambda_clamped=min(1,max(0,{lambda_parameter_name}))"
+            f"lambda_clamped={_clamped_lambda_expression(lambda_parameter_name)}"
         )
         bonds = openmm.CustomBondForce(bond_expression)
         bonds.addGlobalParameter(lambda_parameter_name, 0.0)
@@ -693,6 +772,8 @@ def prepare_fep_system(system, config: FEPConfig) -> PreparedFEPSystem:
     openmm = _require_openmm()
     if config.alch_decouple:
         raise NotImplementedError("alch_decouple=True is not implemented yet")
+    # Before the copy, which fails for forces that cannot be serialized
+    _check_system_forces(system)
     new_system = copy.deepcopy(system)
     config.validate(new_system.getNumParticles())
     nbforces = []
@@ -716,6 +797,7 @@ def prepare_fep_system(system, config: FEPConfig) -> PreparedFEPSystem:
             "forces are supported"
         )
     nbforce = nbforces[0]
+    _check_nonbonded_force(nbforce)
 
     group_elec = _find_free_force_group(new_system)
     group_vdw = _find_free_force_group(new_system, {group_elec})
