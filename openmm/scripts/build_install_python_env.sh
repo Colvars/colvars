@@ -10,7 +10,7 @@ if [[ -z "${CONDA_PREFIX:-}" ]]; then
     exit 1
 fi
 
-colvars_source_dir="${repo_root}"
+colvars_source_dir="${COLVARS_SOURCE_DIR:-${repo_root}}"
 openmm_source_dir="${OPENMM_SOURCE_DIR:-${repo_root}/openmm/tests_dependence_src/openmm}"
 lepton_dir="${LEPTON_DIR:-${openmm_source_dir}/libraries/lepton}"
 enable_cuda="${OPENMM_COLVARS_ENABLE_CUDA_KERNELS:-ON}"
