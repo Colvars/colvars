@@ -139,6 +139,8 @@ public:
     int getPMEInterpolationOrder() const;
     void setPMEInterpolationOrder(int order);
     bool usesPeriodicBoundaryConditions() const;
+    bool getExceptionsUsePeriodicBoundaryConditions() const;
+    void setExceptionsUsePeriodicBoundaryConditions(bool periodic);
 };
 
 class ColvarsForce : public OpenMM::Force {

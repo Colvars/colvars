@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -92,8 +93,8 @@ class FEPConfig:
             raise ValueError("alch_elec_lambda_start must be in [0, 1)")
         if not 0.0 <= self.alch_vdw_lambda_end <= 1.0:
             raise ValueError("alch_vdw_lambda_end must be in [0, 1]")
-        if self.alch_vdw_shift_coeff < 0.0:
-            raise ValueError("alch_vdw_shift_coeff must be non-negative")
+        if not 0.0 <= self.alch_vdw_shift_coeff < math.inf:
+            raise ValueError("alch_vdw_shift_coeff must be finite and non-negative")
         if self.alch_out_freq <= 0:
             raise ValueError("alch_out_freq must be positive")
         if self.alch_equil_steps < 0:
@@ -104,10 +105,10 @@ class FEPConfig:
                     f"alch_equil_steps ({self.alch_equil_steps}) must be smaller than "
                     f"window {index} total steps ({steps})"
                 )
-        if self.temperature <= 0.0:
-            raise ValueError("temperature must be positive")
+        if not 0.0 < self.temperature < math.inf:
+            raise ValueError("temperature must be finite and positive")
         for value in self.windows:
-            if value < 0.0 or value > 1.0:
+            if not 0.0 <= value <= 1.0:
                 raise ValueError("all windows must be in [0, 1]")
         if num_particles is not None:
             bad = [i for i in self.alch_atoms.alchemical if i >= num_particles]

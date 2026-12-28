@@ -50,7 +50,8 @@ AlchemicalPMEForce::AlchemicalPMEForce()
       pmeGridX_(0),
       pmeGridY_(0),
       pmeGridZ_(0),
-      pmeInterpolationOrder_(5)
+      pmeInterpolationOrder_(5),
+      exceptionsUsePeriodic_(false)
 {
 }
 
@@ -273,6 +274,16 @@ void AlchemicalPMEForce::setPMEInterpolationOrder(int order)
 bool AlchemicalPMEForce::usesPeriodicBoundaryConditions() const
 {
     return nonbondedMethod_ == CutoffPeriodic || nonbondedMethod_ == PME;
+}
+
+bool AlchemicalPMEForce::getExceptionsUsePeriodicBoundaryConditions() const
+{
+    return exceptionsUsePeriodic_;
+}
+
+void AlchemicalPMEForce::setExceptionsUsePeriodicBoundaryConditions(bool periodic)
+{
+    exceptionsUsePeriodic_ = periodic;
 }
 
 ForceImpl* AlchemicalPMEForce::createImpl() const

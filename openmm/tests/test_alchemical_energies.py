@@ -36,7 +36,9 @@ def periodic_system():
 
 
 def dual_topology(method="PME", overlap=False):
-    """Growing and vanishing chains of 5 atoms among ions; the end atoms of each chain interact normally."""
+    """Growing and vanishing chains of 5 atoms among ions; the end atoms of each chain interact normally.
+
+    Bonds without energy link both chains into one molecule."""
     rng = np.random.default_rng(1)
     grid = np.array([(i, j, k) for i in range(5) for j in range(5) for k in range(5)])*(BOX/5)
     grid += rng.uniform(-0.03, 0.03, grid.shape)
@@ -67,6 +69,10 @@ def dual_topology(method="PME", overlap=False):
                 elif j-i == 3:
                     force.addException(i, j, 0.8*parameters[i][0]*parameters[j][0], 0.3, 0.2)
     system.addForce(force)
+    bonds = mm.HarmonicBondForce()
+    for i, j in [(0, 5)] + [(first+i, first+i+1) for first in (0, 5) for i in range(4)]:
+        bonds.addBond(i, j, 0.12, 0.0)
+    system.addForce(bonds)
     return system, np.vstack([chains, ions])
 
 
@@ -122,11 +128,13 @@ def one_sided_difference(context, lam, step, groups):
             - energy_at(context, lam+2*step, groups))/(2*step)
 
 
-class TestAlchemicalEnergies(unittest.TestCase):
+class EnergyTestCase(unittest.TestCase):
     def assertSame(self, actual, expected, energy_tolerance=1e-3, force_tolerance=1e-3):
         self.assertAlmostEqual(actual[0], expected[0], delta=energy_tolerance)
         self.assertLess(np.abs(actual[1]-expected[1]).max(), force_tolerance)
 
+
+class TestAlchemicalEnergies(EnergyTestCase):
     def test_end_states_match_native_forces(self):
         config = make_config()
         for platform in PLATFORMS:
@@ -197,6 +205,85 @@ class TestAlchemicalEnergies(unittest.TestCase):
                         expected = one_sided_difference(context, lam, 5e-4 if lam < 1.0 else -5e-4, -1)
                         self.assertAlmostEqual(derivative_at(context, lam), expected, delta=0.02)
 
+    def test_molecules_across_the_boundary(self):
+        """Exceptions use the minimum image only if requested, as in NonbondedForce"""
+        config = make_config()
+        for method in METHODS:
+            for periodic_exceptions in (False, True):
+                system, positions = dual_topology(method)
+                nonbonded_force(system).setExceptionsUsePeriodicBoundaryConditions(periodic_exceptions)
+                # Both chains are split in the middle
+                positions = positions + [BOX-1.0, 0.0, 0.0]
+                positions[:, 0] %= BOX
+                self.assertGreater(np.ptp(positions[:5, 0]), 0.5*BOX)
+                for platform in PLATFORMS:
+                    fep = make_context(prepare_fep_system(system, config).system, positions, platform)
+                    continuous = make_context(prepare_lambda_abf_system(system, config).system, positions, platform)
+                    for lam in (0.0, 0.25, 0.77, 1.0):
+                        with self.subTest(platform=platform, method=method, periodic=periodic_exceptions, lam=lam):
+                            set_context_lambda(fep, config, lam)
+                            continuous.setParameter(LAMBDA, lam)
+                            self.assertSame(evaluate(continuous), evaluate(fep))
+                            if lam in (0.0, 1.0):
+                                native = end_state(system, VANISH if lam else GROW)
+                                self.assertSame(evaluate(fep), evaluate(make_context(native, positions, platform)))
+                            expected = one_sided_difference(continuous, lam, 5e-4 if lam < 1.0 else -5e-4, -1)
+                            self.assertAlmostEqual(derivative_at(continuous, lam), expected, delta=0.02)
+
+    def test_charges_match_native_forces(self):
+        """Tight enough to detect constants written with six decimal places in GPU kernels"""
+        rng = np.random.default_rng(3)
+        positions = np.array([(i, j, k) for i in range(5) for j in range(5) for k in range(5)])*(BOX/5)
+        positions += rng.uniform(-0.08, 0.08, positions.shape)
+        n = len(positions)
+        # Neutral in neither end state
+        charges = rng.uniform(-1.0, 1.0, (2, n))
+        pairs = [(i, i+1) for i in range(0, n-1, 2)]
+        products = np.where(np.arange(len(pairs)) % 3, rng.uniform(-0.5, 0.5, (2, len(pairs))), 0.0)
+
+        def set_options(force, method):
+            force.setNonbondedMethod(getattr(type(force), method))
+            force.setCutoffDistance(1.0)
+            if method == "PME":
+                force.setPMEParameters(3.1234564, 32, 30, 36)
+
+        def native_energy(method, periodic, lam):
+            system = periodic_system()
+            force = mm.NonbondedForce()
+            set_options(force, method)
+            force.setExceptionsUsePeriodicBoundaryConditions(periodic)
+            for charge in (1-lam)*charges[0] + lam*charges[1]:
+                system.addParticle(12.0)
+                force.addParticle(charge, 0.3, 0.0)
+            for pair, product in zip(pairs, (1-lam)*products[0] + lam*products[1]):
+                force.addException(*pair, product, 0.3, 0.0)
+            system.addForce(force)
+            return evaluate(make_context(system, positions, "Reference"))
+
+        for method in METHODS:
+            for periodic in (False, True):
+                system = periodic_system()
+                force = AlchemicalPMEForce()
+                set_options(force, method)
+                force.setExceptionsUsePeriodicBoundaryConditions(periodic)
+                for charge0, charge1 in charges.T:
+                    system.addParticle(12.0)
+                    force.addParticle(charge0, charge1, 0.3, 0.3, 0.0, 0.0)
+                for pair, product in zip(pairs, products.T):
+                    force.addException(*pair, *product, 0.3, 0.3, 0.0, 0.0)
+                system.addForce(force)
+                native = {lam: native_energy(method, periodic, lam) for lam in (0.0, 0.5, 1.0)}
+                # Exact, because the energy is quadratic in lambda
+                derivative = native[1.0][0] - native[0.0][0]
+                for platform in PLATFORMS:
+                    context = make_context(system, positions, platform)
+                    for lam, expected in native.items():
+                        with self.subTest(platform=platform, method=method, periodic=periodic, lam=lam):
+                            context.setParameter(LAMBDA, lam)
+                            self.assertSame(evaluate(context), expected, 2e-6, 2e-5)
+                    with self.subTest(platform=platform, method=method, periodic=periodic, term="derivative"):
+                        self.assertAlmostEqual(derivative_at(context, 0.5), derivative, delta=2e-6)
+
     def test_exception_between_identical_particles(self):
         """On GPUs, OpenMM reorders identical particles unless an exception distinguishes them"""
         spacing, n = 0.4, 12
@@ -212,12 +299,11 @@ class TestAlchemicalEnergies(unittest.TestCase):
             native.addParticle(0.3, 0.2, 0.0)
             alchemical.addParticle(0.3, 0.3, 0.2, 0.2, 0.0, 0.0)
         native.addException(0, 1, 5.0, 0.2, 0.0)
-        # As AlchemicalPMEForce always does
-        native.setExceptionsUsePeriodicBoundaryConditions(True)
         alchemical.addException(0, 1, 5.0, 5.0, 0.2, 0.2, 0.0, 0.0)
         systems = []
         for force in (native, alchemical):
             force.setCutoffDistance(1.0)
+            force.setExceptionsUsePeriodicBoundaryConditions(True)
             system = mm.System()
             system.setDefaultPeriodicBoxVectors(mm.Vec3(box, 0, 0), mm.Vec3(0, box, 0), mm.Vec3(0, 0, box))
             for _ in positions:
@@ -234,6 +320,106 @@ class TestAlchemicalEnergies(unittest.TestCase):
                         set_positions(context, positions)
                         set_positions(reference, positions)
                     self.assertSame(evaluate(context), evaluate(reference), energy_tolerance=0.05)
+
+
+class TestSeparateMolecules(EnergyTestCase):
+    """Growing and vanishing atoms in separate molecules, possibly in different periodic images"""
+
+    MESSAGE = r"setExceptionsUsePeriodicBoundaryConditions\(True\)"
+
+    @staticmethod
+    def bonds(system):
+        return next(f for f in system.getForces() if isinstance(f, mm.HarmonicBondForce))
+
+    def separate_system(self, method="PME", periodic=False):
+        system, positions = dual_topology(method)
+        nonbonded_force(system).setExceptionsUsePeriodicBoundaryConditions(periodic)
+        self.bonds(system).setBondParameters(0, 0, 1, 0.12, 0.0)  # Instead of 0-5
+        return system, positions
+
+    def check(self, system, config, valid):
+        for prepare in (prepare_fep_system, prepare_lambda_abf_system):
+            with self.subTest(prepare=prepare.__name__):
+                if valid:
+                    prepare(system, config)
+                else:
+                    with self.assertRaisesRegex(ValueError, self.MESSAGE):
+                        prepare(system, config)
+
+    def test_detection(self):
+        for method in METHODS:
+            for periodic in (False, True):
+                for start in (0.0, 0.49, 0.5):
+                    with self.subTest(method=method, periodic=periodic, start=start):
+                        system, _ = self.separate_system(method, periodic)
+                        self.check(system, make_config(start), method != "PME" or periodic or start >= 0.5)
+
+    def test_neutral_group(self):
+        system, _ = self.separate_system()
+        for i in VANISH:
+            nonbonded_force(system).setParticleParameters(i, 0.0, 0.3, 0.3)
+        self.check(system, make_config(0.0), True)
+
+    def test_links_between_molecules(self):
+        def add_bond(force, *parameters):
+            def link(system):
+                force.addBond(2, 7, *parameters)
+                system.addForce(copy.deepcopy(force))
+            return link
+
+        def virtual_site(system):
+            system.setParticleMass(7, 0.0)
+            system.setVirtualSite(7, mm.TwoParticleAverageSite(1, 2, 0.5, 0.5))
+
+        periodic_bond = mm.HarmonicBondForce()
+        periodic_bond.setUsesPeriodicBoundaryConditions(True)
+        for name, link, valid in (
+                ("bond", add_bond(mm.HarmonicBondForce(), 0.4, 1.0), True),
+                ("custom bond", add_bond(mm.CustomBondForce("r"), []), True),
+                ("constraint", lambda system: system.addConstraint(2, 7, 0.4), True),
+                ("virtual site", virtual_site, True),
+                ("exclusion", lambda system: nonbonded_force(system).addException(2, 7, 0.0, 1.0, 0.0), False),
+                ("periodic bond", add_bond(periodic_bond, 0.4, 1.0), False)):
+            with self.subTest(link=name):
+                system, _ = self.separate_system()
+                link(system)
+                self.check(system, make_config(0.0), valid)
+
+    def test_accepted_systems_do_not_depend_on_periodic_image(self):
+        for periodic, start in ((True, 0.0), (False, 0.5)):
+            system, positions = self.separate_system(periodic=periodic)
+            config = make_config(start)
+            moved = positions.copy()
+            moved[5:10, 0] += BOX
+            for platform in PLATFORMS:
+                fep = make_context(prepare_fep_system(system, config).system, positions, platform)
+                continuous = make_context(prepare_lambda_abf_system(system, config).system, positions, platform)
+                for lam in (0.0, 0.3, 0.5, 0.7, 1.0):
+                    with self.subTest(platform=platform, periodic=periodic, lam=lam):
+                        set_context_lambda(fep, config, lam)
+                        continuous.setParameter(LAMBDA, lam)
+                        for context in (fep, continuous):
+                            set_positions(context, positions)
+                            expected = evaluate(context)
+                            set_positions(context, moved)
+                            self.assertSame(evaluate(context), expected)
+
+    def test_rejected_system_depends_on_periodic_image(self):
+        """The error is needed: with a bond that hides separate molecules, the energy changes"""
+        system, positions = dual_topology()
+        config = make_config(0.0)
+        moved = positions.copy()
+        moved[5:10, 0] += BOX
+        for prepare in (prepare_fep_system, prepare_lambda_abf_system):
+            with self.subTest(prepare=prepare.__name__):
+                context = make_context(prepare(system, config).system, positions, "Reference")
+                if prepare is prepare_fep_system:
+                    set_context_lambda(context, config, 0.5)
+                else:
+                    context.setParameter(LAMBDA, 0.5)
+                before = evaluate(context)[0]
+                set_positions(context, moved)
+                self.assertGreater(abs(evaluate(context)[0]-before), 1.0)
 
 
 class TestUnsupportedInput(unittest.TestCase):
@@ -258,6 +444,34 @@ class TestUnsupportedInput(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(mm.OpenMMException, "larger than the interpolation order"):
                             run()
+
+    def test_invalid_options_are_rejected_by_context(self):
+        def make_system(method, cutoff):
+            system = periodic_system()
+            force = AlchemicalPMEForce()
+            force.setNonbondedMethod(method)
+            force.setCutoffDistance(cutoff)
+            for charge in (0.4, -0.4):
+                system.addParticle(12.0)
+                force.addParticle(charge, charge, 0.3, 0.3, 0.0, 0.0)
+            system.addForce(force)
+            return system
+
+        for platform in PLATFORMS:
+            for method, cutoff, message in (
+                    (AlchemicalPMEForce.CutoffPeriodic, 0.51*BOX, "half the periodic box size"),
+                    (AlchemicalPMEForce.PME, 1.0, "explicit non-zero PME parameters")):
+                with self.subTest(platform=platform, method=method):
+                    with self.assertRaisesRegex(mm.OpenMMException, message):
+                        make_context(make_system(method, cutoff), [(0, 0, 0), (0.5, 0, 0)], platform)
+            with self.subTest(platform=platform, box="shrinks"):
+                context = make_context(make_system(AlchemicalPMEForce.CutoffPeriodic, 1.0),
+                                       [(0, 0, 0), (0.5, 0, 0)], platform)
+                evaluate(context)
+                size = 1.9
+                context.setPeriodicBoxVectors(mm.Vec3(size, 0, 0), mm.Vec3(0, size, 0), mm.Vec3(0, 0, size))
+                with self.assertRaisesRegex(mm.OpenMMException, "periodic box size"):
+                    evaluate(context)
 
     def assertRejected(self, system, message):
         for prepare in (prepare_fep_system, prepare_lambda_abf_system):
@@ -315,7 +529,9 @@ class TestUnsupportedInput(unittest.TestCase):
             for prepare in (prepare_fep_system, prepare_lambda_abf_system):
                 with self.subTest(force=name, prepare=prepare.__name__):
                     prepared = prepare(system, make_config()).system
-                    self.assertIn(name, [type(f).__name__ for f in prepared.getForces()])
+                    counts = [[type(f).__name__ for f in s.getForces()].count(name) for s in (system, prepared)]
+                    # Preparation adds a CustomBondForce for Lennard-Jones exceptions
+                    self.assertGreaterEqual(counts[1], counts[0])
 
     def test_unsupported_nonbonded_options(self):
         def particle_offset(force):

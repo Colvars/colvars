@@ -1,6 +1,8 @@
 #include "AlchemicalPMEForceImpl.h"
 
 #include "AlchemicalPMEKernels.h"
+#include "AlchemicalPMEUtilities.h"
+#include "openmm/System.h"
 #include "openmm/internal/ContextImpl.h"
 
 #include <cstdint>
@@ -21,6 +23,14 @@ const AlchemicalPMEForce& AlchemicalPMEForceImpl::getOwner() const
 
 void AlchemicalPMEForceImpl::initialize(ContextImpl& context)
 {
+    if (owner_.getNonbondedMethod() == AlchemicalPMEForce::PME) {
+        AlchemicalPME::validatePMEParameters(owner_);
+    }
+    if (owner_.usesPeriodicBoundaryConditions()) {
+        Vec3 boxVectors[3];
+        context.getSystem().getDefaultPeriodicBoxVectors(boxVectors[0], boxVectors[1], boxVectors[2]);
+        AlchemicalPME::validateBoxSize(owner_, boxVectors);
+    }
     registerAlchemicalPMEKernelFactories();
     kernel_ = context.getPlatform().createKernel(CalcAlchemicalPMEForceKernel::Name(), context);
     kernel_.getAs<CalcAlchemicalPMEForceKernel>().initialize(context, owner_);

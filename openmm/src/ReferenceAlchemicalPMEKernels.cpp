@@ -36,6 +36,7 @@ using AlchemicalPME::dot;
 using AlchemicalPME::lambdaInRange;
 using AlchemicalPME::orderedPair;
 using AlchemicalPME::validatePMEParameters;
+using AlchemicalPME::validateBoxSize;
 
 Vec3 minimumImage(const Vec3& delta, const Vec3 boxVectors[3])
 {
@@ -109,6 +110,7 @@ private:
         buildExceptionStates(*owner_, lambda, exceptionState_);
 
         const bool periodic = owner_->usesPeriodicBoundaryConditions();
+        const bool periodicExceptions = periodic && owner_->getExceptionsUsePeriodicBoundaryConditions();
         const bool usePME = owner_->getNonbondedMethod() == AlchemicalPMEForce::PME;
         const bool useReactionField = owner_->getNonbondedMethod() == AlchemicalPMEForce::CutoffPeriodic;
         const double cutoff = owner_->getCutoffDistance();
@@ -125,6 +127,9 @@ private:
         owner_->getPMEParameters(alpha, nx, ny, nz);
         if (usePME) {
             validatePMEParameters(*owner_);
+        }
+        if (periodic) {
+            validateBoxSize(*owner_, boxVectors);
         }
 
         double energy = 0.0;
@@ -198,7 +203,7 @@ private:
 
         for (const auto& e : exceptionState_) {
             Vec3 delta = positions[e.particle1] - positions[e.particle2];
-            if (periodic) {
+            if (periodicExceptions) {
                 delta = minimumImage(delta, boxVectors);
             }
             const double r2 = dot(delta, delta);

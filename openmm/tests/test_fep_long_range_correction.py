@@ -19,11 +19,11 @@ CONFIG = FEPConfig(
 )
 
 
-def two_particle_pme(dispersion_correction):
+def two_particle_system(method, dispersion_correction):
     system = mm.System()
     system.setDefaultPeriodicBoxVectors(mm.Vec3(3, 0, 0), mm.Vec3(0, 3, 0), mm.Vec3(0, 0, 3))
     nonbonded = mm.NonbondedForce()
-    nonbonded.setNonbondedMethod(mm.NonbondedForce.PME)
+    nonbonded.setNonbondedMethod(getattr(mm.NonbondedForce, method))
     nonbonded.setPMEParameters(3.0, 24, 24, 24)
     nonbonded.setCutoffDistance(1.0)
     nonbonded.setUseDispersionCorrection(dispersion_correction)
@@ -37,31 +37,43 @@ def two_particle_pme(dispersion_correction):
 
 class TestFEPLongRangeCorrection(unittest.TestCase):
     def check_system(self, prepare, lambdas, continuous=False):
-        for dispersion in (True, False):
-            prepared = prepare(two_particle_pme(dispersion), CONFIG)
-            forces = prepared.system.getForces()
-            custom = {
-                force.getForceGroup(): force
-                for force in forces
-                if isinstance(force, mm.CustomNonbondedForce)
+        for method in ("CutoffPeriodic", "PME"):
+            for dispersion in (True, False):
+                with self.subTest(method=method, dispersion=dispersion):
+                    self.check_forces(prepare, lambdas, continuous, method, dispersion)
+
+    def check_forces(self, prepare, lambdas, continuous, method, dispersion):
+        prepared = prepare(two_particle_system(method, dispersion), CONFIG)
+        forces = prepared.system.getForces()
+        # Check before Context creation so a regression reports a test failure
+        # instead of aborting the process from OpenMM's LRC worker threads.
+        [correction] = [
+            force
+            for force in forces
+            if force.getForceGroup() == prepared.force_group_electrostatics
+            and isinstance(force, (mm.CustomNonbondedForce, mm.CustomBondForce))
+        ]
+        # The correction for PME is a sum over pairs, without a cutoff
+        self.assertIsInstance(correction, mm.CustomBondForce if method == "PME" else mm.CustomNonbondedForce)
+        if method != "PME":
+            self.assertFalse(correction.getUseLongRangeCorrection())
+        [vdw] = [
+            force
+            for force in forces
+            if force.getForceGroup() == prepared.force_group_vdw and isinstance(force, mm.CustomNonbondedForce)
+        ]
+        self.assertEqual(vdw.getUseLongRangeCorrection(), dispersion)
+        [native] = [force for force in forces if isinstance(force, mm.NonbondedForce)]
+        self.assertEqual(native.getUseDispersionCorrection(), dispersion)
+        if continuous:
+            derivatives = {
+                correction.getEnergyParameterDerivativeName(i)
+                for i in range(correction.getNumEnergyParameterDerivatives())
             }
-            with self.subTest(dispersion=dispersion):
-                # Check before Context creation so a regression reports a test failure
-                # instead of aborting the process from OpenMM's LRC worker threads.
-                correction = custom[prepared.force_group_electrostatics]
-                self.assertFalse(correction.getUseLongRangeCorrection())
-                self.assertEqual(custom[prepared.force_group_vdw].getUseLongRangeCorrection(), dispersion)
-                [native] = [force for force in forces if isinstance(force, mm.NonbondedForce)]
-                self.assertEqual(native.getUseDispersionCorrection(), dispersion)
-                if continuous:
-                    derivatives = {
-                        correction.getEnergyParameterDerivativeName(i)
-                        for i in range(correction.getNumEnergyParameterDerivatives())
-                    }
-                    self.assertIn(prepared.lambda_parameter_name, derivatives)
-                for platform_name in PLATFORMS:
-                    with self.subTest(platform=platform_name):
-                        self.check_windows(prepared, platform_name, lambdas, continuous)
+            self.assertIn(prepared.lambda_parameter_name, derivatives)
+        for platform_name in PLATFORMS:
+            with self.subTest(platform=platform_name):
+                self.check_windows(prepared, platform_name, lambdas, continuous)
 
     def check_windows(self, prepared, platform_name, lambdas, continuous):
         platform = mm.Platform.getPlatformByName(platform_name)

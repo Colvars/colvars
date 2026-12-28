@@ -14,7 +14,8 @@
 namespace ColvarsPlugin {
 namespace AlchemicalPME {
 
-constexpr double CoulombConstant = 138.935456;
+// ONE_4PI_EPS0 of OpenMM
+constexpr double CoulombConstant = 138.93545764438198;
 constexpr double Pi = 3.14159265358979323846;
 constexpr double SqrtPi = 1.7724538509055160273;
 
@@ -122,6 +123,15 @@ inline void validatePMEParameters(const AlchemicalPMEForce& force)
     if (std::min(nx, std::min(ny, nz)) <= force.getPMEInterpolationOrder()) {
         throw OpenMM::OpenMMException(
             "AlchemicalPMEForce requires PME grid dimensions larger than the interpolation order");
+    }
+}
+
+inline void validateBoxSize(const AlchemicalPMEForce& force, const OpenMM::Vec3 boxVectors[3])
+{
+    const double cutoff = force.getCutoffDistance();
+    if (cutoff > 0.5*boxVectors[0][0] || cutoff > 0.5*boxVectors[1][1] || cutoff > 0.5*boxVectors[2][2]) {
+        throw OpenMM::OpenMMException(
+            "AlchemicalPMEForce: the cutoff distance cannot be greater than half the periodic box size");
     }
 }
 

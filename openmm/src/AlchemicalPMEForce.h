@@ -80,6 +80,13 @@ public:
 
     bool usesPeriodicBoundaryConditions() const override;
 
+    /**
+     * Whether exceptions (including the correction for exclusions in PME) use the minimum image.
+     * As in NonbondedForce, this is false by default, and has no effect without periodic boundaries.
+     */
+    bool getExceptionsUsePeriodicBoundaryConditions() const;
+    void setExceptionsUsePeriodicBoundaryConditions(bool periodic);
+
 protected:
     OpenMM::ForceImpl* createImpl() const override;
 
@@ -116,6 +123,7 @@ private:
     int pmeGridY_;
     int pmeGridZ_;
     int pmeInterpolationOrder_;
+    bool exceptionsUsePeriodic_;
 };
 
 } // namespace ColvarsPlugin

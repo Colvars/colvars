@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+from itertools import combinations
 import os
 from pathlib import Path
 import sys
@@ -11,6 +12,8 @@ from .config import FEPConfig, LambdaWindow
 from .fepout import FEPOutWriter, FEPStatistics, kj_per_mol_to_kcal_per_mol
 
 _OPENMM_PLUGINS_LOADED = False
+# ONE_4PI_EPS0 of OpenMM, in kJ/mol nm/e^2
+_COULOMB_CONSTANT = 138.93545764438198
 
 
 @dataclass
@@ -193,6 +196,7 @@ def _copy_pme_force_settings(source, target) -> None:
         target.setCutoffDistance(cutoff_nm)
     if hasattr(source, "getReactionFieldDielectric") and hasattr(target, "setReactionFieldDielectric"):
         target.setReactionFieldDielectric(source.getReactionFieldDielectric())
+    target.setExceptionsUsePeriodicBoundaryConditions(source.getExceptionsUsePeriodicBoundaryConditions())
 
 
 def _force_uses_periodic_nonbonded(force) -> bool:
@@ -208,6 +212,12 @@ def _force_uses_periodic_nonbonded(force) -> bool:
     if hasattr(force, "usesPeriodicBoundaryConditions"):
         return bool(force.usesPeriodicBoundaryConditions())
     return False
+
+
+def _exceptions_are_periodic(nbforce) -> bool:
+    openmm = _require_openmm()
+    nonperiodic = (openmm.NonbondedForce.NoCutoff, openmm.NonbondedForce.CutoffNonPeriodic)
+    return nbforce.getNonbondedMethod() not in nonperiodic and nbforce.getExceptionsUsePeriodicBoundaryConditions()
 
 
 def _system_uses_periodic_nonbonded(system) -> bool:
@@ -285,6 +295,66 @@ def _check_nonbonded_force(nbforce) -> None:
     if nbforce.getNumParticleParameterOffsets() or nbforce.getNumExceptionParameterOffsets():
         raise NotImplementedError(
             "alchemical transformations do not support a NonbondedForce that already has parameter offsets"
+        )
+
+
+def _molecule_labels(system) -> list[int]:
+    """Label atoms by molecule: those linked by bonds, constraints or virtual sites.
+
+    Periodic bonds are left out, because they do not keep both atoms in the same periodic image.
+    """
+    openmm = _require_openmm()
+    parent = list(range(system.getNumParticles()))
+
+    def find(atom: int) -> int:
+        while parent[atom] != atom:
+            parent[atom] = parent[parent[atom]]
+            atom = parent[atom]
+        return atom
+
+    for i in range(system.getNumConstraints()):
+        atom_i, atom_j, _distance = system.getConstraintParameters(i)
+        parent[find(atom_i)] = find(atom_j)
+    for atom in range(system.getNumParticles()):
+        if system.isVirtualSite(atom):
+            site = system.getVirtualSite(atom)
+            for i in range(site.getNumParticles()):
+                parent[find(atom)] = find(site.getParticle(i))
+    for force in system.getForces():
+        if not isinstance(force, (openmm.HarmonicBondForce, openmm.CustomBondForce)):
+            continue
+        if force.usesPeriodicBoundaryConditions():
+            continue
+        for i in range(force.getNumBonds()):
+            atom_i, atom_j, *_ = force.getBondParameters(i)
+            parent[find(atom_i)] = find(atom_j)
+    return [find(atom) for atom in range(len(parent))]
+
+
+def _check_exceptions_between_molecules(system, nbforce, config: FEPConfig) -> None:
+    """Reject excluded pairs of growing and vanishing atoms that may be in different periodic images.
+
+    Ewald methods include excluded pairs in reciprocal space, with the minimum image, and subtract them in
+    direct space, with the minimum image only if exceptions are periodic.
+    """
+    openmm = _require_openmm()
+    if nbforce.getNonbondedMethod() not in (openmm.NonbondedForce.PME, openmm.NonbondedForce.Ewald):
+        return
+    # From 0.5 on, the growing and vanishing charges are never present together
+    if nbforce.getExceptionsUsePeriodicBoundaryConditions() or config.alch_elec_lambda_start >= 0.5:
+        return
+    charged_grow, charged_vanish = (
+        [atom for atom in atoms if _charge_value(nbforce.getParticleParameters(atom)[0]) != 0.0]
+        for atoms in (config.alch_atoms.grow, config.alch_atoms.vanish)
+    )
+    if not charged_grow or not charged_vanish:
+        return
+    molecules = _molecule_labels(system)
+    if len({molecules[atom] for atom in charged_grow + charged_vanish}) > 1:
+        raise ValueError(
+            "growing and vanishing atoms belong to separate molecules, which may be in different periodic images: "
+            "call NonbondedForce.setExceptionsUsePeriodicBoundaryConditions(True) before preparing the system "
+            "(or set alch_elec_lambda_start to 0.5 or more)"
         )
 
 
@@ -409,45 +479,6 @@ def _exception_parameter_name(atom_i: int, atom_j: int, grow: set[int], vanish: 
     return None
 
 
-def _add_same_partition_electrostatic_correction(
-    system, nbforce, original_particle_params, config: FEPConfig, grow: set[int], vanish: set[int], group_elec: int
-) -> None:
-    openmm = _require_openmm()
-    add_grow_group = _has_nonexcluded_pair_within(nbforce, grow)
-    add_vanish_group = _has_nonexcluded_pair_within(nbforce, vanish)
-    if config.alch_decouple or not (add_grow_group or add_vanish_group):
-        return
-
-    expression = (
-        "138.935456*charge1*charge2*lambda_correction/r;"
-        "lambda_correction=select(is_grow1+is_grow2, "
-        "fep_grow_electrostatics-fep_grow_electrostatics_sq, "
-        "fep_vanish_electrostatics-fep_vanish_electrostatics_sq)"
-    )
-    correction = openmm.CustomNonbondedForce(expression)
-    correction.addGlobalParameter("fep_grow_electrostatics", 1.0)
-    correction.addGlobalParameter("fep_vanish_electrostatics", 1.0)
-    correction.addGlobalParameter("fep_grow_electrostatics_sq", 1.0)
-    correction.addGlobalParameter("fep_vanish_electrostatics_sq", 1.0)
-    correction.addPerParticleParameter("charge")
-    correction.addPerParticleParameter("is_grow")
-    for atom in range(system.getNumParticles()):
-        charge, _sigma, _epsilon = original_particle_params[atom]
-        correction.addParticle([charge, 1.0 if atom in grow else 0.0])
-    _copy_force_settings(
-        nbforce, correction, copy_long_range_correction=False, copy_switching_function=False
-    )
-    correction.setForceGroup(group_elec)
-    if add_grow_group:
-        correction.addInteractionGroup(grow, grow)
-    if add_vanish_group:
-        correction.addInteractionGroup(vanish, vanish)
-    for idx in range(nbforce.getNumExceptions()):
-        i, j, *_ = nbforce.getExceptionParameters(idx)
-        correction.addExclusion(int(i), int(j))
-    system.addForce(correction)
-
-
 def _clamped_lambda_expression(name: str) -> str:
     """Clamp a parameter to [0, 1], keeping its derivative at both end points (unlike min() and max())."""
     return f"select(step({name})*step(1-{name}), {name}, step({name}))"
@@ -488,7 +519,16 @@ def _lambda_schedule_expression(
     raise ValueError(f"unknown lambda schedule {name!r}")
 
 
-def _add_same_partition_electrostatic_lambda_correction(
+def _reaction_field_expression(nbforce) -> str:
+    """Coulomb interaction of NonbondedForce with a cutoff, zero at the cutoff distance."""
+    cutoff = _quantity_value(nbforce.getCutoffDistance(), _require_openmm().unit.nanometer)
+    dielectric = float(nbforce.getReactionFieldDielectric())
+    krf = (dielectric - 1.0) / (2.0 * dielectric + 1.0) / cutoff**3
+    crf = 3.0 * dielectric / (2.0 * dielectric + 1.0) / cutoff
+    return f"(1/r+{krf!r}*r^2-{crf!r})"
+
+
+def _add_same_partition_electrostatic_correction(
     system,
     nbforce,
     original_particle_params,
@@ -496,44 +536,82 @@ def _add_same_partition_electrostatic_lambda_correction(
     grow: set[int],
     vanish: set[int],
     group_elec: int,
-    lambda_parameter_name: str,
+    lambda_parameter_name: str | None = None,
 ) -> None:
+    """Make interactions within a partition linear in its electrostatic coupling s.
+
+    Scaling both charges gives s^2, and this adds s-s^2.  With PME, the correction is a sum over pairs without
+    a cutoff, which would make 1/r discontinuous, and interactions with periodic images remain scaled by s^2.
+    Without lambda_parameter_name, the coupling is set by the parameters of the native force.
+    """
     openmm = _require_openmm()
-    add_grow_group = _has_nonexcluded_pair_within(nbforce, grow)
-    add_vanish_group = _has_nonexcluded_pair_within(nbforce, vanish)
-    if config.alch_decouple or not (add_grow_group or add_vanish_group):
+    partitions = [atoms for atoms in (grow, vanish) if _has_nonexcluded_pair_within(nbforce, atoms)]
+    if config.alch_decouple or not partitions:
         return
 
-    lam = "lambda_clamped"
-    grow_elec = _lambda_schedule_expression("elec_grow", config, lam, clamp_lambda=False)
-    vanish_elec = _lambda_schedule_expression("elec_vanish", config, lam, clamp_lambda=False)
-    expression = (
-        "138.935456*charge1*charge2*lambda_correction/r;"
-        "lambda_correction=select(is_grow1+is_grow2, "
-        "grow_elec-grow_elec^2, vanish_elec-vanish_elec^2);"
-        f"grow_elec={grow_elec};"
-        f"vanish_elec={vanish_elec};"
-        f"lambda_clamped={_clamped_lambda_expression(lambda_parameter_name)}"
-    )
-    correction = openmm.CustomNonbondedForce(expression)
-    correction.addGlobalParameter(lambda_parameter_name, 0.0)
-    correction.addEnergyParameterDerivative(lambda_parameter_name)
-    correction.addPerParticleParameter("charge")
-    correction.addPerParticleParameter("is_grow")
-    for atom in range(system.getNumParticles()):
-        charge, _sigma, _epsilon = original_particle_params[atom]
-        correction.addParticle([charge, 1.0 if atom in grow else 0.0])
-    _copy_force_settings(
-        nbforce, correction, copy_long_range_correction=False, copy_switching_function=False
-    )
+    if lambda_parameter_name is None:
+        parameters = [
+            f"fep_{name}_electrostatics{suffix}" for name in ("grow", "vanish") for suffix in ("", "_sq")
+        ]
+        default = 1.0
+        definitions = (
+            "grow_correction=fep_grow_electrostatics-fep_grow_electrostatics_sq;"
+            "vanish_correction=fep_vanish_electrostatics-fep_vanish_electrostatics_sq"
+        )
+    else:
+        parameters = [lambda_parameter_name]
+        default = 0.0
+        grow_elec = _lambda_schedule_expression("elec_grow", config, "lambda_clamped", clamp_lambda=False)
+        vanish_elec = _lambda_schedule_expression("elec_vanish", config, "lambda_clamped", clamp_lambda=False)
+        definitions = (
+            "grow_correction=grow_elec-grow_elec^2;"
+            "vanish_correction=vanish_elec-vanish_elec^2;"
+            f"grow_elec={grow_elec};"
+            f"vanish_elec={vanish_elec};"
+            f"lambda_clamped={_clamped_lambda_expression(lambda_parameter_name)}"
+        )
+
+    charges = [_charge_value(original_particle_params[atom][0]) for atom in range(system.getNumParticles())]
+    method = nbforce.getNonbondedMethod()
+    if method in (openmm.NonbondedForce.PME, openmm.NonbondedForce.Ewald):
+        correction = openmm.CustomBondForce(
+            f"{_COULOMB_CONSTANT!r}*charge_product*lambda_correction/r;"
+            f"lambda_correction=select(is_grow, grow_correction, vanish_correction);{definitions}"
+        )
+        correction.addPerBondParameter("charge_product")
+        correction.addPerBondParameter("is_grow")
+        exclusions = set()
+        for idx in range(nbforce.getNumExceptions()):
+            i, j, *_ = nbforce.getExceptionParameters(idx)
+            exclusions.add(_exclusion_key(int(i), int(j)))
+        for atoms in partitions:
+            is_grow = 1.0 if atoms is grow else 0.0
+            for i, j in combinations(sorted(atoms), 2):
+                charge_product = charges[i] * charges[j]
+                if charge_product != 0.0 and (i, j) not in exclusions:
+                    correction.addBond(i, j, [charge_product, is_grow])
+        correction.setUsesPeriodicBoundaryConditions(True)
+    else:
+        coulomb = "1/r" if method == openmm.NonbondedForce.NoCutoff else _reaction_field_expression(nbforce)
+        correction = openmm.CustomNonbondedForce(
+            f"{_COULOMB_CONSTANT!r}*charge1*charge2*lambda_correction*{coulomb};"
+            f"lambda_correction=select(is_grow1+is_grow2, grow_correction, vanish_correction);{definitions}"
+        )
+        correction.addPerParticleParameter("charge")
+        correction.addPerParticleParameter("is_grow")
+        for atom, charge in enumerate(charges):
+            correction.addParticle([charge, 1.0 if atom in grow else 0.0])
+        _copy_force_settings(nbforce, correction, copy_long_range_correction=False, copy_switching_function=False)
+        for atoms in partitions:
+            correction.addInteractionGroup(atoms, atoms)
+        for idx in range(nbforce.getNumExceptions()):
+            i, j, *_ = nbforce.getExceptionParameters(idx)
+            correction.addExclusion(int(i), int(j))
+    for name in parameters:
+        correction.addGlobalParameter(name, default)
+    if lambda_parameter_name is not None:
+        correction.addEnergyParameterDerivative(lambda_parameter_name)
     correction.setForceGroup(group_elec)
-    if add_grow_group:
-        correction.addInteractionGroup(grow, grow)
-    if add_vanish_group:
-        correction.addInteractionGroup(vanish, vanish)
-    for idx in range(nbforce.getNumExceptions()):
-        i, j, *_ = nbforce.getExceptionParameters(idx)
-        correction.addExclusion(int(i), int(j))
     system.addForce(correction)
 
 
@@ -611,6 +689,7 @@ def prepare_lambda_abf_system(
 
     nbforce = nbforces[0]
     _check_nonbonded_force(nbforce)
+    _check_exceptions_between_molecules(new_system, nbforce, config)
     group_elec = _find_free_force_group(new_system)
     group_vdw = _find_free_force_group(new_system, {group_elec})
     grow = set(config.alch_atoms.grow)
@@ -668,7 +747,7 @@ def prepare_lambda_abf_system(
     nbforce.setForceGroup(group_vdw)
     new_system.addForce(alch_pme)
 
-    _add_same_partition_electrostatic_lambda_correction(
+    _add_same_partition_electrostatic_correction(
         new_system,
         nbforce,
         original_particle_params,
@@ -741,7 +820,7 @@ def prepare_lambda_abf_system(
             pname = _exception_parameter_name(i, j, grow, vanish)
             selector = 1.0 if pname and "grow" in pname else 0.0
             bonds.addBond(i, j, [sigma, epsilon, selector])
-        bonds.setUsesPeriodicBoundaryConditions(_system_uses_periodic_nonbonded(new_system))
+        bonds.setUsesPeriodicBoundaryConditions(_exceptions_are_periodic(nbforce))
         bonds.setForceGroup(group_vdw)
         new_system.addForce(bonds)
 
@@ -798,6 +877,7 @@ def prepare_fep_system(system, config: FEPConfig) -> PreparedFEPSystem:
         )
     nbforce = nbforces[0]
     _check_nonbonded_force(nbforce)
+    _check_exceptions_between_molecules(new_system, nbforce, config)
 
     group_elec = _find_free_force_group(new_system)
     group_vdw = _find_free_force_group(new_system, {group_elec})
@@ -918,7 +998,7 @@ def prepare_fep_system(system, config: FEPConfig) -> PreparedFEPSystem:
             # split grow and vanish values by encoding a selector and using both globals.
             selector = 1.0 if lambda_type == "fep_grow_vdw" else 0.0
             bonds.addBond(i, j, [sigma, epsilon, selector])
-        bonds.setUsesPeriodicBoundaryConditions(_system_uses_periodic_nonbonded(new_system))
+        bonds.setUsesPeriodicBoundaryConditions(_exceptions_are_periodic(nbforce))
         bonds.setForceGroup(group_vdw)
         new_system.addForce(bonds)
 

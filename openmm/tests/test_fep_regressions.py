@@ -1,6 +1,8 @@
-"""Regression tests for FEP validation and nonbonded switching."""
+"""Regression tests for FEP validation and interactions within a partition."""
 
+import itertools
 import math
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,6 +21,9 @@ from openmm_fep import (
 from openmm_fep.openmm import set_context_lambda
 
 
+PLATFORMS = os.environ.get("OPENMM_COLVARS_TEST_PLATFORMS", "Reference").split()
+
+
 def make_config(**overrides):
     values = dict(
         alch_atoms=FEPAtoms(grow=[0, 1]),
@@ -32,24 +37,20 @@ def make_config(**overrides):
     return FEPConfig(**values)
 
 
-def distance_in_nanometers(value):
-    if hasattr(value, "value_in_unit"):
-        return float(value.value_in_unit(unit.nanometer))
-    return float(value)
-
-
-def two_particle_switching_system():
+def two_particle_system(method, epsilon=0.0):
     system = mm.System()
-    system.setDefaultPeriodicBoxVectors(mm.Vec3(3, 0, 0), mm.Vec3(0, 3, 0), mm.Vec3(0, 0, 3))
+    system.setDefaultPeriodicBoxVectors(mm.Vec3(4, 0, 0), mm.Vec3(0, 4, 0), mm.Vec3(0, 0, 4))
     nonbonded = mm.NonbondedForce()
-    nonbonded.setNonbondedMethod(mm.NonbondedForce.CutoffPeriodic)
+    nonbonded.setNonbondedMethod(getattr(mm.NonbondedForce, method))
+    nonbonded.setPMEParameters(4.0, 40, 40, 40)
     nonbonded.setCutoffDistance(1.0)
     nonbonded.setSwitchingDistance(0.8)
     nonbonded.setUseSwitchingFunction(True)
+    nonbonded.setUseDispersionCorrection(False)
     # Two nonexcluded charges in one alchemical partition generate the correction.
     for charge in (0.4, -0.4):
         system.addParticle(12.0)
-        nonbonded.addParticle(charge, 0.3, 0.3)
+        nonbonded.addParticle(charge, 0.3, epsilon)
     system.addForce(nonbonded)
     return system
 
@@ -89,6 +90,16 @@ class TestFEPConfigRegressions(unittest.TestCase):
                 ):
                     make_config(alch_vdw_lambda_end=value)
 
+    def test_values_must_be_finite(self):
+        for value in (math.nan, math.inf, -math.inf):
+            for name, values in (("windows", [0.0, value, 1.0]), ("temperature", value),
+                                 ("alch_vdw_shift_coeff", value)):
+                with self.subTest(name=name, value=value):
+                    with self.assertRaisesRegex(ValueError, name):
+                        make_config(**{name: values})
+        with self.assertRaisesRegex(ValueError, "not a number"):
+            make_config().lambda_state(math.nan)
+
     def test_equilibration_must_be_shorter_than_every_window(self):
         for value in (4, 5, 6, 7):
             with self.subTest(invalid=value):
@@ -101,11 +112,17 @@ class TestFEPConfigRegressions(unittest.TestCase):
 
 class TestFEPRunRegressions(unittest.TestCase):
     def test_run_revalidates_before_calling_simulation_factory(self):
+        for name, value, message in (("alch_equil_steps", 4, r"alch_equil_steps.*window 0 total steps"),
+                                     ("windows", (0.0, math.nan, 1.0), "windows must be in")):
+            with self.subTest(name=name):
+                self.check_revalidation(name, value, message)
+
+    def check_revalidation(self, name, value, message):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "invalid.fepout"
             config = make_config(alch_out_file=str(output))
             # Emulate an invalid prepared config to exercise the runner's own guard.
-            object.__setattr__(config, "alch_equil_steps", config.steps[0])
+            object.__setattr__(config, name, value)
             prepared = PreparedFEPSystem(object(), config, 0, 1)
             factory_calls = []
 
@@ -113,7 +130,7 @@ class TestFEPRunRegressions(unittest.TestCase):
                 factory_calls.append(system)
                 return RecordingSimulation()
 
-            with self.assertRaisesRegex(ValueError, r"alch_equil_steps.*window 0 total steps"):
+            with self.assertRaisesRegex(ValueError, message):
                 run_fep(prepared, factory)
             self.assertEqual(factory_calls, [])
             self.assertFalse(output.exists())
@@ -156,52 +173,73 @@ class TestFEPRunRegressions(unittest.TestCase):
         )
 
 
-class TestFEPSwitchingRegressions(unittest.TestCase):
-    def check_coulomb_correction(self, prepare, continuous):
-        config = make_config()
-        prepared = prepare(two_particle_switching_system(), config)
-        custom = [
-            (index, force)
-            for index, force in enumerate(prepared.system.getForces())
-            if isinstance(force, mm.CustomNonbondedForce)
-        ]
-        self.assertEqual(len(custom), 2)
-        corrections = [entry for entry in custom if "lambda_correction" in entry[1].getEnergyFunction()]
-        self.assertEqual(len(corrections), 1)
-        correction_index, correction = corrections[0]
-        vdw = next(force for index, force in custom if index != correction_index)
+class TestSamePartitionInteractions(unittest.TestCase):
+    """Complete energy of two particles that belong to the same partition"""
 
-        # Native NonbondedForce switching is LJ-only.  Only the custom vdW force
-        # should inherit it; the Coulomb correction must remain unswitched.
-        self.assertFalse(correction.getUseSwitchingFunction())
-        self.assertNotAlmostEqual(distance_in_nanometers(correction.getSwitchingDistance()), 0.8)
-        self.assertTrue(vdw.getUseSwitchingFunction())
-        self.assertAlmostEqual(distance_in_nanometers(vdw.getSwitchingDistance()), 0.8)
+    PREPARE = ((prepare_fep_system, False), (prepare_lambda_abf_system, True))
 
-        # Isolate the correction so native electrostatics cannot mask a switching error.
-        for index in reversed(range(prepared.system.getNumForces())):
-            if index != correction_index:
-                prepared.system.removeForce(index)
-        integrator = mm.VerletIntegrator(0.001)
-        context = mm.Context(
-            prepared.system, integrator, mm.Platform.getPlatformByName("Reference")
-        )
-        context.setPositions([mm.Vec3(0.0, 0.0, 0.0), mm.Vec3(0.95, 0.0, 0.0)])
-        if continuous:
-            context.setParameter(prepared.lambda_parameter_name, 0.5)
-        else:
-            set_context_lambda(context, config, 0.5)
-        energy = context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(
-            unit.kilojoules_per_mole
-        )
-        expected = 138.935456 * 0.4 * -0.4 * (0.5 - 0.5**2) / 0.95
-        self.assertAlmostEqual(energy, expected, delta=1.0e-6)
+    def check_all(self, check):
+        """Call check(method, make_energy), where make_energy(epsilon) returns a function energy(coupling, distance)"""
+        for platform, method, (prepare, continuous), partition in itertools.product(
+            PLATFORMS, ("NoCutoff", "CutoffNonPeriodic", "CutoffPeriodic", "PME"), self.PREPARE, ("grow", "vanish")
+        ):
+            if continuous and method == "CutoffNonPeriodic":
+                continue  # Not supported
+            config = make_config(alch_atoms=FEPAtoms(**{partition: [0, 1]}))
 
-    def test_fep_coulomb_correction_ignores_lj_switching(self):
-        self.check_coulomb_correction(prepare_fep_system, continuous=False)
+            def make_energy(epsilon=0.0):
+                prepared = prepare(two_particle_system(method, epsilon), config)
+                return self.energy_function(prepared, platform, continuous, partition)
+            with self.subTest(platform=platform, method=method, continuous=continuous, partition=partition):
+                check(method, make_energy)
 
-    def test_lambda_abf_coulomb_correction_ignores_lj_switching(self):
-        self.check_coulomb_correction(prepare_lambda_abf_system, continuous=True)
+    @staticmethod
+    def energy_function(prepared, platform, continuous, partition):
+        properties = {"Precision": "double"} if platform == "CUDA" else {}
+        context = mm.Context(prepared.system, mm.VerletIntegrator(0.001),
+                             mm.Platform.getPlatformByName(platform), properties)
+
+        def energy(coupling, distance):
+            lam = coupling if partition == "grow" else 1.0-coupling
+            if continuous:
+                context.setParameter(prepared.lambda_parameter_name, lam)
+            else:
+                set_context_lambda(context, prepared.config, lam)
+            context.setPositions([mm.Vec3(0.3, 0.3, 0.3), mm.Vec3(0.3+distance, 0.3, 0.3)])
+            state = context.getState(energy=True)
+            return state.getPotentialEnergy().value_in_unit(unit.kilojoules_per_mole)
+        return energy
+
+    def test_electrostatics_are_linear(self):
+        def check(method, make_energy):
+            energy = make_energy()
+            for distance in (0.5, 0.95, 1.5):
+                full = energy(1.0, distance)
+                # In PME, interactions with periodic images are quadratic
+                pair = 138.93545764438198*0.4*-0.4/distance if method == "PME" else full
+                for coupling in (0.0, 0.25, 0.5, 0.75):
+                    expected = coupling*pair + coupling**2*(full-pair)
+                    self.assertAlmostEqual(energy(coupling, distance), expected, delta=1e-5)
+        self.check_all(check)
+
+    def test_energy_is_continuous(self):
+        """At the switching and cutoff distances, and at half of the box size"""
+        def check(method, make_energy):
+            energy = make_energy(epsilon=0.3)
+            for coupling in (0.5, 1.0):
+                for distance in (0.8, 1.0, 2.0):
+                    jump = energy(coupling, distance+1e-6) - energy(coupling, distance-1e-6)
+                    self.assertAlmostEqual(jump, 0.0, delta=2e-4)
+        self.check_all(check)
+
+    def test_lennard_jones_is_switched(self):
+        for prepare, _continuous in self.PREPARE:
+            with self.subTest(prepare=prepare.__name__):
+                prepared = prepare(two_particle_system("CutoffPeriodic", 0.3), make_config())
+                [vdw] = [force for force in prepared.system.getForces() if isinstance(force, mm.CustomNonbondedForce)
+                         and force.getForceGroup() == prepared.force_group_vdw]
+                self.assertTrue(vdw.getUseSwitchingFunction())
+                self.assertAlmostEqual(vdw.getSwitchingDistance().value_in_unit(unit.nanometer), 0.8)
 
 
 if __name__ == "__main__":

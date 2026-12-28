@@ -553,5 +553,16 @@ conditions. Use `PbcMode::Enabled` or `PbcMode::Disabled` to override this.
 - `openmm_fep` rejects LJPME, and a `NonbondedForce` that already has parameter offsets.
 - Arbitrary pre-existing `CustomNonbondedForce` objects require force-specific
   alchemical rules. OpenMM CHARMM NBFIX terms are handled explicitly.
+- Electrostatic interactions within the growing or the vanishing group scale linearly,
+  as in NAMD, except that with PME, those with periodic images scale quadratically
+  between the end states. With PME, this uses one pair term for each pair of charged,
+  non-excluded atoms of a group: the cost becomes noticeable for groups of about a
+  thousand atoms, and such pairs keep separate molecules of a group together when
+  OpenMM wraps coordinates.
+- As in OpenMM, exceptions and exclusions use the minimum image only after
+  `NonbondedForce.setExceptionsUsePeriodicBoundaryConditions(True)`. With PME and
+  `alch_elec_lambda_start` below 0.5, `openmm_fep` requires it if charged growing and
+  vanishing atoms belong to separate molecules, which may be in different periodic
+  images. Molecules are defined by bonds, constraints and virtual sites.
 - PME electrostatics use OpenMM-native charge scaling and are not intended to
   reproduce NAMD's internal PME decomposition byte-for-byte.

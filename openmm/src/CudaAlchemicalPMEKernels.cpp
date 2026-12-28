@@ -379,10 +379,10 @@ KERNEL void computeAlchemicalPMEChargesAndScalarTerms(
         const double volume = dot3(a, cross3(b, c));
         const mixed chargeSum = (mixed) totalChargeBuffer[0];
         const mixed dChargeSum = (mixed) totalDChargeBuffer[0];
-        scalarBuffer[0] = -(mixed) 138.935456*alpha*selfEnergyBuffer[0]/(mixed) 1.77245385090551602729
-                          -(mixed) 138.935456*M_PI*chargeSum*chargeSum/((mixed) 2*volume*alpha*alpha);
-        scalarBuffer[1] = -(mixed) 138.935456*alpha*selfDerivativeBuffer[0]/(mixed) 1.77245385090551602729
-                          -(mixed) 138.935456*M_PI*chargeSum*dChargeSum/(volume*alpha*alpha);
+        scalarBuffer[0] = -(mixed) 138.93545764438198*alpha*selfEnergyBuffer[0]/(mixed) 1.77245385090551602729
+                          -(mixed) 138.93545764438198*M_PI*chargeSum*chargeSum/((mixed) 2*volume*alpha*alpha);
+        scalarBuffer[1] = -(mixed) 138.93545764438198*alpha*selfDerivativeBuffer[0]/(mixed) 1.77245385090551602729
+                          -(mixed) 138.93545764438198*M_PI*chargeSum*dChargeSum/(volume*alpha*alpha);
     }
 }
 
@@ -642,7 +642,6 @@ public:
         double alpha = 1.0;
         int nx = 1, ny = 1, nz = 1;
         if (force.getNonbondedMethod() == AlchemicalPMEForce::PME) {
-            AlchemicalPME::validatePMEParameters(force);
             force.getPMEParameters(alpha, nx, ny, nz);
         }
         defines["M_PI"] = "3.14159265358979323846";
@@ -1274,6 +1273,10 @@ private:
         return source;
     }
 
+    bool exceptionsArePeriodic() const {
+        return owner_->usesPeriodicBoundaryConditions() && owner_->getExceptionsUsePeriodicBoundaryConditions();
+    }
+
     std::string buildExceptionInteractionSource(const std::string& derivVariable,
                                                 const std::string& lambdaArg,
                                                 const std::string& exceptionAtomsArg,
@@ -1283,10 +1286,9 @@ private:
                                                 const std::string& particleParams2Arg,
                                                 int exceptionStartIndex) const {
         const bool pme = owner_->getNonbondedMethod() == AlchemicalPMEForce::PME;
-        const bool periodic = owner_->getNonbondedMethod() != AlchemicalPMEForce::NoCutoff;
         std::string source;
         source += "real3 delta = make_real3(pos2.x-pos1.x, pos2.y-pos1.y, pos2.z-pos1.z);\n";
-        if (periodic) {
+        if (exceptionsArePeriodic()) {
             source += "APPLY_PERIODIC_TO_DELTA(delta)\n";
         }
         source += "real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;\n";
@@ -1342,7 +1344,9 @@ private:
         std::string source;
         source += "int2 exceptionAtoms = "+exceptionAtomsArg+"[index];\n";
         source += "real3 delta = make_real3(pos2.x-pos1.x, pos2.y-pos1.y, pos2.z-pos1.z);\n";
-        source += "APPLY_PERIODIC_TO_DELTA(delta)\n";
+        if (exceptionsArePeriodic()) {
+            source += "APPLY_PERIODIC_TO_DELTA(delta)\n";
+        }
         source += "real r2 = delta.x*delta.x + delta.y*delta.y + delta.z*delta.z;\n";
         source += "real invR = RSQRT(r2);\n";
         source += "real r = RECIP(invR);\n";

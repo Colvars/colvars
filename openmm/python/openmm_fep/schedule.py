@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
 def _clamp01(value: float) -> float:
-    return max(0.0, min(1.0, float(value)))
+    value = float(value)
+    if math.isnan(value):
+        raise ValueError("lambda is not a number")
+    return max(0.0, min(1.0, value))
 
 
 def vdw_lambda_grow(lam: float, vdw_end: float = 1.0) -> float:
