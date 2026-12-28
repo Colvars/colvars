@@ -138,7 +138,13 @@ def _epsilon_value(value) -> float:
     return _quantity_value(value, openmm.unit.kilojoule_per_mole)
 
 
-def _copy_force_settings(source, target, *, copy_long_range_correction: bool = True) -> None:
+def _copy_force_settings(
+    source,
+    target,
+    *,
+    copy_long_range_correction: bool = True,
+    copy_switching_function: bool = True,
+) -> None:
     openmm = _require_openmm()
     method = source.getNonbondedMethod()
     if method == openmm.NonbondedForce.NoCutoff:
@@ -149,7 +155,7 @@ def _copy_force_settings(source, target, *, copy_long_range_correction: bool = T
         target.setNonbondedMethod(openmm.CustomNonbondedForce.CutoffPeriodic)
     if hasattr(source, "getCutoffDistance"):
         target.setCutoffDistance(source.getCutoffDistance())
-    if hasattr(source, "getUseSwitchingFunction"):
+    if copy_switching_function and hasattr(source, "getUseSwitchingFunction"):
         target.setUseSwitchingFunction(source.getUseSwitchingFunction())
         target.setSwitchingDistance(source.getSwitchingDistance())
     if not copy_long_range_correction:
@@ -363,7 +369,9 @@ def _add_same_partition_electrostatic_correction(
     for atom in range(system.getNumParticles()):
         charge, _sigma, _epsilon = original_particle_params[atom]
         correction.addParticle([charge, 1.0 if atom in grow else 0.0])
-    _copy_force_settings(nbforce, correction, copy_long_range_correction=False)
+    _copy_force_settings(
+        nbforce, correction, copy_long_range_correction=False, copy_switching_function=False
+    )
     correction.setForceGroup(group_elec)
     if add_grow_group:
         correction.addInteractionGroup(grow, grow)
@@ -439,7 +447,9 @@ def _add_same_partition_electrostatic_lambda_correction(
     for atom in range(system.getNumParticles()):
         charge, _sigma, _epsilon = original_particle_params[atom]
         correction.addParticle([charge, 1.0 if atom in grow else 0.0])
-    _copy_force_settings(nbforce, correction, copy_long_range_correction=False)
+    _copy_force_settings(
+        nbforce, correction, copy_long_range_correction=False, copy_switching_function=False
+    )
     correction.setForceGroup(group_elec)
     if add_grow_group:
         correction.addInteractionGroup(grow, grow)
@@ -916,8 +926,9 @@ def run_fep(prepared: PreparedFEPSystem, simulation_factory: SimulationFactory) 
     ``context`` attribute and ``step(n)`` method, matching ``openmm.app.Simulation``.
     """
 
-    simulation = simulation_factory(prepared.system)
     config = prepared.config
+    config.validate()
+    simulation = simulation_factory(prepared.system)
     with FEPOutWriter(config.alch_out_file, config.temperature) as writer:
         completed_steps = 0
         for window in config.iter_windows():
@@ -940,7 +951,7 @@ def _run_window(
 
     local_step = 0
     if config.alch_equil_steps:
-        equil_steps = min(config.alch_equil_steps, window.steps)
+        equil_steps = config.alch_equil_steps
         if equil_steps:
             simulation.step(equil_steps)
             local_step = equil_steps
@@ -987,4 +998,9 @@ def _run_window(
                 temperature=display_temperature,
             )
         set_context_lambda(simulation.context, config, window.lambda1)
+    if stats.samples == 0:
+        raise RuntimeError(
+            f"no FEP samples collected for lambda window [{window.lambda1:g}, {window.lambda2:g}]; "
+            "check alch_out_freq and alch_equil_steps"
+        )
     writer.finish_window(window.lambda1, window.lambda2, stats.dG)

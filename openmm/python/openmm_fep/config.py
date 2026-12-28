@@ -88,18 +88,22 @@ class FEPConfig:
             raise ValueError("steps length must be len(windows) - 1")
         if any(step <= 0 for step in self.steps):
             raise ValueError("all window steps must be positive")
-        for name, value in (
-            ("alch_elec_lambda_start", self.alch_elec_lambda_start),
-            ("alch_vdw_lambda_end", self.alch_vdw_lambda_end),
-        ):
-            if value < 0.0 or value > 1.0:
-                raise ValueError(f"{name} must be in [0, 1]")
+        if not 0.0 <= self.alch_elec_lambda_start < 1.0:
+            raise ValueError("alch_elec_lambda_start must be in [0, 1)")
+        if not 0.0 <= self.alch_vdw_lambda_end <= 1.0:
+            raise ValueError("alch_vdw_lambda_end must be in [0, 1]")
         if self.alch_vdw_shift_coeff < 0.0:
             raise ValueError("alch_vdw_shift_coeff must be non-negative")
         if self.alch_out_freq <= 0:
             raise ValueError("alch_out_freq must be positive")
         if self.alch_equil_steps < 0:
             raise ValueError("alch_equil_steps cannot be negative")
+        for index, steps in enumerate(self.steps):
+            if self.alch_equil_steps >= steps:
+                raise ValueError(
+                    f"alch_equil_steps ({self.alch_equil_steps}) must be smaller than "
+                    f"window {index} total steps ({steps})"
+                )
         if self.temperature <= 0.0:
             raise ValueError("temperature must be positive")
         for value in self.windows:
