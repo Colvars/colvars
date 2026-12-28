@@ -376,6 +376,61 @@ def test_errors():
     cv.check()
 
 
+CHARGES = np.array([0.5, -0.3, -0.4, 0.3, -0.1])
+DIPOLE = "dipoleMagnitude {\n atoms { atomNumbers 1 2 3 }\n }"
+DIPOLES = {
+    "magnitude": DIPOLE,
+    "angle": """dipoleAngle {
+    group1 { atomNumbers 1 2 3 }
+    group2 { atomNumbers 4 }
+    group3 { atomNumbers 5 }
+  }""",
+    "nested": f"linearCombination {{\n {DIPOLE}\n }}",
+}
+
+
+def dipole_config(form):
+    return f"colvar {{\n name m\n {DIPOLES[form]}\n}}\n"
+
+
+@pytest.mark.parametrize("form", DIPOLES)
+def test_missing_charges(form):
+    """Without charges, a variable that needs them is an error and not zero."""
+    with pytest.raises(ColvarsError, match='"m" uses the charges'):
+        Colvars(dipole_config(form), masses=MASSES)
+
+
+def test_missing_charges_in_added_variable(device):
+    """The same for a variable added by a script, before the first step or later."""
+    x = jnp.asarray(X0)
+    for steps in (0, 1):
+        cv = Colvars(distance() + "colvar {\n name all\n gyration {\n atoms { atomNumbers 1 2 3 }\n }\n}\n",
+                     masses=MASSES)
+        for step in range(steps):
+            jax.block_until_ready(cv.forces(x, jnp.zeros_like(x), step=step))
+            cv.check()
+        cv.script("config", dipole_config("magnitude"))
+        # On a CPU the call itself may raise the error
+        with pytest.raises(Exception, match="uses the charges"):
+            jax.block_until_ready(cv.forces(x, jnp.zeros_like(x), step=steps))
+            cv.check()
+
+
+@pytest.mark.parametrize("form", DIPOLES)
+def test_dipole(device, form):
+    cv = Colvars(dipole_config(form), masses=MASSES, charges=CHARGES)
+    x = jnp.asarray(X0)
+    jax.block_until_ready(cv.forces(x, jnp.zeros_like(x), step=0))
+    cv.check()
+    com = (MASSES[:3, None] * X0[:3]).sum(0) / MASSES[:3].sum()
+    dipole = (CHARGES[:3, None] * (X0[:3] - com)).sum(0)
+    expected = np.linalg.norm(dipole)
+    if form == "angle":
+        axis = X0[4] - X0[3]
+        expected = np.degrees(np.arccos(dipole @ axis / expected / np.linalg.norm(axis)))
+    assert cv.colvar_value("m") == pytest.approx(expected, rel=1e-8)
+
+
 def test_colvar_value():
     """A float for a scalar variable, an array for a vector."""
     config = distance() + """

@@ -59,6 +59,9 @@ public:
   /// Forbid changes to the list of requested atoms, which is compiled into the MD loop
   void freeze_atoms() { atoms_frozen = true; }
 
+  /// Error if a variable uses the charges of its atoms and none were given
+  int check_charges();
+
   /// Last positions, made continuous across periodic boundaries (empty before the first step,
   /// unless reference positions were given)
   std::vector<cvm::rvector> &unwrapped_positions() { return previous_positions; }
@@ -96,6 +99,8 @@ protected:
   int step_impl(std::int64_t step_number, double const *box, double const *data);
 
   std::vector<double> all_masses, all_charges;
+  /// Whether charges were given; all_charges is zero otherwise
+  bool const charges_defined;
   bool atoms_frozen = false;
 
   std::int64_t previous_step = -1;

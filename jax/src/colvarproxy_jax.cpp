@@ -12,6 +12,9 @@
 #include <iostream>
 
 #include "colvarmodule.h"
+#include "colvar.h"
+#include "colvarcomp.h"
+#include "colvaratoms.h"
 #include "colvarproxy.h"
 #include "colvarscript.h"
 #include "colvars_version.h"
@@ -22,7 +25,8 @@
 colvarproxy_jax::colvarproxy_jax(size_t num_atoms, double const *masses, double const *charges,
                                  double temperature, double timestep, std::uint64_t seed,
                                  std::string const &log_file)
-  : all_masses(masses, masses + num_atoms), all_charges(num_atoms, 0.0), random_engine(seed)
+  : all_masses(masses, masses + num_atoms), all_charges(num_atoms, 0.0),
+    charges_defined(charges != nullptr), random_engine(seed)
 {
   engine_name_ = "JAX";
   version_int = get_version_from_string(COLVARS_VERSION);
@@ -149,9 +153,32 @@ int colvarproxy_jax::init_atom(int atom_number)
 }
 
 
+int colvarproxy_jax::check_charges()
+{
+  if (charges_defined) return COLVARS_OK;
+  for (colvar const *cv : *cvmodule->variables()) {
+    for (auto const &component : cv->get_cvcs()) {
+      // Includes the groups of components used by this one, e.g. in linearCombination
+      for (colvardeps const *child : component->get_children()) {
+        auto const *group = dynamic_cast<cvm::atom_group const *>(child);
+        if (group && group->is_enabled(colvardeps::f_ag_charges)) {
+          return cvmodule->error("Error: variable \"" + cv->name + "\" uses the charges of its "
+                                 "atoms, but no charges were given to the JAX interface.\n",
+                                 COLVARS_INPUT_ERROR);
+        }
+      }
+    }
+  }
+  return COLVARS_OK;
+}
+
+
 int colvarproxy_jax::step_impl(std::int64_t step_number, double const *box, double const *data)
 {
   size_t const n = atoms_ids.size();
+
+  // Variables may have been added by a script since the last step
+  if (int const code = check_charges(); code != COLVARS_OK) return code;
 
   if (step_number < 0) step_number = previous_step + 1;
 

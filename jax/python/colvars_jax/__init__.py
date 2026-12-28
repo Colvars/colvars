@@ -88,7 +88,8 @@ class Colvars:
         masses: masses of all atoms (amu).
         temperature: target temperature (K), 0 if undefined.
         timestep: MD time step (fs).
-        charges: charges of all atoms (e), if any variable needs them.
+        charges: charges of all atoms (e), constant; an error is raised if a variable needs
+                them (dipoleMagnitude, dipoleAngle) and they are not given.
         output_prefix: prefix of the output files; none are written if empty.
         log_file: file for the messages of Colvars, instead of the standard output.
         reference_positions: positions of all atoms, not split across periodic boundaries, from

@@ -51,6 +51,9 @@ loops. `cv.colvar_value("phi")` gives the value of a variable at the last step, 
 - **Units** are those of `metal`: Å, eV, amu and K, with the time step in fs.
 - **Positions** are Cartesian. Give `reference_positions` with whole molecules if those of the MD
   engine are wrapped atom by atom.
+- **Charges** are needed by `dipoleMagnitude` and `dipoleAngle`, which raise an error without them:
+  give `charges` (in e) to `Colvars`. They are constant: charges that depend on the positions, as
+  predicted by some models, are not supported.
 - **Constant pressure**: `cv.forces_and_strain()` also returns the derivatives of the energy of
   Colvars with respect to the strain along x, y and z (minus the virial), to be added to that of the
   model. Positions must be Cartesian, in the box of the same force evaluation. As in GROMACS, the

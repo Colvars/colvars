@@ -414,7 +414,8 @@ int colvars_jax_config(std::int64_t handle, char const *config)
   auto const self = find_instance(handle);
   if (!self) return COLVARS_ERROR;
   std::lock_guard<std::mutex> lock(self->proxy->mutex);
-  int const code = self->proxy->cvmodule->read_config_string(config);
+  int code = self->proxy->cvmodule->read_config_string(config);
+  if (code == COLVARS_OK) code |= self->proxy->check_charges();
   return code | self->proxy->cvmodule->get_error();
 }
 
