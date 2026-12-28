@@ -39,8 +39,12 @@ public:
   enum {
     ef_null = 0,
     ef_gradients = 1,
+    /// Read or write the pair list, and correct the function for the tolerance
     ef_use_pairlist = (1 << 9),
-    ef_rebuild_pairlist = (1 << 10)
+    /// Evaluate all pairs and record them in the list (with ef_use_pairlist)
+    ef_rebuild_pairlist = (1 << 10),
+    /// Correct the function for the tolerance, but evaluate all pairs without using the list
+    ef_tolerance = (1 << 11)
   };
 
   /// Compute the switching function (1-l2**(en/2))/(1-l2**(ed/2)) for a given squared scaled distance
@@ -119,15 +123,11 @@ protected:
   /// Frequency of update of the pair list
   int pairlist_freq = 100;
 
-  /// \brief Rebuild the pairlist at this step?
-  /// Not in trial evaluations: following steps would use a list for the trial coordinates
+  /// Rebuild the pairlist at this step? (Trial evaluations do not use the list)
   inline bool pairlist_needs_rebuild() const
   {
-    return (cvmodule->step_relative() % pairlist_freq == 0) && !cvmodule->trial_evaluation();
+    return cvmodule->step_relative() % pairlist_freq == 0;
   }
-
-  /// Has the GPU pairlist been built at least once?
-  bool gpu_pairlist_built = false;
 
   /// Pair list
   std::unique_ptr<bool []> pairlist;
@@ -249,8 +249,9 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::switching_function(
     }
   }
 
+  constexpr bool use_tolerance = flags & (ef_use_pairlist | ef_tolerance);
   cvm::real func, inv_one_pairlist_tol;
-  if (flags & ef_use_pairlist) {
+  if (use_tolerance) {
     inv_one_pairlist_tol = 1 / (1.0-pairlist_tol);
     func = (func_no_pairlist - pairlist_tol) * inv_one_pairlist_tol;
   } else {
@@ -265,7 +266,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::switching_function(
   if (flags & ef_gradients) {
     if constexpr (static_ed_is_2en) {
       const cvm::real deriv = -func_no_pairlist * func_no_pairlist * en2_r * xn_1;
-      dFdl2 = (flags & ef_use_pairlist) ? inv_one_pairlist_tol * deriv : deriv;
+      dFdl2 = use_tolerance ? inv_one_pairlist_tol * deriv : deriv;
     } else {
       // Logarithmic derivative: 1st-order Taylor expansion around l2 = 1
       cvm::real log_deriv;
@@ -276,7 +277,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::switching_function(
       } else {
         log_deriv = (ed2_r * xd / ((1.0 - xd) * l2)) - (en2_r * xn / ((1.0 - xn) * l2));
       }
-      dFdl2 = (flags & ef_use_pairlist) ?
+      dFdl2 = use_tolerance ?
         func_no_pairlist * inv_one_pairlist_tol * log_deriv :
         func * log_deriv;
     }
@@ -308,6 +309,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::compute_pair_coordnum(
   cvm::real pairlist_tol_l2_max,
   cvm::system_boundary_conditions const &bc)
 {
+  constexpr bool use_tolerance = flags & (ef_use_pairlist | ef_tolerance);
   const cvm::atom_pos pos1{a1x, a1y, a1z};
   const cvm::atom_pos pos2{a2x, a2y, a2z};
 
@@ -316,7 +318,7 @@ inline COLVARS_HOST_DEVICE cvm::real colvar::coordnum::compute_pair_coordnum(
                                diff.y * inv_r0_vec.y,
                                diff.z * inv_r0_vec.z);
   cvm::real const l2 = scal_diff.norm2();
-  if (flags & ef_use_pairlist) {
+  if (use_tolerance) {
     if (l2 > pairlist_tol_l2_max) {
       // Exit if the distance is such that F(l2) < pairlist_tol
       return 0.0;
