@@ -181,6 +181,34 @@ jobs:
           pixi run --manifest-path openmm/pixi.toml \
             python openmm/tests/test_fep_long_range_correction.py
 
+      - name: Check OpenMM alchemical energies and lambda derivatives
+        env:
+          OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_alchemical_energies.py -v
+
+      - name: Check OpenMM alchemical forces with periodic images and cutoffs
+        env:
+          OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_alchemical_regressions.py -v
+
+      - name: Check OpenMM FEP configuration and output
+        env:
+          OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_fep_regressions.py -v
+
+      - name: Check names in the Colvars configuration read by OpenMM
+        env:
+          OPENMM_COLVARS_TEST_PLATFORMS: Reference CPU
+        run: |
+          pixi run --manifest-path openmm/pixi.toml \
+            python openmm/tests/test_config_parser_regressions.py -v
+
       - name: Smoke test OpenMM Python API
         shell: bash
         run: |
