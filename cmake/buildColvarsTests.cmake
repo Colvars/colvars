@@ -3,6 +3,14 @@ if(BUILD_TESTS)
   # Build functional tests' executables
   add_subdirectory(${COLVARS_SOURCE_DIR}/tests/functional tests/functional)
 
+  # Build and test the tool that compares outputs to their references
+  add_subdirectory(${COLVARS_SOURCE_DIR}/devel-tools/cvcompare devel-tools/cvcompare)
+  add_test(NAME cvcompare
+    COMMAND ${CMAKE_COMMAND}
+      -DCVCOMPARE=$<TARGET_FILE:cvcompare>
+      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests/cvcompare
+      -P ${COLVARS_SOURCE_DIR}/tests/cvcompare/test_cvcompare.cmake)
+
   if(DEFINED CMAKE_SYSTEM_NAME)
 
     if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$")

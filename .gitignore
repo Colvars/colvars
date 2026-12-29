@@ -48,3 +48,7 @@
 
 # macOS
 .DS_Store
+
+# Comparison tool built by get_cvcompare
+devel-tools/cvcompare/cvcompare
+devel-tools/cvcompare/cvcompare.[0-9]*
