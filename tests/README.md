@@ -19,7 +19,7 @@ For the above two groups, please use the file names `rmsd_atoms_refpos.xyz` and 
 
 ### Running the library tests
 
-Most of the tests contained in this folder are added to the CMake build system, and are run automatically using CTest.  Nothing special is needed to run them.  Each test runs a standalone version of the library against a pre-computed atomic trajectory; on Linux, a second test with the suffix `_compare` then checks its outputs against the reference files in the test's `AutoDiff` folder.  A test without reference files fails, unless its folder contains a file named `disabled`.
+Most of the tests contained in this folder are added to the CMake build system, and are run automatically using CTest.  Nothing special is needed to run them.  Each test runs a standalone version of the library against a pre-computed atomic trajectory; on Linux, a second test with the suffix `_compare` then checks its outputs against the reference files in the test's `AutoDiff` folder.  A test fails if the reference trajectory or force file of any of its runs is missing, unless its folder contains a file named `disabled`.
 
 Files are compared by the tool `cvcompare`, which is built together with the tests (source code in `devel-tools/cvcompare`).  Two floating-point numbers *a* and *b* match if |*a*-*b*| &le; 10<sup>-6</sup> max(|*a*|,|*b*|) or |*a*-*b*| &le; 10<sup>-12</sup>; integers and text must match exactly, but whitespace and the positions of line breaks do not matter.  The differences are printed by `ctest --output-on-failure`, and written to a `.diff` file next to each output file.
 

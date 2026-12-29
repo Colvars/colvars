@@ -62,6 +62,21 @@ if [ -f compare_extra ] ; then
   done < compare_extra
 fi
 
+# Every run writes a trajectory file and a force file, which must both have a reference
+REQUIRED_FILES=()
+if [ -f test.in ] ; then
+  REQUIRED_FILES+=(test_out.colvars.traj test_out.forces.xyz)
+fi
+if [ -f test.restart.in ] ; then
+  REQUIRED_FILES+=(test_out.restart.colvars.traj test_out.restart.forces.xyz)
+fi
+for base in "${REQUIRED_FILES[@]}" ; do
+  if [ ! -f "AutoDiff/${base}" ] ; then
+    echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) reference file ${dir}/AutoDiff/${base} is missing (see generate_ref.sh)."
+    exit 1
+  fi
+done
+
 matches_compare_patterns() {
   local pattern
   for pattern in "${COMPARE_PATTERNS[@]}" ; do
@@ -73,6 +88,7 @@ matches_compare_patterns() {
 }
 
 SUCCESS=1
+NUM_COMPARED=0
 for f in "AutoDiff"/*
 do
   base=`basename $f`
@@ -82,6 +98,7 @@ do
     continue
   fi
   echo "Compare file $base"
+  NUM_COMPARED=$((NUM_COMPARED + 1))
   if ! "${COLVARS_CVCOMPARE}" "$f" "$base" > "$base.diff" 2>&1
   then
     echo -e "\n*** Failure for file $(${TPUT_RED})$base$(${TPUT_CLEAR}): see `pwd`/$base.diff "
@@ -89,6 +106,11 @@ do
     SUCCESS=0
   fi
 done
+
+if [ $NUM_COMPARED -eq 0 ] ; then
+  echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) no files were compared in directory ${dir}."
+  exit 1
+fi
 
 if [ $SUCCESS -eq 1 ]
 then
