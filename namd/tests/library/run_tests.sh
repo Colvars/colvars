@@ -29,8 +29,8 @@ while [ $# -ge 1 ]; do
     echo "    The -cudasoa option enables the GPU-resident NAMD3 code path (CUDASOAIntegrate)" >& 2
     echo "    If no executable is given, \"namd3\" is used" >& 2
     echo "    If no directories are given, all matches of [0-9][0-9][0-9]_* are used" >& 2
-    echo "    This script relies on the executable spiff to be available, and will try to " >& 2
-    echo "    download and build it into $TMPDIR if needed." >& 2
+    echo "    Outputs are compared by the tool cvcompare, which is built if needed; to use an existing" >& 2
+    echo "    executable, set COLVARS_CVCOMPARE to its path." >& 2
     exit 0
   elif [ "x$1" = 'x-cudasoa' ]; then
     CUDASOA=1
@@ -56,14 +56,12 @@ if [ ! -d ${TOPDIR} ] ; then
   exit 1
 fi
 
-SPIFF=$(${TOPDIR}/devel-tools/get_spiff)
+CVCOMPARE=$(${TOPDIR}/devel-tools/get_cvcompare)
 if [ $? != 0 ] ; then
-    echo "Error: spiff is not available and could not be downloaded/built." >& 2
-    exit 1
-else
-    echo "Using spiff executable from $SPIFF"
-    hash -p ${SPIFF} spiff
+  echo "Error: the comparison tool cvcompare is not available and could not be built." >& 2
+  exit 1
 fi
+echo "Using cvcompare executable from ${CVCOMPARE}"
 
 if ! { echo ${DIRLIST} | grep -q 0 ; } then
   DIRLIST=`eval ls -d [0-9][0-9][0-9]_*`
@@ -109,11 +107,9 @@ fi
 BASEDIR=$PWD
 ALL_SUCCESS=1
 
-# Precision requested to pass (negative powers of ten)
-DIFF_PREC=6
-DIFF_ABS_PREC=12
-# Minimum precision to be tested
-MIN_PREC=1
+# Numbers match if their difference is within either the relative or the absolute tolerance
+DIFF_REL_TOL=1e-6
+DIFF_ABS_TOL=1e-12
 
 cleanup_files() {
   for script in test*.namd testres*.namd ; do
@@ -133,8 +129,6 @@ cleanup_files() {
 }
 
 declare -a failed_tests
-declare -a failed_tests_low_prec
-declare -a failed_tests_abs_prec
 
 TORCH_LINKED=false
 if { ldd $(which $BINARY) | grep -q libtorch[_a-zA-Z]*.so ; } then TORCH_LINKED=true ; fi
@@ -306,11 +300,11 @@ for dir in ${DIRLIST} ; do
       mv -f ${TMPDIR}/${base} ${base}
     fi
     if [ ${base} != ${base%.out} ] ; then
-      # Lots of text confuse spiff
+      # Standard output is only compared for information
       diff $f $base > "$base.diff"
       RETVAL=$?
     else
-      ${SPIFF} -r 1e-${DIFF_PREC} $f $base > "$base.diff"
+      ${CVCOMPARE} -r ${DIFF_REL_TOL} -a ${DIFF_ABS_TOL} $f $base > "$base.diff" 2>&1
       RETVAL=$?
     fi
     if [ $RETVAL -ne 0 ]
@@ -319,33 +313,10 @@ for dir in ${DIRLIST} ; do
       then
         echo -e "\n*** Failure for file $(${TPUT_RED})$base$(${TPUT_CLEAR}): see `pwd`/$base.diff "
         SUCCESS=0
-        LOW_PREC=${DIFF_PREC}
-        RETVAL=1
-        while [ $RETVAL -ne 0 ] && [ $LOW_PREC -gt $MIN_PREC ]
-        do
-          LOW_PREC=$((${LOW_PREC} - 1))
-          spiff -r 1e-${LOW_PREC} $f $base > /dev/null
-          RETVAL=$?
-        done
-        if [ $RETVAL -eq 0 ]
-        then
-          ALL_SUCCESS=0
-          failed_tests_low_prec+=($dir)
-          echo " --> Passes at reduced precision 1e-${LOW_PREC}"
-        else
-	  # Test absolute error
-	  spiff -a 1e-${DIFF_ABS_PREC} $f $base > /dev/null
-	  RETVAL=$?
-	  if [ $RETVAL -eq 0 ]
-	  then
-	    failed_tests_abs_prec+=($dir)
-	    echo " --> Passes at absolute precision 1e-${DIFF_ABS_PREC}"
-	  else
-            ALL_SUCCESS=0
-            failed_tests+=($dir)
-            echo " --> Fails at minimum tested precision 1e-${LOW_PREC}"
-          fi
-        fi
+        ALL_SUCCESS=0
+        failed_tests+=($dir)
+        # Number of mismatches and largest deviations
+        tail -n 2 "$base.diff"
       fi
     fi
   done
@@ -360,16 +331,8 @@ for dir in ${DIRLIST} ; do
     cleanup_files
   fi
 
-  # TODO: at this point, we may use the diff file to update the reference tests for harmless changes
-  # (e.g. keyword echos). Before then, figure out a way to strip the formatting characters produced by spiff.
-
   cd $BASEDIR
 done
-
-if [ ${#failed_tests_abs_prec[@]} -gt 0 ]; then
-  echo "$(${TPUT_YELLOW})The following tests are failed at relative precision, but passed at absolute precision:$(${TPUT_CLEAR})"
-  printf "%s\n" "${failed_tests_abs_prec[@]}" | sort -u
-fi
 
 if [ $ALL_SUCCESS -eq 1 ]
 then
@@ -380,10 +343,6 @@ else
   if [ ${#failed_tests[@]} -gt 0 ]; then
     echo "The following tests are failed:"
     printf "%s\n" "${failed_tests[@]}" | sort -u
-  fi
-  if [ ${#failed_tests_low_prec[@]} -gt 0 ]; then
-    echo "The following tests are failed, but passed at low precisions:"
-    printf "%s\n" "${failed_tests_low_prec[@]}" | sort -u
   fi
   exit 1
 fi

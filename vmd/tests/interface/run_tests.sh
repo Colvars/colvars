@@ -20,14 +20,12 @@ if [ ! -d ${TOPDIR} ] ; then
   exit 1
 fi
 
-SPIFF=$(${TOPDIR}/devel-tools/get_spiff)
+CVCOMPARE=$(${TOPDIR}/devel-tools/get_cvcompare)
 if [ $? != 0 ] ; then
-    echo "Error: spiff is not available and could not be downloaded/built." >& 2
-    exit 1
-else
-    echo "Using spiff executable from $SPIFF"
-    hash -p ${SPIFF} spiff
+  echo "Error: the comparison tool cvcompare is not available and could not be built." >& 2
+  exit 1
 fi
+echo "Using cvcompare executable from ${CVCOMPARE}"
 
 BASEDIR=$PWD
 ALL_SUCCESS=1
@@ -74,13 +72,15 @@ do
   for f in AutoDiff/*
   do
     base=`basename $f`
-    $SPIFF -a 5e-6 $f $base > "$base.diff"
+    # Absolute tolerance only
+    ${CVCOMPARE} -r 0 -a 5e-6 $f $base > "$base.diff" 2>&1
     RETVAL=$?
     if [ $RETVAL -ne 0 ]
     then
       if [ ${base} == ${base%.out} ] # Ignore differences in stdout log
       then
         echo -e "\n***  Failure for file $base: see $dir/$base.diff ***"
+        tail -n 2 "$base.diff"
         SUCCESS=0
         ALL_SUCCESS=0
       fi

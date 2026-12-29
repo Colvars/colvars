@@ -54,12 +54,6 @@ RUN umask 022 && \
     ./build charm++ multicore-linux-x86_64 -j16 --with-production && \
     ./build charm++ netlrts-linux-x86_64 smp -j16 --with-production
 
-# Build and install spiff
-RUN git clone https://github.com/Colvars/spiff /tmp/spiff && \
-    make -C /tmp/spiff && \
-    install /tmp/spiff/spiff /usr/local/bin/ && \
-    rm -fr /tmp/spiff
-
 # Download pre-built libTorch
 RUN curl -L -o /tmp/libtorch.zip https://download.pytorch.org/libtorch/cpu/libtorch-cxx11-abi-shared-with-deps-2.4.1%2Bcpu.zip && \
     unzip /tmp/libtorch.zip -d /opt && \
