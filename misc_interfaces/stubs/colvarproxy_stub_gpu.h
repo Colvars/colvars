@@ -89,6 +89,8 @@ private:
   colvarproxy::atom_buffer_real_t m_positions_soa;
   colvarproxy::atom_buffer_real_t m_applied_forces_soa;
   std::vector<cvm::rvector> forces_by_id;
+  /// Force file written by this run, if any
+  std::string force_filename_written;
 };
 
 #endif
