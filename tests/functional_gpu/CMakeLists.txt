@@ -159,6 +159,9 @@ set_property(TARGET run_colvars_test_cuda PROPERTY LANGUAGE CUDA)
 
 if(BUILD_TESTS)
   if(UNIX)
+    # Build the tool that compares outputs to their references
+    add_subdirectory(${COLVARS_SOURCE_DIR}/devel-tools/cvcompare devel-tools/cvcompare)
+
     add_custom_target(copy_test_files ALL
       COMMENT "Copying test input files and configurations"
       VERBATIM
@@ -178,10 +181,12 @@ if(BUILD_TESTS)
         COMMAND run_colvars_test_cuda --configuration_file ${TEST_NAME}/test.in --trajectory_file trajectory.xyz --output_prefix "${TEST_NAME}/test_out" --force
         WORKING_DIRECTORY
         ${CMAKE_CURRENT_BINARY_DIR}/tests/functional_gpu)
-      add_test(NAME "${TEST_NAME}_spiff"
+      add_test(NAME "${TEST_NAME}_compare"
         COMMAND bash compare_test.sh ${TEST_NAME}
         WORKING_DIRECTORY
         ${CMAKE_CURRENT_BINARY_DIR}/tests/functional_gpu)
+      set_tests_properties("${TEST_NAME}_compare" PROPERTIES
+        ENVIRONMENT "COLVARS_CVCOMPARE=$<TARGET_FILE:cvcompare>")
     endforeach()
 
     # Copy input files (coordinates, index files, etc)

@@ -59,14 +59,14 @@ if(BUILD_TESTS)
           COMMAND run_colvars_test --configuration_file ${TEST_NAME}/test.in --trajectory_file trajectory.xyz --output_prefix "${TEST_NAME}/test_out" --force ${TEST_SETUP_ARGS}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
-        add_test(NAME "${TEST_NAME}_spiff"
+        add_test(NAME "${TEST_NAME}_compare"
           COMMAND ${BASH_EXECUTABLE} compare_test.sh ${TEST_NAME}
           WORKING_DIRECTORY
           ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
         # Compare outputs only after they are written (also under ctest --parallel);
         # if the run fails, the comparison is skipped instead of using stale outputs
         set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
-        set(TEST_SPIFF_FIXTURES ${TEST_NAME}_output)
+        set(TEST_COMPARE_FIXTURES ${TEST_NAME}_output)
         # Optional second run, continuing from the state file of the first one
         if(EXISTS ${COLVARS_SOURCE_DIR}/tests/input_files/${TEST_NAME}/test.restart.in)
           add_test(NAME "${TEST_NAME}_restart"
@@ -76,9 +76,11 @@ if(BUILD_TESTS)
           set_tests_properties("${TEST_NAME}_restart" PROPERTIES
             FIXTURES_REQUIRED ${TEST_NAME}_output
             FIXTURES_SETUP ${TEST_NAME}_restart_output)
-          list(APPEND TEST_SPIFF_FIXTURES ${TEST_NAME}_restart_output)
+          list(APPEND TEST_COMPARE_FIXTURES ${TEST_NAME}_restart_output)
         endif()
-        set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED "${TEST_SPIFF_FIXTURES}")
+        set_tests_properties("${TEST_NAME}_compare" PROPERTIES
+          FIXTURES_REQUIRED "${TEST_COMPARE_FIXTURES}"
+          ENVIRONMENT "COLVARS_CVCOMPARE=$<TARGET_FILE:cvcompare>")
         if(ADDRESS_SANITIZER)
           # Ignore leaks in third-party libraries (e.g. Tcl)
           set(TEST_RUNS ${TEST_NAME})
@@ -106,15 +108,15 @@ if(BUILD_TESTS)
             COMMAND poisson_integrator ${TEST_ARGS}
             WORKING_DIRECTORY
             ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
-          add_test(NAME "${TEST_NAME}_spiff"
+          add_test(NAME "${TEST_NAME}_compare"
             COMMAND ${BASH_EXECUTABLE} compare_test.sh ${TEST_NAME}
             WORKING_DIRECTORY
             ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
           set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
-          set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
+          set_tests_properties("${TEST_NAME}_compare" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
           if(TARGET spiff)
             # Requires CMake 3.22 or later
-            set_tests_properties("${TEST_NAME}_spiff" PROPERTIES
+            set_tests_properties("${TEST_NAME}_compare" PROPERTIES
               ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:spiff>")
           endif()
         endforeach()

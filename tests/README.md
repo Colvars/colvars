@@ -19,9 +19,11 @@ For the above two groups, please use the file names `rmsd_atoms_refpos.xyz` and 
 
 ### Running the library tests
 
-Most of the tests contained in this folder are added to the CMake build system, and are run automatically using CTest.  Nothing special is needed to run them; however, there are currently two limitations:
-1. Each test runs a standalone version of the library against a pre-computed atomic trajectory, and therefore runs through most of the Colvars library functionality, but at this moment *no checks are made yet on numerical correctness*: these are currently done through MD engine regression tests (see below).
-2. Algorithms that require the availability of total forces from the MD engine (e.g. ABF, TI, etc) are currently not supported.
+Most of the tests contained in this folder are added to the CMake build system, and are run automatically using CTest.  Nothing special is needed to run them.  Each test runs a standalone version of the library against a pre-computed atomic trajectory; on Linux, a second test with the suffix `_compare` then checks its outputs against the reference files in the test's `AutoDiff` folder.  A test without reference files fails, unless its folder contains a file named `disabled`.
+
+Files are compared by the tool `cvcompare`, which is built together with the tests (source code in `devel-tools/cvcompare`).  Two floating-point numbers *a* and *b* match if |*a*-*b*| &le; 10<sup>-6</sup> max(|*a*|,|*b*|) or |*a*-*b*| &le; 10<sup>-12</sup>; integers and text must match exactly, but whitespace and the positions of line breaks do not matter.  The differences are printed by `ctest --output-on-failure`, and written to a `.diff` file next to each output file.
+
+Algorithms that require the availability of total forces from the MD engine (e.g. ABF, TI, etc) are currently not supported.
 
 
 ### Measuring code coverage of the library tests
@@ -83,7 +85,7 @@ If a test's folder contains a `test.restart.in` file (written by `write_colvars_
 
 For each engine, the folder `<engine>/tests/library` contains a `run_tests.sh` script and full input decks for each of the tests included here.  Numerical results are compared by that script against previously recorded values (i.e. regression tests are performed).
 
-Each test runs a short MD simulation (e.g. 20 steps) with the program exiting gracefully, followed by a second MD run of the same length, restarted from the first.  Colvars trajectory files, state files, and other output files are all compared against reference values: if a relative deviation greater than 1.0e-6 is observed, that test fails.
+Each test runs a short MD simulation (e.g. 20 steps) with the program exiting gracefully, followed by a second MD run of the same length, restarted from the first.  Colvars trajectory files, state files, and other output files are all compared against reference values: if a relative deviation greater than 1.0e-6 is observed, that test fails.  The comparison tool `cvcompare` described above is built automatically by `run_tests.sh`.
 
 Tests are run in double precision wherever this is feasible: therefore, most tests match their expected results within a far smaller error than 1.0e-6.  However, remember that a *full MD simulation* is performed for each test, and changes in the MD engine's version and choices of compiler may introduce differences whichever version of Colvars is used.
 
