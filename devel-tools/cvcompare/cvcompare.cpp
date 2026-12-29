@@ -12,6 +12,7 @@
 // - Tokens are compared in order, and both files must have the same number of them.
 // - Tokens are separated by whitespace, including line breaks (whose positions may differ); the characters ( ) [ ] { } , = are tokens by themselves.
 // - Floating-point numbers a and b match if |a-b| <= REL*max(|a|,|b|) or |a-b| <= ABS.
+// - These comparisons use double precision: differences that it cannot represent are not detected.
 // - Integers must have the same value, and any other text (including nan and inf) must be identical.
 //
 // Nothing is printed if the files match.
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -70,11 +72,16 @@ void classify(token &t)
   }
   char *end = nullptr;
   double const value = std::strtod(s.c_str(), &end);
-  if (end != s.c_str() + s.size() || !std::isfinite(value)) {
+  if (end != s.c_str() + s.size()) {
+    return;
+  }
+  bool const is_integer = s.find_first_of(".eE") == std::string::npos;
+  // Integers are compared by their digits, and may be larger than any double
+  if (!is_integer && !std::isfinite(value)) {
     return;
   }
   t.value = value;
-  t.type = (s.find_first_of(".eE") == std::string::npos) ? token_type::integer : token_type::real;
+  t.type = is_integer ? token_type::integer : token_type::real;
 }
 
 
@@ -209,7 +216,8 @@ private:
         if (normalize_integer(ref.str) == normalize_integer(test.str)) {
           return;
         }
-      } else if (abs_diff <= opts_.rel_tol * scale || abs_diff <= opts_.abs_tol) {
+      } else if (std::isfinite(abs_diff) &&
+                 (abs_diff <= opts_.rel_tol * scale || abs_diff <= opts_.abs_tol)) {
         return;
       }
     }
@@ -253,6 +261,22 @@ bool parse_number(std::string const &s, double &value)
   return !s.empty() && *end == '\0' && std::isfinite(value) && value >= 0.0;
 }
 
+
+/// Read a non-negative integer
+bool parse_count(std::string const &s, size_t &value)
+{
+  if (s.empty() || s.find_first_not_of("0123456789") != std::string::npos) {
+    return false;
+  }
+  errno = 0;
+  unsigned long long const n = std::strtoull(s.c_str(), nullptr, 10);
+  if (errno == ERANGE || n > std::numeric_limits<size_t>::max()) {
+    return false;
+  }
+  value = static_cast<size_t>(n);
+  return true;
+}
+
 } // namespace
 
 
@@ -262,14 +286,17 @@ int main(int argc, char *argv[])
   std::vector<std::string> files;
   for (int i = 1; i < argc; i++) {
     std::string const arg(argv[i]);
-    if (arg == "-r" || arg == "-a" || arg == "-n") {
+    if (arg == "-n") {
+      if (i + 1 >= argc || !parse_count(argv[++i], opts.max_reports)) {
+        return usage("option " + arg + " requires a non-negative integer");
+      }
+    } else if (arg == "-r" || arg == "-a") {
       double value = 0.0;
       if (i + 1 >= argc || !parse_number(argv[++i], value)) {
         return usage("option " + arg + " requires a non-negative number");
       }
       if (arg == "-r") opts.rel_tol = value;
       if (arg == "-a") opts.abs_tol = value;
-      if (arg == "-n") opts.max_reports = static_cast<size_t>(value);
     } else if (arg.size() > 1 && arg[0] == '-') {
       return usage("unknown option " + arg);
     } else {
