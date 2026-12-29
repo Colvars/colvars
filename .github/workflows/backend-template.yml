@@ -59,6 +59,11 @@ on:
         description: "Path of the interface test directory"
         required: false
         type: string
+      interface_tests:
+        description: "Interface test directories to run (space-separated, expanded by the shell; all if empty)"
+        required: false
+        type: string
+        default: ''
       rpath_exe:
         description: "Relative path of the compiled executable"
         required: true
@@ -194,7 +199,7 @@ jobs:
         env:
           VMDNORLWRAP: 1
         run: |
-          ./run_tests.sh ${GITHUB_WORKSPACE}/${{ inputs.backend_name }}-source/${{ inputs.rpath_exe }}
+          ./run_tests.sh ${GITHUB_WORKSPACE}/${{ inputs.backend_name }}-source/${{ inputs.rpath_exe }} ${{ inputs.interface_tests }}
 
       - name: Save failed interface test artifact
         if: ${{ failure() }}

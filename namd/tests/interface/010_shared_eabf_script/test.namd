@@ -1,0 +1,46 @@
+# -*- tcl -*-
+
+# Shared eABF between two replicas, where sharing is not enabled in the ABF
+# configuration ("shared" keyword) but by calling "cv bias <name> share".
+# The number of replicas is set in the file "replicas", read by run_tests.sh
+
+# Not using common.namd, where replicas would compete to create the same links
+
+set replica             [myReplica]
+
+structure               ../Common/da.psf
+paraTypeCharmm          on
+parameters              ../Common/par_all22_prot.inp
+
+# Replicas start from different coordinates; velocities are read from a file, so that
+# results do not depend on the random number generator used by this NAMD build
+if { ${replica} == 0 } {
+    coordinates         ../Common/da.coor.pdb
+} else {
+    coordinates         ../Common/da.min.pdb
+}
+velocities              ../Common/da.vel.pdb
+seed                    87654321
+
+1-4scaling              1.0
+exclude                 scaled1-4
+rigidBonds              all
+switchdist              10.0
+cutoff                  12.0
+pairlistdist            14.0
+timestep                1.0
+
+outputName              test.${replica}
+outputEnergies          10
+binaryOutput            yes
+
+colvars                 on
+colvarsConfig           test.in
+
+for { set i 0 } { ${i} < 3 } { incr i } {
+    run 20
+    cv bias abf1 share
+}
+
+# Accumulate data that are not shared yet
+run 20

@@ -86,6 +86,24 @@ jobs:
       container_name: CentOS9-devel-x86_64
     secrets: inherit
 
+  # Only for the tests that need multiple replicas, which multicore builds do not support
+  namd-main-x86_64-MPI:
+    name: NAMD main MPI (multiple replicas) - Linux x86_64
+    uses: ./.github/workflows/backend-template.yml
+    with:
+      runner_labels: '["ubuntu-latest"]'
+      backend_name: NAMD-MPI
+      backend_repo: Colvars/namd
+      backend_repo_ref: main
+      path_compile_script: devel-tools/compile-namd.sh
+      compile_script_args: mpi
+      test_interface_directory: namd/tests/interface
+      # Tests with a "replicas" file
+      interface_tests: $(dirname */replicas)
+      rpath_exe: Linux-x86_64-g++.mpi/namd3
+      container_name: CentOS9-devel-x86_64
+    secrets: inherit
+
   namd-main-x86_64-self-hosted-CUDA:
     name: NAMD main CUDA - Linux x86_64 (self-hosted)
     uses: ./.github/workflows/backend-template.yml

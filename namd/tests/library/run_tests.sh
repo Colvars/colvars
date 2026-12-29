@@ -93,6 +93,18 @@ fi
 
 echo "Running NAMD as: $CMD <script>"
 
+# Tests with a file named "replicas" (containing the number of replicas) need a build of
+# NAMD that supports +replicas, i.e. MPI or netlrts but not multicore
+run_replicas() {
+  # Usage: run_replicas <number of replicas> <script>
+  # Writes the standard output of each replica to <script basename>.<replica>.out
+  local launcher="mpirun -n $1 -oversubscribe"
+  if [ "${CHARM_ARCH#netlrts-}" != "${CHARM_ARCH}" ] ; then
+    launcher="$(dirname $(which ${BINARY}))/charmrun ++local +p$1"
+  fi
+  ${launcher} ${BINARY} +replicas $1 $2 +stdout ${2%.namd}.%d.out
+}
+
 TPUT_RED='true'
 TPUT_GREEN='true'
 TPUT_YELLOW='true'
@@ -151,6 +163,19 @@ for dir in ${DIRLIST} ; do
       echo "Directory ${dir} skipped."
       continue
     fi
+  fi
+
+  NUM_REPLICAS=''
+  if [ -f ${dir}/replicas ] ; then
+    case "${CHARM_ARCH}" in
+      mpi-*|netlrts-*)
+        NUM_REPLICAS=$(cat ${dir}/replicas)
+        ;;
+      *)
+        echo "Directory ${dir} skipped (NAMD build does not support multiple replicas)."
+        continue
+        ;;
+    esac
   fi
 
   if echo ${dir} | grep -q torchann && [ ${TORCH_LINKED} != "true" ] ; then 
@@ -218,7 +243,13 @@ for dir in ${DIRLIST} ; do
       fi
     fi
 
-    if [ -f no_smp ]; then
+    # Prefixes of the output files: one per replica for multiple-replica tests
+    OUTPUT_PREFIXES=${basename}
+
+    if [ -n "${NUM_REPLICAS}" ]; then
+      OUTPUT_PREFIXES=$(seq -f "${basename}.%g" 0 $((NUM_REPLICAS - 1)))
+      NAMD_CUDASOA=$CUDASOA run_replicas ${NUM_REPLICAS} $script > ${basename}.out 2>&1
+    elif [ -f no_smp ]; then
       # Force the test to run serially
       NAMD_CUDASOA=$CUDASOA $BINARY +p1 $script > ${basename}.out
     else
@@ -226,57 +257,61 @@ for dir in ${DIRLIST} ; do
       NAMD_CUDASOA=$CUDASOA $CMD $script > ${basename}.out
     fi
 
-    # Output of Colvars module, minus the version numbers
-    grep "^colvars:" ${basename}.out | grep -v 'Initializing the collective variables module' \
-      | grep -v 'Using NAMD interface, version' > ${basename}.colvars.out
+    for basename in ${OUTPUT_PREFIXES} ; do
 
-    # Output of Tcl interpreter for automatic testing of scripts (TODO: move this to interface)
-    grep "^TCL:" ${basename}.out | grep -v '^TCL: Suspending until startup complete.' > ${basename}.Tcl.out
-    if [ ! -s ${basename}.Tcl.out ]; then
-      rm -f ${basename}.Tcl.out
-    fi
+      # Output of Colvars module, minus the version numbers
+      grep "^colvars:" ${basename}.out | grep -v 'Initializing the collective variables module' \
+        | grep -v 'Using NAMD interface, version' > ${basename}.colvars.out
 
-    if [ -f ${basename}.colvars.state ] ; then
-      # Filter out the version number from the state files to allow comparisons
-      grep -sv '^  version ' ${basename}.colvars.state | \
-        grep -sv '^  units ' \
-        > ${TMPDIR}/${basename}.colvars.state.stripped
-      mv -f ${TMPDIR}/${basename}.colvars.state.stripped ${basename}.colvars.state.stripped
-    fi
-
-    # If this test is used to generate the reference output files, copy them
-    if [ "x${gen_ref_output}" = 'xyes' ]; then
-      echo -n " (Copying reference files for ${script}) "
-      grep 'NAMD' ${basename}.out | head -n 1 > namd-version.txt
-      grep 'Initializing the collective variables module, version' ${basename}.out | head -n 1 >> namd-version.txt
-      grep 'Using NAMD interface, version' ${basename}.out | head -n 1 >> namd-version.txt
-      cp ${basename}.colvars.state.stripped AutoDiff/
-      cp ${basename}.colvars.traj           AutoDiff/
-      cp ${basename}.colvars.out            AutoDiff/
-      if [ -f ${basename}.histogram1.dat ] ; then
-        cp -f ${basename}.histogram1.dat AutoDiff/
-      fi
-      if [ -f ${basename}.pmf ] ; then
-        cp -f ${basename}.pmf AutoDiff/
-      fi
-      if [ -f ${basename}.grad ] ; then
-        cp -f ${basename}.grad AutoDiff/
-        cp -f ${basename}.count AutoDiff/
+      # Output of Tcl interpreter for automatic testing of scripts (TODO: move this to interface)
+      grep "^TCL:" ${basename}.out | grep -v '^TCL: Suspending until startup complete.' > ${basename}.Tcl.out
+      if [ ! -s ${basename}.Tcl.out ]; then
+        rm -f ${basename}.Tcl.out
       fi
 
-      # Update any additional files with current versions
-      for file in AutoDiff/${basename}*; do
-        source=`basename ${file}`
-        if [ -f ${source} ] ; then
-          cp -uf ${source} AutoDiff/
+      if [ -f ${basename}.colvars.state ] ; then
+        # Filter out the version number from the state files to allow comparisons
+        grep -sv '^  version ' ${basename}.colvars.state | \
+          grep -sv '^  units ' \
+          > ${TMPDIR}/${basename}.colvars.state.stripped
+        mv -f ${TMPDIR}/${basename}.colvars.state.stripped ${basename}.colvars.state.stripped
+      fi
+
+      # If this test is used to generate the reference output files, copy them
+      if [ "x${gen_ref_output}" = 'xyes' ]; then
+        echo -n " (Copying reference files for ${script}) "
+        grep 'NAMD' ${basename}.out | head -n 1 > namd-version.txt
+        grep 'Initializing the collective variables module, version' ${basename}.out | head -n 1 >> namd-version.txt
+        grep 'Using NAMD interface, version' ${basename}.out | head -n 1 >> namd-version.txt
+        cp ${basename}.colvars.state.stripped AutoDiff/
+        cp ${basename}.colvars.traj           AutoDiff/
+        cp ${basename}.colvars.out            AutoDiff/
+        if [ -f ${basename}.histogram1.dat ] ; then
+          cp -f ${basename}.histogram1.dat AutoDiff/
         fi
-      done
-    fi
+        if [ -f ${basename}.pmf ] ; then
+          cp -f ${basename}.pmf AutoDiff/
+        fi
+        if [ -f ${basename}.grad ] ; then
+          cp -f ${basename}.grad AutoDiff/
+          cp -f ${basename}.count AutoDiff/
+        fi
 
-    # Old versions did not accurately update the prefix
-    if [ -f .histogram1.dat ] ; then
-      mv .histogram1.dat ${basename}.histogram1.dat
-    fi
+        # Update any additional files with current versions
+        for file in AutoDiff/${basename}*; do
+          source=`basename ${file}`
+          if [ -f ${source} ] ; then
+            cp -uf ${source} AutoDiff/
+          fi
+        done
+      fi
+
+      # Old versions did not accurately update the prefix
+      if [ -f .histogram1.dat ] ; then
+        mv .histogram1.dat ${basename}.histogram1.dat
+      fi
+
+    done
 
   done
 
