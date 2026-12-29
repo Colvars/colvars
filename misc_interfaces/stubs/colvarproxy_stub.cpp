@@ -231,13 +231,13 @@ int colvarproxy_stub::read_frame_xyz(const char *filename, const bool write_forc
           (force_filename != force_filename_written) ? std::ios::out : std::ios::app;
       force_filename_written = force_filename;
       std::ofstream ofs(force_filename, mode);
-      ofs << numAtoms_total << std::endl;
-      ofs << std::endl;
+      ofs << numAtoms_total << "\n";
+      ofs << "\n";
       for (size_t i = 0; i < numAtoms_total; ++i) {
         ofs << std::setw(7) << (i+1) << " "  // Atom ID (1-based)
             << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].x << std::setw(0) << " "
             << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].y << std::setw(0) << " "
-            << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].z << std::endl;
+            << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].z << "\n";
       }
     }
   }
