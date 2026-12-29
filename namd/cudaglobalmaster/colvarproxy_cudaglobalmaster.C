@@ -101,7 +101,7 @@ e_pdb_field pdb_field_str2enum(std::string const &pdb_field_str, colvarmodule* c
 
 class colvarproxy_impl: public colvarproxy {
 public:
-  colvarproxy_impl(const SimParameters* s, ScriptTcl* t);
+  colvarproxy_impl(SimParameters* s, ScriptTcl* t);
   virtual ~colvarproxy_impl();
   void add_energy(cvm::real energy) override { mBiasEnergy += energy; }
   void log(std::string const &message) override;
@@ -116,6 +116,13 @@ public:
   int set_unit_system(std::string const &units_in, bool check_only) override;
   bool accelMD_enabled() const override { return simParams->accelMDOn; }
   cvm::real get_accelMD_factor() const override { return amd_weight_factor; }
+  std::vector<std::string> get_available_external_params() const override;
+  int get_external_param_value(int index, cvm::real *value) override;
+  int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper) override;
+  bool external_param_clamped(int index) const override;
+  int request_driven_external_param(int index, int freq) override;
+  int send_external_param_value(int index, cvm::real value) override;
+  int get_external_param_dE(int index, cvm::real *dE_dparam) override;
   int check_replicas_enabled() override;
   int replica_index() override;
   int num_replicas() override;
@@ -234,6 +241,14 @@ public:
     return boundaries_;
   };
   friend class CudaGlobalMasterColvars;
+protected:
+  // IDs of NAMD parameters, in addition to external_param_alch_lambda
+  // (same value as in colvarproxy_namd.h)
+  enum namd_external_param_ids {
+    namd_param_temperature_scaling = 10
+  };
+  int request_engine_external_param(std::string const &name, std::string *canonical_name,
+                                    int *engine_id, bool query_only = false) override;
 private:
   void allocateDeviceArrays();
   void deallocateDeviceArrays();
@@ -276,7 +291,7 @@ private:
   bool first_timestep;
   cvm::step_number previous_NAMD_step;
   std::vector<std::string> mConfigFiles;
-  const SimParameters* simParams;
+  SimParameters* simParams;
   Controller const *controller;
   cvm::real amd_weight_factor;
   CudaGlobalMasterColvars* mClient;
@@ -288,7 +303,7 @@ private:
 };
 
 colvarproxy_impl::colvarproxy_impl(
-  const SimParameters* s, ScriptTcl* t): colvarproxy(),
+  SimParameters* s, ScriptTcl* t): colvarproxy(),
   d_mPositions(nullptr), d_mAppliedForces(nullptr),
   d_mTotalForces(nullptr), d_mLattice(nullptr),
   d_mMass(nullptr), d_mCharges(nullptr),
@@ -454,6 +469,132 @@ int colvarproxy_impl::update_target_temperature()
 void colvarproxy_impl::update_accelMD_info() {
   // This aMD factor is from previous step!
   amd_weight_factor = std::exp(controller->accelMDdV / (target_temperature() * boltzmann()));
+}
+
+// The functions below are copied from colvarproxy_namd.C, only for the
+// temperatureScaling parameter: this plugin does not support alchemical lambdas
+std::vector<std::string> colvarproxy_impl::get_available_external_params() const
+{
+  std::vector<std::string> names = colvarproxy::get_available_external_params();
+#if defined(NAMD_SUPPORT_TABF)
+  names.push_back("temperatureScaling");
+#endif
+  return names;
+}
+
+int colvarproxy_impl::request_engine_external_param(std::string const &name,
+                                                    std::string *canonical_name, int *engine_id,
+                                                    bool query_only)
+{
+  if (name == "temperatureScaling") {
+#if defined(NAMD_SUPPORT_TABF)
+    *canonical_name = name;
+    *engine_id = namd_param_temperature_scaling;
+    return COLVARS_OK;
+#else
+    if (query_only) return COLVARS_NOT_IMPLEMENTED;
+    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
+                           "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
+  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id, query_only);
+}
+
+int colvarproxy_impl::get_external_param_value(int index, cvm::real *value)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *value = simParams->tabfAlpha;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_value(index, value);
+}
+
+int colvarproxy_impl::get_external_param_boundaries(int index, cvm::real *lower,
+                                                    cvm::real *upper)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *lower = simParams->tabfAlphaMin;
+    *upper = simParams->tabfAlphaMax;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_boundaries(index, lower, upper);
+}
+
+bool colvarproxy_impl::external_param_clamped(int index) const
+{
+#if defined(NAMD_SUPPORT_TABF)
+  // NAMD clamps the temperature scaling factor to [tabfAlphaMin, tabfAlphaMax]
+  if (external_params_ids[index] == namd_param_temperature_scaling) return true;
+#endif
+  return colvarproxy::external_param_clamped(index);
+}
+
+int colvarproxy_impl::request_driven_external_param(int index, int freq)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    if (freq != 1) {
+      return cvmodule->error("Error: temperatureScaling currently requires timeStepFactor 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (!simParams->tabfOn) {
+      return cvmodule->error("Error: driving temperatureScaling requires \"temperatureScaling on\" "
+                             "in the NAMD configuration.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simParams->nonbondedFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires nonbondedFrequency 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    // NAMD uses zero when the full-electrostatics schedule is inactive.
+    // An active schedule must run every step.
+    if (simParams->fullElectFrequency != 0 && simParams->fullElectFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires fullElectFrequency 1 "
+                             "when the full-electrostatics schedule is active.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simParams->globalMasterFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires "
+                             "globalMasterFrequency 1.\n", COLVARS_INPUT_ERROR);
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::request_driven_external_param(index, freq);
+}
+
+int colvarproxy_impl::send_external_param_value(int index, cvm::real value)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // Values outside the range are clamped (also done by NAMD at each step)
+    if (value < simParams->tabfAlphaMin) value = simParams->tabfAlphaMin;
+    if (value > simParams->tabfAlphaMax) value = simParams->tabfAlphaMax;
+    simParams->tabfAlpha = value;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::send_external_param_value(index, value);
+}
+
+int colvarproxy_impl::get_external_param_dE(int index, cvm::real *dE_dparam)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // dE/dalpha = -U/alpha^2; force data at step zero is not available
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->tabfDEdAlpha;
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_dE(index, dE_dparam);
 }
 
 int colvarproxy_impl::init_atom(int atom_number) {
