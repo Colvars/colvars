@@ -49,8 +49,7 @@ Within VMD \cite{Humphrey1996}, the Colvars module can be accessed in two ways:
 
 The Colvars configuration is a plain text file or string that defines collective variables, biases, and general parameters of the Colvars module.
 It is passed to the module using back-end-specific commands documented in section \ref{sec:colvarmodule}.
-\cvvmdonly{Writing the configuration fora  collective variable in VMD is made much easier using the Dashboard and its configuration editor (section~\ref{sec:dashboard}).
-However, note that the Dashboard does not handle biases: if necessary, they should be managed separately using the scripting interface.}
+\cvvmdonly{Writing the configuration for collective variables and biases in VMD is made much easier using the Dashboard and its configuration editor (section~\ref{sec:dashboard}).}
 
 
 \paragraph*{Example: steering two groups of atoms away from each other.}
@@ -149,8 +148,9 @@ histogram~\{\\
 
 The Colvars Dashboard is a graphical interface for interactive visualization and refinement of collective variables aided by molecular structures and trajectories.
 It is accessible in VMD's Main Menu under ``Extensions/Analysis/Colvars Dashboard''.
-Throughout the interface, keyboard shortcuts for common operations are indicated in square brackets.
+Keyboard shortcuts for common operations are indicated in the menus and in the tooltips.
 Context menus in the colvar and bias tables can be accessed using either right click or Control-click.
+Everything that the window does can also be scripted (section~\ref{sec:dashboard_scripting}).
 
 \cvsubsec{A mini-tutorial}{sec:dashboard_tutorial}
 
@@ -158,157 +158,266 @@ Here are the steps for a quick first tour of the Dashboard:
 \begin{enumerate}
  \item load an MD trajectory into VMD;
  \item open the Dashboard;
- \item click ``New'' to create a new collective variable;
- \item in the Editor window, click ``Apply'' to accept the default template;
- \item in the Dashboard window, click ``Show atoms'' to display the two atom groups involved in this distance coordinate;
- \item click ``Timeline plot'';
- \item click anywhere in the timeline plot to navigate in the trajectory.
+ \item below the table of colvars, click ``New'' and choose ``Colvar from a template'';
+ \item in the editor window, click ``OK'' to accept the default template;
+ \item the time series of the new variable is computed and plotted: click anywhere in the plot to navigate in the trajectory;
+ \item next to ``Show in 3D'', check ``Atoms'' to display the two atom groups involved in this distance coordinate.
 \end{enumerate}
 
-Alternately, use the Automatic colvars features in the Actions tab.
+Alternately, use the automatic colvars: the ``Add from'' buttons below the table.
 
-Now, clicking ``Edit'' in the Dashboard window (or right-clicking on a colvar in the list view), you can modify the collective variable to reflect interesting geometric properties of the system.
+Now, double-clicking on a colvar in the table opens it in the editor (double-clicking on the empty part of the table creates a new one), where you can modify it to reflect interesting geometric properties of the system.
 The power of the collective variables approach lies in the variety of geometric functions (``components'') and their combinations.
 The editor window provides a number of helpers to make it easy and quick to define the most relevant variables.
 See section \ref{sec:dashboard_config_editor} for details.
 
 \cvsubsec{The Dashboard window}{sec:dashboard_main}
 
-The Dashboard window displays a table listing currently defined variables, and their values for the current frame indicated at the bottom of the window.
-By default the frame is updated to track VMD's currently displayed frame, but that can be changed by toggling the ``Track frame'' checkbox, e.g. to animate the trajectory without recomputing expensive variables.
-Vector-values variables can be expanded to list their scalar elements. This is necessary when individual scalar quantities have to be selected for plotting.
-Other operations act on variables as a whole and ignore specific selected scalar elements.
-Right-clicking in the table brings up a context menu with specific actions for the selected variables.
+The left side of the window contains, from top to bottom:
+\begin{itemize}
+  \item the table of the currently defined colvars, with their values at the current frame and, if ``Mean and SD in the table'' is checked in the plot options or the Series menu, their mean and standard deviation over the trajectory.
+  Vector variables can be expanded to list their scalar elements.
+  What is selected in this table is what the plots and the 3D view show; with nothing selected, the plots show every colvar;
+  \item buttons to create, edit and delete colvars, and to add colvars automatically (section~\ref{sec:dashboard_auto_colvars}) or from trajectory files (section~\ref{sec:dashboard_custom_vars}).
+  The ``New'' menu also opens the AI assistant (section~\ref{sec:dashboard_ai_assistant}), and other actions, such as ``Duplicate'', are in the context menu of the table;
+  \item ``Show in 3D'', which controls what is drawn in VMD's graphical window;
+  \item ``Biases'', which shows or hides the list of the biases (section~\ref{sec:dashboard_biases}).
+\end{itemize}
 
-Buttons above the table allow for general operations on the state of the Colvars module.
-Below the table, the \textit{Actions} tab allows operations on selected variables, while the \textit{Settings} tab offers advanced settings for the various visualizations.
+The right side shows the plots (section~\ref{sec:dashboard_visualization}), which have their own options panel.
 
-If variables are modified, added or deleted by an external script, hit ``Refresh'' or press F5 to update the displayed variables and values.
-Starting the Dashboard also enables trajectory animation using the left/right arrow keys within VMD's graphical window.
-Atomic coordinates can be modified using VMD's ``Mouse/Move'' functions, and the Colvars module can then be updated by pressing F5 directly from the graphical window.
+The series of values over the trajectory are computed in the background when the configuration changes, or with the ``Compute'' button if this is disabled in the plot options.
+The range of frames, and the time between them, are set in the same panel, under ``Frames computed''.
+By default the tables, plots and 3D view follow the frame displayed by VMD, unless ``Follow VMD's frame'' is unchecked.
+The tables show the values of the computed series when they contain the current frame; to have the Colvars module compute them again at every frame, uncheck ``Table values from the series'' in the same panel.
+Variables modified, added or deleted by an external script are taken into account automatically.
+After moving atoms with VMD's ``Mouse/Move'' functions, press F5 to recompute the values of the current frame: they are shown until the frame changes, and the series are not modified until they are computed again.
+When many arrows are shown in 3D (gradients or forces on large groups), they are updated once the trajectory stays on a frame, so that playback is not slowed down.
 
-A dropdown list allows for changing the current unit system if no variables are defined (see section~\ref{sec:units}).
-When changing units, it is strongly recommended to check the configuration for all colvars to ensure that all quantities are expressed in the desired set of units.
+The arrow keys, Home and End navigate in the trajectory when a plot has the focus.
+To use them in VMD's graphical window as well, check the corresponding option of the \textit{3D} menu.
 
-The Colvars Module interacts with one VMD Molecule at a time.
-At the bottom of the \textit{Actions} tab, a  dropdown lets the user change which VMD molecule is associated with the Colvars module.
-Internally, changing it means recording the configuration of currently defined colvars, deleting the current instance of the Colvars module,
-creating a new one linked to the target molecule, and applying the saved configuration.
+When the unit system is changed (see section~\ref{sec:units}), the configuration is read again in the new units.
+The numbers that it contains, such as force constants, are not converted: it is strongly recommended to check that all quantities are expressed in the desired set of units.
+
+The Colvars Module interacts with one VMD Molecule at a time, which is selected above the table of colvars.
+Internally, changing it means deleting the current instance of the Colvars module, creating a new one linked to the target molecule, and applying the same configuration.
+If the configuration does not fit the new molecule, the module stays on the previous one.
 Beware of incompatible colvar definitions, such as atom groups listing atom IDs that exist in one molecule, but not the other.
-Auto-updating selections (see below) can be used to adapt the colvar definitions to a different system using VMD selection texts.
+VMD selection comments (see below) can be used to adapt the colvar definitions to a different system using VMD selection texts.
 
-\cvsubsec{Loading / Saving configuration files}{sec:dashboard_load_save}
+Changing an existing colvar, the units, or the molecule rebuilds the Colvars module from its configuration, so that the state of history-dependent biases (e.g.~metadynamics hills or ABF samples) is lost.
+Adding new colvars and biases preserves it.
 
-This saves the current configuration of the colvars Module to a file.
+\cvsubsec{Configuration files and sessions}{sec:dashboard_load_save}
+
+The configuration of the Colvars Module can be loaded from a file and saved to a file.
 This includes comments found in the input, general parameters of the Colvars Module, the collective variables themselves, and collective variable biases.
 The resulting configuration file can be read by Colvars, either back in VMD, or within a supported MD engine.
+When a configuration is applied, relative names of existing files that it contains are replaced with absolute ones: check them before using the saved configuration on another computer.
+
+A \emph{session} file contains the configuration, the computed and imported series, and the state of the window.
+Sessions are data files, which are never evaluated as scripts; a configuration that would run Tcl code (such as scripted colvars) is refused unless it is explicitly trusted.
+
+The File menu also exports the series, their statistics and histograms as text files, the plots as figures (PDF, PNG, TIFF or EPS; formats other than EPS require Ghostscript), and movies of the plots and the 3D view (which require \texttt{ffmpeg}).
 
 
 \cvsubsec{Automatic colvar generators}{sec:dashboard_auto_colvars}
 
-The Actions tab offers two buttons to generate sets of colvars from the current VMD session:
+Below the table of colvars, two of the ``Add from'' buttons generate sets of colvars from the current VMD session:
 \begin{itemize}
-  \item "protein auto-colvars" creates variables describing classic quantities used to describe protein structures;
-  \item "colvars from VMD labels" creates variables based on visible labels (Bonds, Angles, Dihedrals) for the current molecule
-  (see Molecule selector in the same tab). Such labels can be created by setting the label mode with the key 2, 3, or 4, and picking atoms with the mouse.
+  \item variables describing classic quantities used to describe protein and nucleic acid structures: RMSD, radius of gyration, orientation, and dipole moment.
+  The reference coordinates are those of frame 0.
+  They are written in the configuration itself or, for larger molecules, in a file \texttt{Colvars\_protein\_mol\textit{M}\_ref.xyz} in the current directory (or a temporary directory if it is not writable);
+  \item variables based on visible labels (Bonds, Angles, Dihedrals) for the current molecule.
+  Such labels can be created by setting the label mode with the key 2, 3, or 4, and picking atoms with the mouse.
 \end{itemize}
 
-These automatically generated colvars can be used as-is, or customized using the configuration editor (Edit in the context menu, or in the Actions tab).
+These automatically generated colvars can be used as-is, or customized using the configuration editor.
 
 
 \cvsubsec{The configuration editor}{sec:dashboard_config_editor}
 
-The configuration editor can be started with the ``Edit'' or ``New'' buttons.
-Using the ``Edit'' button, the configuration of selected variables is loaded, and those variables will be replaced when applying the new configuration.
+The configuration editor is opened by creating a colvar or a bias, or by editing selected ones; ``Edit all'' opens the whole configuration, including global keywords.
+Objects opened in the editor are replaced when applying the new configuration.
+If the new configuration defines another existing colvar or bias with the same name, the Dashboard asks for confirmation before replacing it.
+If the Colvars module refuses the text, its error message is shown below it, and the previous configuration is left unchanged.
 
-The editor window offers links to online documentation, as well as helpers to write correct configuration files.
+The side panel of the editor offers templates, helpers for atom groups, the AI assistant, and links to the online documentation.
 
-As a first step, the most useful helper is the collection of template files.
+As a first step, the most useful helper is the collection of templates, which are inserted at the cursor.
 Some parameters that must be supplied are indicated by the symbol @.
-Colvar templates can be inserted at the beginning of the configuration, whereas ``component'' templates define basis functions that belong inside a colvar block.
-Templates are indented using 4 spaces per level to indicate their position in the nested structure of the configuration: general options, colvars and biases at level 0,
-bias and colvar parameters like components at level 1, component parameters such as atom groups at level 2, and atom group parameters at level 3.
+``Component'' templates define basis functions that belong inside a colvar block.
 
-The next helper buttons allow importing atom selections from VMD, either typing a VMD atom selection text, by copying the selection of an existing graphical representation, or by inserting the list of atoms currently labeled in VMD using the ``Pick atom'' feature.
+The \textit{Atoms} tab allows importing atom selections from VMD, either typing a VMD atom selection text, by copying the selection of an existing graphical representation, or by inserting the list of atoms currently labeled in VMD using the ``Pick atom'' feature.
 Atom selections should be inserted within an atom group block, within a component block (such as \texttt{distance}).
-By default atom selections are preceded with a comment line marking them as \emph{auto-updating}.
-This instructs the Dashboard to update the list of atoms whenever the configuration is applied, that is, when it is edited, when the file is loaded by the Dashboard, or when changing the VMD molecule linked to Colvars.
+With the option ``Keep up to date'', atom selections are preceded with a special comment line containing the VMD selection text: \texttt{\# VMD\_selection: ...}, where the selection is the rest of the line.
+It may contain regular expressions in double quotes, as in \texttt{\# VMD\_selection: resid 1 and name "[CN].*"} (atom names starting with C or N); the former syntax, with the whole selection text in double quotes, is still accepted.
+This instructs the Dashboard to recompute the list of atoms from the selection text whenever the configuration is applied, that is, when it is edited, when the file is loaded by the Dashboard, or when changing the VMD molecule linked to Colvars.
 This is useful when working across systems with different atom numberings, but topologies that make the relevant atom groups identifiable using VMD selection texts.
 Special fields (O, B, and user) may be used, as well as atom positions (e.g. \texttt{z > 0}).
 If the selection text is modified manually, the atom list will be updated when applying the new configuration.
-This auto-updating behavior can be disabled by removing the special comment line or altering the keywords ``auto-updating selection''.
+This behavior can be disabled by removing the special comment line or altering the keyword \texttt{VMD\_selection}.
+The former keyword ``auto-updating selection'' is still recognized.
 
-Note that atom lists are \textbf{not auto-updated}:
+Note that atom lists are \textbf{not updated}:
 \begin{enumerate}
   \item when changing frame within the same molecule (animating a trajectory);
   \item when the configuration is read by the Colvars module outside of VMD (eg. within an MD engine).
 \end{enumerate}
 
-The ``Insert labeled...'' button combined with the selection box allows for inserting components matching VMD's geometry measurements: Bonds (distances), angles, and dihedrals.
+Buttons of the same tab insert components matching VMD's geometry measurements: Bonds (distances), angles, and dihedrals.
 Hidden labels are not used for inserting components.
+
+Similarly, reference coordinates can be generated automatically.
+When a \texttt{refPositionsFile} line is preceded by the special comment \texttt{\# reference positions: frame N}, applying the configuration writes the coordinates of all atoms of the molecule in frame N (numbered from 0; \texttt{last} is also accepted) to the file \texttt{Colvars\_ref\_mol\textit{M}\_frame\textit{N}.xyz} (where M is the molecule ID) in the current directory (or a temporary directory if it is not writable), and replaces the file name on the \texttt{refPositionsFile} line:
+\begin{cvexampleinput}
+rmsd~\{\\
+\-~~atoms~\{\\
+\-~~~~\#~VMD\_selection:~backbone\\
+\-~~~~atomNumbers~...\\
+\-~~\}\\
+\-~~\#~reference~positions:~frame~0\\
+\-~~refPositionsFile~Colvars\_ref\_mol0\_frame0.xyz\\
+\}
+\end{cvexampleinput}
+Because the file contains all atoms, it can be used as reference for any atom group.
+
+\cvsubsec{The AI assistant}{sec:dashboard_ai_assistant}
+
+The \textit{AI assistant} tab of the editor's side panel contains an assistant, where the desired configuration can be described in plain language (for example, ``distance between the centers of mass of the ligand heavy atoms and of the binding site residues, with a harmonic wall above 12~\AA'').
+It is shown when a new colvar is created; the first entry of the ``New'' menus opens it ready to type a request.
+Pressing ``Send'' (or Enter; Shift-Enter starts a new line) sends the request to a large language model, and the configuration that it returns \emph{replaces} the contents of the editor.
+The previous contents can be restored with Ctrl-z.
+The conversation is shown above the request box: requests, the model's explanations (the configurations themselves are only placed in the editor), and events such as errors when applying.
+Nothing is applied automatically: the generated configuration should be reviewed, then applied with the ``Apply'' button as usual, so that it is checked by the Colvars module.
+Follow-up requests (``now add a harmonic restraint on it'') refine the current text, until ``New conversation'' is pressed, or the editor is closed or opened on other objects.
+Existing configuration can be modified as well: either open the objects to be changed in the editor (``Edit''), or describe the change in any editor.
+When applied, the editor content replaces the objects that were opened in it; any other existing colvar or bias that it defines again with the same name is replaced after confirmation, and other existing objects are left unchanged.
+If applying fails, the error message from Colvars is sent with the next request; the ``Fix error'' button asks the assistant to correct the configuration.
+Before a generated configuration is placed in the editor, the Dashboard checks it for frequent mistakes of language models: unbalanced braces, top-level blocks that are neither \texttt{colvar} nor a bias keyword (such as a \texttt{bias \{...\}} block), biases acting on undefined colvars, and \texttt{VMD\_selection} comments that are invalid or match no atoms of the loaded molecule.
+If no such problem is found, the configuration is loaded in Colvars as a test (under temporary names, so that existing objects are not affected, and then deleted), so that all keywords and values are checked by Colvars itself; messages from this test appear in the VMD console.
+Problems found are sent back to the model automatically, for up to two correction rounds; any that remain are listed in the conversation.
+When the request needs a value that only the user knows (for example a position that is not in the molecule summary), the model may leave a placeholder of the form \texttt{<{}<description>{}>} where that value goes: placeholders are highlighted in the editor and listed in the conversation, and the configuration cannot be applied (nor tested in Colvars) until they are replaced.
+The ``Show prompt'' button (or Ctrl+Shift+P) displays the last request exactly as it was sent to the model (instructions, context and conversation, but not the API key), with its reply, and can save it to a file.
+
+To avoid relying on atom numbers invented by the model, the assistant is instructed to describe atoms with VMD selection texts in \texttt{VMD\_selection} comments (see above), which the Dashboard converts into atom numbers when the configuration is applied.
+Likewise, reference coordinates (needed for example by \texttt{rmsd}) are taken from a frame of the loaded molecule, using the special comment described above, or from a loaded coordinate file containing all atoms.
+The assistant is told whether this build of Colvars supports custom functions (\texttt{customFunction}, which requires the Lepton library), so that it only suggests them when they can be used.
+
+The model is configured in the settings of the Dashboard (``Settings'' in the toolbar or the Edit menu, or in the assistant's panel).
+Presets are provided for Anthropic (native Messages API), OpenAI, Google AI Studio (Gemini models), Mistral, DeepSeek, a local Ollama server (native Ollama API), and a local llama.cpp server (\texttt{llama-server}, OpenAI-compatible API, \texttt{http://localhost:8080}).
+When the Dashboard starts, it queries in the background, with short time limits, the local Ollama (\texttt{http://localhost:11434}) and llama.cpp servers, and the online providers whose API key is set in their own environment variable (see below).
+The first of these that answers with at least one model is selected, in this order of preference: Ollama, llama.cpp, Anthropic, OpenAI, Google AI Studio, Mistral, DeepSeek.
+For a local server, its first model is selected; for Google AI Studio, Mistral and DeepSeek, the default models are \texttt{gemini-3.1-flash-lite}, \texttt{mistral-small-latest} and \texttt{deepseek-flash}.
+If none answers, the default is Anthropic.
+The providers that are tried, their order, and their models can be chosen by setting the environment variable \texttt{COLVARS\_AI\_PROVIDERS} (before starting VMD) to a comma-separated list of provider names: \texttt{anthropic}, \texttt{openai}, \texttt{google}, \texttt{mistral}, \texttt{deepseek}, \texttt{ollama} or \texttt{llamacpp}.
+Each name can be followed by a colon and a model name (everything after the first colon, so that Ollama model tags are allowed), for example:
+\texttt{export COLVARS\_AI\_PROVIDERS="ollama:qwen3:8b, anthropic:claude-opus-5-5"}.
+Only the listed providers are then tried at startup (online ones still need their API key in the environment variable below), and the first one listed is the default if none answers.
+The model given for a provider is also selected when its preset is chosen in the settings.
+Any service with an OpenAI-compatible ``chat/completions'' endpoint (including local servers such as LM Studio or vLLM) can be used by choosing the ``openai'' format and entering its URL and model name.
+When a preset is chosen, or when the endpoint URL or API key is changed (on leaving the field or pressing Return), the list of models offered by the server is retrieved and shown in the \textit{Model} drop-down list; any other model name can also be typed in.
+This also checks the connection: the line below the model name says whether the server could be reached with these settings (or why not), and whether it offers the selected model.
+The \textit{Test model} button sends a minimal request to the selected model, and shows the time it took to reply; this checks that the model can be used with this key (e.g. within the quota of the account), and loads it in memory on a local server.
+The API key can be typed in the settings (it is kept in memory only, and never written to preferences or session files), or set in the environment variable of the provider: \texttt{ANTHROPIC\_API\_KEY}, \texttt{OPENAI\_API\_KEY}, \texttt{GEMINI\_API\_KEY}, \texttt{MISTRAL\_API\_KEY} or \texttt{DEEPSEEK\_API\_KEY}.
+If the selected provider needs a key and none is set, the assistant's panel says which variable to set; it must be set before starting VMD.
+Each of these variables is only used for its own provider's endpoint, so that a key is never sent to another service; other services (such as a custom OpenAI-compatible endpoint) need the key to be typed in.
+Requests are sent using the \texttt{curl} program (included in Linux distributions, macOS, and Windows~10 or later).
+If \texttt{curl} is not found, requests to local servers with an \texttt{http://} address (such as Ollama) are sent with Tcl's built-in \texttt{http} package instead; online providers (\texttt{https://} addresses) require \texttt{curl}.
+
+Local models served by Ollama often run with a small context window (a few thousand tokens), which is smaller than a typical request: the server then silently discards the beginning of the request, including the instructions, and the replies are poor.
+With the ``ollama'' API format, the Dashboard requests a context window large enough for each request, up to the \textit{Max context} setting (16384 tokens by default) and to the model's own maximum; larger values need more GPU memory.
+With any format, if the server reports that it read clearly fewer tokens than were sent, the assistant shows a warning.
+For Ollama's OpenAI-compatible endpoint, the context size can be increased when starting the server, e.g. \texttt{OLLAMA\_CONTEXT\_LENGTH=16384 ollama serve}.
+The context size of a llama.cpp server is also set when it starts, e.g. \texttt{llama-server -m model.gguf -c 16384}; a request that does not fit is refused with an error message, rather than cut.
+
+Each request includes a summary of the molecule loaded in VMD (segments, residue names, atom names of residues other than protein and nucleic acids, representations and labels), the currently defined colvars and biases, and the contents of the editor (unless it still holds the starting template of a new colvar or bias); these data are sent to the configured service.
+The instructions given to the model are in the file \texttt{templates/llm\_prompt.txt} within the Dashboard's directory, and can be adapted; they are followed by examples of correct syntax, from \texttt{templates/llm\_reference.txt}.
+Generated configurations can contain errors, even when they are accepted by the Colvars module: always check that each variable measures the intended quantity, for example using the visualization features below.
 
 \cvsubsec{Plotting and visualizing collective variables}{sec:dashboard_visualization}
 
-\paragraph{Timeline plots} show the selected variables as a function of time. A vertical bar indicates the current frame, which can be changed either using VMD's trajectory animation controls, or directly in the plot window by clicking the mouse inside the graph, or using the keyboard left/right arrows.
-Shift+arrow steps by 10 frames for faster animation, and Ctrl+arrow steps over 50 frames.
-The Home/End keys jump to the first and last frames, respectively.
-The up/down arrows operate a zoom/unzoom along the time axis.
-Visible data can be fitted vertically using the h key. All data can be fitted horizontally using the h key.
+The plots show the variables selected in the table, or all of them if none is selected.
+In all of them, clicking jumps to a frame of the trajectory, the left and right arrow keys step by one frame (10 with Shift, 50 with Ctrl, or Cmd on macOS), and the Home/End keys jump to the first and last frames.
 
-\paragraph{Pairwise scatterplots} are useful to identify correlation between variables. To create a pairwise plot, select exactly two scalar variables (or scalar components of vector variables), and click ``Pairwise plot''.
-Frames are represented by circles, and lines connect consecutive frames.
-The blue dot tracks the current frame: clicking a circle jumps to the corresponding frame.
-Arrow keys and Home/End animate the trajectory as in the timeline plot.
+\paragraph{Time series} show the selected variables as a function of time, on a common axis or on separate ones, with an optional running mean.
+A vertical bar indicates the current frame.
+The centers of harmonic restraints and the positions of harmonic walls are indicated.
+Scrolling zooms along the time axis, dragging moves the plot, and a double click shows all frames.
+When the current frame goes out of a zoomed plot, for instance while the trajectory is played, the range of frames shown moves along with it (it also applies to the other plots).
 
-\paragraph{Histogram} displays a histogram of the selected scalar variable over the trajectory, using approximately the number of bins specified in the Settings tab (adjusted after selecting a round number for the bin width).
-The current value of the colvar is indicated by a vertical bar.
-Clicking anywhere in the plot jumps to the frame with the nearest value of the colvar.
-Keyboard navigation of the trajectory is similar to the other plots, except that the trajectory is traversed according to colvar values rather than frame numbers.
-This enables exploration of frames corresponding to a neighborhood of colvar values, even when they are not contiguous in time.
+\paragraph{Distribution} displays a histogram of the selected variables over the trajectory, or the corresponding free energy $-kT \ln P$, and optionally the cumulative distribution.
+Clicking in the plot jumps to the frame with the nearest value of the colvar.
+In this plot, the arrow keys, Home and End go through the frames sorted by the value of the colvar (the first one, if several are shown), instead of their order in the trajectory.
 
+\paragraph{2D plots} are useful to identify correlation between variables: they show two scalar variables (or scalar components of vector variables) against each other, as one point per frame, as a density, or as a free energy.
+The current frame is indicated by a ring; clicking jumps to the nearest frame.
 
-``Show atoms'' creates representations of the atoms involved in the definition of the selected colvars.
-Each atom group is shown in a different color.
-``Show gradient'' is available for scalar variables only.
-It creates a graphical representation of the atomic gradients of the selected variables, visualizing how the value of the collective variable would vary in response to a change in atomic coordinates.
-The graphical representation of the gradients is controlled by parameters in the Settings tab.
-Vectors representing the gradient are rescaled as indicated by the radio buttons \emph{Max. vector norm} and \emph{Scaling factor}.
-\emph{Max. vector norm} rescales gradients so that the largest vector component of each colvar's gradient is represented by an arrow of the specified length, in \AA.
-\emph{Scaling factor} rescales gradients by the specified factor, divided by the colvar's \texttt{width} parameter (1 by default, see~\ref{sec:colvar_grid_params}).
-This use of \texttt{width} makes it easier to compare the gradients of collective variables that are not commensurate.
-The scaling factor has the unit $\text{\AA} * L / (cv / width)$, where $L$ is the current length unit, and $cv$ represents the natural unit of the collective variable.
-By default $width$ is unity, but $(cv / width)$ may be seen as dimensionless if $width$ is expressed in cv units.
+\paragraph{Correlation} shows the matrix of the correlation coefficients between variables (using circular statistics for periodic variables), or the autocorrelation function of each variable, with its integrated correlation time.
 
-The Dashboard offers visualizations for specific types of variables:
+\paragraph{Bias energy and forces} show the energies of the selected biases and their total, and the forces that the biases apply to the colvars or to the atoms.
+
+Note that the free energies and probabilities are those of the frames of the trajectory: they are not corrected for the effect of biases.
+
+\paragraph{3D view.} The ``Show in 3D'' controls create representations of the selected colvars and biases in VMD's graphical window, which follow the trajectory.
+Controls for rotations and volumetric maps appear when a colvar uses them, and the size, colors and material are set in the settings of the Dashboard, under ``3D options'':
 \begin{itemize}
-  \item Variables that represent rotation operations (as unit quaternions), such as those based on an \texttt{orientation} component, can be displayed by right-clicking on them in the colvar table.
-  This creates a representation of the rotation as an arrow representing its axis, and two arms separated by the angle of the rotation, between 0 and 180 degrees.
-  \item For variables that are computed based on volumetric maps, representations of the related maps can be created using the "Show volmap" button, or again through a specific entry in the context menu available via right-click.
+  \item \emph{Atoms}: the atoms involved in the definition of the colvars; each atom group is shown in a different color, or all in the color of the colvar.
+  \item \emph{Gradients}: the atomic gradients of the colvars, visualizing how the value of the collective variable would vary in response to a change in atomic coordinates.
+  They are drawn as arrows, rescaled either so that the longest has the specified length in \AA, or by a specified factor divided by the colvar's \texttt{width} parameter (1 by default, see~\ref{sec:colvar_grid_params}).
+  This use of \texttt{width} makes it easier to compare the gradients of collective variables that are not commensurate.
+  The scaling factor has the unit $\text{\AA} * L / (cv / width)$, where $L$ is the current length unit, and $cv$ represents the natural unit of the collective variable.
+  \item \emph{Animate colvar} (or the A key) animates the atoms of one colvar, back and forth along its gradient.
+  This shows the motion that the variable describes more clearly than arrows do.
+  For a vector variable, select one of its components in the table.
+  The coordinates are restored at the end of the animation.
+  \item \emph{Bias forces} (``Show forces'', below the list of the biases): the forces applied to atoms by the selected biases, drawn in the same way as gradients.
+  \item \emph{Rotations}: for variables that represent rotations as unit quaternions, such as those based on an \texttt{orientation} component, an arrow representing the axis, and two arms separated by the angle of the rotation, between 0 and 180 degrees.
+  \item \emph{Volumetric maps}: isosurfaces of the maps used by \texttt{mapTotal} components.
 \end{itemize}
-Parameters for fine-tuning these visualizations can be set in the \textit{Settings} tab.
 
 
-\cvsubsec{Monitoring colvar biases in the Dashboard}{sec:dashboard_biases}
+\cvsubsec{Biases in the Dashboard}{sec:dashboard_biases}
 
-The main Dashboard window features a "Biases" tab that contains a list of currently defined biases, their current energy, and the colvars that they depend upon.
-A new harmonic bias acting on a given set of colvars can be created by selecting the colvars and opening the context menu in the colvar table (right click or control-click).
-A button enables creating a Timeline plot with the energies of currently selected biases, similar to the colvar Timeline plot.
-Only one plot can be active at a time.
-Another button creates a visualization of the biasing forces computed by the selected biases, similar to the gradient display for colvars.
-The graphical representation of forces is controlled by the same parameters as the gradients, shown in the Settings tab.
-The difference is the scaling factor unit, which is \AA{}ngstr\"om per Colvars force unit (that is, \AA{}ngstr\"om times Colvars length unit per Colvars energy unit).
+Clicking ``Biases'', at the bottom left of the window, shows a list of currently defined biases, their current energy, and the colvars that they depend upon.
+A new harmonic restraint on a given set of colvars, centered on their current values, can be created by selecting the colvars and opening the context menu in the colvar table (right click or control-click).
 
-Note that the energy of history-dependent biases such as ABF or metadynamics may not be updated in VMD.
-However, values of the bias energy from a previous simulation can be displayed if a state file has been loaded with \texttt{cv load} (section~\ref{sec:cv_scripting}), or in the case of ABF, if \refkey{inputPrefix}{abf|inputPrefix} was specified.
+Computing the series of values over the trajectory updates the biases at every frame.
+As a result, history-dependent biases such as ABF or metadynamics accumulate data from the trajectory, and their energies depend on what was computed before: they are not the energies of the simulation that produced the trajectory.
+Likewise, moving restraints are not moved in VMD.
+In both cases, the energies and values recorded during a simulation can be displayed by importing its \texttt{colvars.traj} file (section~\ref{sec:dashboard_custom_vars}).
+Because VMD does not define a simulation temperature, the Dashboard sets the target temperature of the Colvars module to 300~K before applying a configuration, if none was set; this allows defining biases that need a temperature, such as OPES.
+A different value can be given with \texttt{cv targettemperature} (section~\ref{sec:cv_scripting}).
 
-Hitting the Save button will save the configuration of any bias listed in this tab, except the harmonic wall biases that are created automatically from a colvar for which the lower or upper wall options are specified.
+
+\cvsubsec{Scripting the Dashboard}{sec:dashboard_scripting}
+
+The \texttt{cvdash} command gives scripts access to the functions of the Dashboard.
+Most of them do not need a graphical display, and also work in VMD's text mode (\texttt{vmd -dispdev text}); figures and movies do.
+For example:
+\begin{mdexampleinput}
+\-package~require~cv\_dashboard\\
+\-cvdash~load~run.colvars\\
+\-cvdash~-first~0~-last~-1~-dt~2.0\\
+\-cvdash~stats~d1\\
+\-cvdash~export~results~-prefix~run1
+\end{mdexampleinput}
+These commands load a configuration, compute all variables for all frames of the trajectory (2~ps apart), return the statistics of the colvar \texttt{d1}, and write the series and their statistics to files in the directory \texttt{results}.
+The complete list of subcommands is in the file \texttt{README.md} of the Dashboard.
+
+The \texttt{cvdash} command complements the \texttt{cv} command (section~\ref{sec:cv_scripting}), which gives direct access to the Colvars module.
+Contrary to \texttt{cv config}, \texttt{cvdash config} and \texttt{cvdash load} apply a configuration either completely or not at all, process the special comments described in section~\ref{sec:dashboard_config_editor}, and keep all comments.
 
 
 \cvsubsec{Plotting custom time-dependent quantities as colvars}{sec:dashboard_custom_vars}
 
 
 Sometimes, important time-dependent quantities are available for a trajectory, but must be computed by an external tool (e.g. energies from a simulation).
-These can be visualized alongside colvars by taking advantage of the scripted colvar feature.
+If they are in a file with the format of \texttt{colvars.traj} files, they can be imported with the ``colvars.traj'' button below the table of colvars: each column is matched to the frames of the trajectory, then plotted and analyzed like the colvars.
+Imported series have no atoms or gradients, and biases cannot act on them.
+
+Otherwise, these quantities can be visualized alongside colvars by taking advantage of the scripted colvar feature.
 
 Such a custom variable can either be computed on the fly (by calling an external tool or a VMD feature) or pre-computed and cached.
 For example, we can use VMD to compute the protein solvent-accessible surface area (SASA) on the fly:
@@ -324,7 +433,7 @@ For example, we can use VMD to compute the protein solvent-accessible surface ar
 \end{mdexampleinput}
 
 The Tcl script above should be entered into VMD's text console, or sourced from a file.
-Then we can define a colvar that will be calculated by the scripted procedure above, by entering the following configuration as a new colvar in the Dashboad Editor Window:
+Then we can define a colvar that will be calculated by the scripted procedure above, by entering the following configuration as a new colvar in the editor of the Dashboard:
 
 \begin{cvexampleinput}
 \-colvar~\{\\

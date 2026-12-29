@@ -1,0 +1,5 @@
+# the compiled backend, built from native/
+native/build/
+native/cvdash_native-*
+# output of the tests
+tests/out/
