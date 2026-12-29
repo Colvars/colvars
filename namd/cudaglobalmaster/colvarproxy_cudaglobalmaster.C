@@ -3,7 +3,11 @@
 #include "colvarproxy_cudaglobalmaster.h"
 #include "colvarproxy_cudaglobalmaster_kernel.h"
 #include "colvarproxy.h"
+#include "Controller.h"
+#include "DataExchanger.h"
 #include "Molecule.h"
+#include "NamdState.h"
+#include "Node.h"
 #include "InfoStream.h"
 #include "fstream_namd.h"
 #include "CudaUtils.h"
@@ -97,7 +101,7 @@ e_pdb_field pdb_field_str2enum(std::string const &pdb_field_str, colvarmodule* c
 
 class colvarproxy_impl: public colvarproxy {
 public:
-  colvarproxy_impl(const SimParameters* s, ScriptTcl* t);
+  colvarproxy_impl(SimParameters* s, ScriptTcl* t);
   virtual ~colvarproxy_impl();
   void add_energy(cvm::real energy) override { mBiasEnergy += energy; }
   void log(std::string const &message) override;
@@ -110,6 +114,15 @@ public:
   bool total_forces_same_step() const override { return false; };
   int setup() override;
   int set_unit_system(std::string const &units_in, bool check_only) override;
+  bool accelMD_enabled() const override { return simParams->accelMDOn; }
+  cvm::real get_accelMD_factor() const override { return amd_weight_factor; }
+  std::vector<std::string> get_available_external_params() const override;
+  int get_external_param_value(int index, cvm::real *value) override;
+  int get_external_param_boundaries(int index, cvm::real *lower, cvm::real *upper) override;
+  bool external_param_clamped(int index) const override;
+  int request_driven_external_param(int index, int freq) override;
+  int send_external_param_value(int index, cvm::real value) override;
+  int get_external_param_dE(int index, cvm::real *dE_dparam) override;
   int check_replicas_enabled() override;
   int replica_index() override;
   int num_replicas() override;
@@ -127,7 +140,18 @@ public:
     CudaGlobalMasterColvars* client,
     const std::vector<std::string>& arguments,
     const int deviceID, cudaStream_t stream);
-  const bool atomsChanged() const {return mAtomsChanged;}
+  // Colvars can add atoms or request total forces at any time, including in the
+  // middle of calculate() from a script. NAMD must only see such changes at the
+  // beginning of a step, when the buffers can be reallocated accordingly.
+  // updateRequests() publishes the current needs of Colvars to NAMD, and
+  // beginStep() does it together with the buffers.
+  void updateRequests();
+  void beginStep();
+  // Whether NAMD should rebuild its list of total forces at this step: this also
+  // triggers a copy, so wait for the forces to be saved if they are needed
+  bool requestedTotalForcesListUpdate() const {
+    return mTotalForcesListChanged && (mCopyTotalForces || !mSaveTotalForces);
+  }
   int load_atoms_pdb(char const *filename,
                      cvm::atom_group& atoms,
                      std::string const &pdb_field,
@@ -217,12 +241,21 @@ public:
     return boundaries_;
   };
   friend class CudaGlobalMasterColvars;
+protected:
+  // IDs of NAMD parameters, in addition to external_param_alch_lambda
+  // (same value as in colvarproxy_namd.h)
+  enum namd_external_param_ids {
+    namd_param_temperature_scaling = 10
+  };
+  int request_engine_external_param(std::string const &name, std::string *canonical_name,
+                                    int *engine_id, bool query_only = false) override;
 private:
   void allocateDeviceArrays();
   void deallocateDeviceArrays();
   void allocateDeviceTransposeArrays();
   void deallocateDeviceTransposeArrays();
   int update_target_temperature();
+  void update_accelMD_info();
   double* d_mPositions;
   double* d_mAppliedForces;
   double* d_mTotalForces;
@@ -238,11 +271,29 @@ private:
   double* h_mLattice;
   double mBiasEnergy;
   cudaStream_t mStream;
+  // Whether the atoms of Colvars have changed after the last call to beginStep()
   bool mAtomsChanged;
+  // Atoms known to NAMD, i.e. the first ones of atoms_ids (atoms are only
+  // appended to that list, except by reset())
+  std::vector<AtomID> mRequestedAtoms;
+  // Whether the requests to NAMD have changed at this step
+  bool mRequestsChanged;
+  // Whether NAMD is asked to save the total forces of this step
+  bool mSaveTotalForces;
+  // Whether NAMD saved the total forces at the last step
+  bool mTotalForcesSaved;
+  // Whether NAMD should copy the saved total forces to the buffers
+  bool mCopyTotalForces;
+  // Whether NAMD needs to rebuild its list of total forces to copy
+  bool mTotalForcesListChanged;
+  // Whether reset() was called after the last call to updateRequests()
+  bool mAtomsReset;
   bool first_timestep;
   cvm::step_number previous_NAMD_step;
   std::vector<std::string> mConfigFiles;
-  const SimParameters* simParams;
+  SimParameters* simParams;
+  Controller const *controller;
+  cvm::real amd_weight_factor;
   CudaGlobalMasterColvars* mClient;
   ScriptTcl* mScriptTcl;
   int m_device_id;
@@ -252,7 +303,7 @@ private:
 };
 
 colvarproxy_impl::colvarproxy_impl(
-  const SimParameters* s, ScriptTcl* t): colvarproxy(),
+  SimParameters* s, ScriptTcl* t): colvarproxy(),
   d_mPositions(nullptr), d_mAppliedForces(nullptr),
   d_mTotalForces(nullptr), d_mLattice(nullptr),
   d_mMass(nullptr), d_mCharges(nullptr),
@@ -264,8 +315,11 @@ colvarproxy_impl::colvarproxy_impl(
   h_mLattice(nullptr),
   mBiasEnergy(0), mStream(0),
   mAtomsChanged(false),
+  mRequestsChanged(true), mSaveTotalForces(false),
+  mTotalForcesSaved(false), mCopyTotalForces(false),
+  mTotalForcesListChanged(false), mAtomsReset(false),
   first_timestep(true), previous_NAMD_step(0),
-  simParams(s), mScriptTcl(t) {
+  simParams(s), controller(nullptr), amd_weight_factor(1.0), mScriptTcl(t) {
   // colvars = nullptr;
   cvmodule = nullptr;
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
@@ -287,9 +341,9 @@ colvarproxy_impl::~colvarproxy_impl() {
 
 int colvarproxy_impl::reset() {
   int error_code = COLVARS_OK;
-  deallocateDeviceArrays();
-  deallocateDeviceTransposeArrays();
+  // The buffers may still be in use by NAMD: beginStep() will reallocate them
   mAtomsChanged = true;
+  mAtomsReset = true;
   error_code |= colvarproxy::reset();
   return error_code;
 }
@@ -362,6 +416,31 @@ void colvarproxy_impl::initialize_from_cudagm(
   colvarproxy::set_output_prefix(std::string(simParams->outputFilename));
   colvarproxy::set_restart_output_prefix(std::string(simParams->restartFilename));
   colvarproxy::set_default_restart_frequency(simParams->restartFrequency);
+  updateRequests();
+}
+
+void colvarproxy_impl::updateRequests() {
+  mRequestedAtoms = *(get_atom_ids());
+  mSaveTotalForces = total_forces_enabled();
+  mAtomsReset = false;
+}
+
+void colvarproxy_impl::beginStep() {
+  mRequestsChanged =
+    mAtomsChanged || (total_forces_enabled() != mSaveTotalForces) ||
+    (total_forces_enabled() && d_mTotalForces == nullptr && !atoms_ids.empty());
+  if (mRequestsChanged) {
+    updateRequests();
+    // Also when total forces are not needed any more, NAMD must forget the old
+    // buffer, because it may still copy total forces to other clients
+    mTotalForcesListChanged = mSaveTotalForces || (d_mTotalForces != nullptr);
+    reallocate();
+    // Changes made from now on will be handled at the next step
+    mAtomsChanged = false;
+  }
+  // If NAMD did not save the forces of the last step there is nothing to copy
+  mCopyTotalForces = mSaveTotalForces &&
+    (mTotalForcesSaved || mRequestedAtoms.empty());
 }
 
 // Copied from colvarproxy_namd.C
@@ -384,6 +463,138 @@ int colvarproxy_impl::update_target_temperature()
     error_code |= set_target_temperature(0.0);
   }
   return error_code;
+}
+
+// Copied from colvarproxy_namd.C
+void colvarproxy_impl::update_accelMD_info() {
+  // This aMD factor is from previous step!
+  amd_weight_factor = std::exp(controller->accelMDdV / (target_temperature() * boltzmann()));
+}
+
+// The functions below are copied from colvarproxy_namd.C, only for the
+// temperatureScaling parameter: this plugin does not support alchemical lambdas
+std::vector<std::string> colvarproxy_impl::get_available_external_params() const
+{
+  std::vector<std::string> names = colvarproxy::get_available_external_params();
+#if defined(NAMD_SUPPORT_TABF)
+  names.push_back("temperatureScaling");
+#endif
+  return names;
+}
+
+int colvarproxy_impl::request_engine_external_param(std::string const &name,
+                                                    std::string *canonical_name, int *engine_id,
+                                                    bool query_only)
+{
+  if (name == "temperatureScaling") {
+#if defined(NAMD_SUPPORT_TABF)
+    *canonical_name = name;
+    *engine_id = namd_param_temperature_scaling;
+    return COLVARS_OK;
+#else
+    if (query_only) return COLVARS_NOT_IMPLEMENTED;
+    return cvmodule->error("Error: the parameter \"" + name + "\" requires a NAMD build "
+                           "supporting temperature scaling.\n", COLVARS_NOT_IMPLEMENTED);
+#endif
+  }
+  return colvarproxy::request_engine_external_param(name, canonical_name, engine_id, query_only);
+}
+
+int colvarproxy_impl::get_external_param_value(int index, cvm::real *value)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *value = simParams->tabfAlpha;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_value(index, value);
+}
+
+int colvarproxy_impl::get_external_param_boundaries(int index, cvm::real *lower,
+                                                    cvm::real *upper)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    *lower = simParams->tabfAlphaMin;
+    *upper = simParams->tabfAlphaMax;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_boundaries(index, lower, upper);
+}
+
+bool colvarproxy_impl::external_param_clamped(int index) const
+{
+#if defined(NAMD_SUPPORT_TABF)
+  // NAMD clamps the temperature scaling factor to [tabfAlphaMin, tabfAlphaMax]
+  if (external_params_ids[index] == namd_param_temperature_scaling) return true;
+#endif
+  return colvarproxy::external_param_clamped(index);
+}
+
+int colvarproxy_impl::request_driven_external_param(int index, int freq)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    if (freq != 1) {
+      return cvmodule->error("Error: temperatureScaling currently requires timeStepFactor 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (!simParams->tabfOn) {
+      return cvmodule->error("Error: driving temperatureScaling requires \"temperatureScaling on\" "
+                             "in the NAMD configuration.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simParams->nonbondedFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires nonbondedFrequency 1.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    // NAMD uses zero when the full-electrostatics schedule is inactive.
+    // An active schedule must run every step.
+    if (simParams->fullElectFrequency != 0 && simParams->fullElectFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires fullElectFrequency 1 "
+                             "when the full-electrostatics schedule is active.\n",
+                             COLVARS_INPUT_ERROR);
+    }
+    if (simParams->globalMasterFrequency != 1) {
+      return cvmodule->error("Error: driving temperatureScaling requires "
+                             "globalMasterFrequency 1.\n", COLVARS_INPUT_ERROR);
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::request_driven_external_param(index, freq);
+}
+
+int colvarproxy_impl::send_external_param_value(int index, cvm::real value)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // Values outside the range are clamped (also done by NAMD at each step)
+    if (value < simParams->tabfAlphaMin) value = simParams->tabfAlphaMin;
+    if (value > simParams->tabfAlphaMax) value = simParams->tabfAlphaMax;
+    simParams->tabfAlpha = value;
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::send_external_param_value(index, value);
+}
+
+int colvarproxy_impl::get_external_param_dE(int index, cvm::real *dE_dparam)
+{
+#if defined(NAMD_SUPPORT_TABF)
+  if (external_params_ids[index] == namd_param_temperature_scaling) {
+    // dE/dalpha = -U/alpha^2; force data at step zero is not available
+    if (cvmodule->step_relative() > 0) {
+      *dE_dparam = controller->tabfDEdAlpha;
+    } else {
+      *dE_dparam = 0.0;
+    }
+    return COLVARS_OK;
+  }
+#endif
+  return colvarproxy::get_external_param_dE(index, dE_dparam);
 }
 
 int colvarproxy_impl::init_atom(int atom_number) {
@@ -650,13 +861,13 @@ int colvarproxy_impl::load_atoms_pdb(char const *pdb_filename,
 }
 
 void colvarproxy_impl::allocateDeviceArrays() {
-  const int numAtoms = atoms_ids.size();
+  const int numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
   allocate_device<double>(&d_mPositions, 3*numAtoms);
   allocate_device<double>(&d_mAppliedForces, 3*numAtoms);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
+  if (mSaveTotalForces) {
     allocate_device<double>(&d_mTotalForces, 3*numAtoms);
   }
   allocate_device<float>(&d_mMass, numAtoms);
@@ -670,19 +881,17 @@ void colvarproxy_impl::deallocateDeviceArrays() {
   cudaCheck(cudaSetDevice(m_device_id));
   deallocate_device<double>(&d_mPositions);
   deallocate_device<double>(&d_mAppliedForces);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
-    deallocate_device<double>(&d_mTotalForces);
-  }
+  deallocate_device<double>(&d_mTotalForces);
   deallocate_device<float>(&d_mMass);
   deallocate_device<float>(&d_mCharges);
   cudaCheck(cudaSetDevice(savedDevice));
 }
 
 void colvarproxy_impl::allocateDeviceTransposeArrays() {
-  const int numAtoms = atoms_ids.size();
+  const int numAtoms = mRequestedAtoms.size();
   allocate_device<cvm::rvector>(&d_trans_mPositions, numAtoms);
   allocate_device<cvm::rvector>(&d_trans_mAppliedForces, numAtoms);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
+  if (mSaveTotalForces) {
     allocate_device<cvm::rvector>(&d_trans_mTotalForces, numAtoms);
   }
   allocate_device<cvm::real>(&d_trans_mMass, numAtoms);
@@ -692,40 +901,55 @@ void colvarproxy_impl::allocateDeviceTransposeArrays() {
 void colvarproxy_impl::deallocateDeviceTransposeArrays() {
   deallocate_device<cvm::rvector>(&d_trans_mPositions);
   deallocate_device<cvm::rvector>(&d_trans_mAppliedForces);
-  if (mClient->requestedTotalForcesAtomsChanged()) {
-    deallocate_device<cvm::rvector>(&d_trans_mTotalForces);
-  }
+  deallocate_device<cvm::rvector>(&d_trans_mTotalForces);
   deallocate_device<cvm::real>(&d_trans_mMass);
   deallocate_device<cvm::real>(&d_trans_mCharges);
 }
 
 
+// The replica functions are copied from colvarproxy_namd.C, because NAMD declares
+// those of CudaGlobalMasterClient but does not define them as class members
 int colvarproxy_impl::check_replicas_enabled() {
-  return mClient->replica_enabled();
+#if CMK_HAS_PARTITION
+  return COLVARS_OK;
+#else
+  return COLVARS_NOT_IMPLEMENTED;
+#endif
 }
 
 int colvarproxy_impl::replica_index() {
-  return mClient->replica_index();
+  return CmiMyPartition();
 }
 
 int colvarproxy_impl::num_replicas() {
-  return mClient->num_replicas();
+  return CmiNumPartitions();
 }
 
 void colvarproxy_impl::replica_comm_barrier() {
-  return mClient->replica_comm_barrier();
+  replica_barrier();
 }
 
 int colvarproxy_impl::replica_comm_recv(char* msg_data, int buf_len, int src_rep) {
-  return mClient->replica_comm_recv(msg_data, buf_len, src_rep);
+  DataMessage *recvMsg = NULL;
+  replica_recv(&recvMsg, src_rep, CkMyPe());
+  CmiAssert(recvMsg != NULL);
+  int retval = recvMsg->size;
+  if (buf_len >= retval) {
+    memcpy(msg_data, recvMsg->data, retval);
+  } else {
+    retval = 0;
+  }
+  CmiFree(recvMsg);
+  return retval;
 }
 
 int colvarproxy_impl::replica_comm_send(char* msg_data, int msg_len, int dest_rep) {
-  return mClient->replica_comm_send(msg_data, msg_len, dest_rep);
+  replica_send(msg_data, msg_len, dest_rep, CkMyPe());
+  return msg_len;
 }
 
 void colvarproxy_impl::onBuffersUpdated() {
-  const size_t numAtoms = atoms_ids.size();
+  const size_t numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
@@ -771,7 +995,7 @@ void colvarproxy_impl::onBuffersUpdated() {
 
 void colvarproxy_impl::calculate() {
   const int64_t step = mClient->getStep();
-  const size_t numAtoms = atoms_ids.size();
+  const size_t numAtoms = mRequestedAtoms.size();
   int savedDevice;
   cudaCheck(cudaGetDevice(&savedDevice));
   cudaCheck(cudaSetDevice(m_device_id));
@@ -781,17 +1005,18 @@ void colvarproxy_impl::calculate() {
       cudaCheck(cudaEventRecord(get_event(colvarproxy::event_type::update_lattice), mStream));
     }
   }
+#if CUDAGM_VERSION >= 3
+  // Total forces may be requested also without atoms. They are not available
+  // either at the first step after they were requested, because NAMD did not
+  // save those of the step before.
+  if (mCopyTotalForces && !mClient->isStartupStep()) {
+    set_total_forces_valid();
+  } else if (total_forces_valid()) {
+    set_total_forces_invalid();
+  }
+#endif
   // The following memcpy operations are supposed to be overlapped with the NB kernel
   if (numAtoms > 0) {
-#if CUDAGM_VERSION >= 3
-    if (mClient->requestUpdateAtomTotalForces()) {
-      if (mClient->isStartupStep()) {
-        set_total_forces_invalid();
-      } else {
-        set_total_forces_valid();
-      }
-    }
-#endif
     if (!has_gpu_support()) {
       // Transform the arrays for Colvars
       auto &colvars_pos = *(modify_atom_positions());
@@ -825,6 +1050,10 @@ void colvarproxy_impl::calculate() {
     cvmodule->update_engine_parameters();
     cvmodule->setup_input();
     cvmodule->setup_output();
+    // Controller is only available after full startup phase, so now.
+    // Node::state is only set on PE 0, but this function runs on the master PE
+    // of the GPU (a CudaGlobalMaster simulation has a single process).
+    controller = &Node::ObjectOnPe(0)->state->getController();
     first_timestep = false;
   } else {
     if ( step - previous_NAMD_step == 1 ) {
@@ -845,6 +1074,7 @@ void colvarproxy_impl::calculate() {
     }
   }
   previous_NAMD_step = step;
+  if (accelMD_enabled()) update_accelMD_info();
   // Run Colvars
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
   nvtxRangePushEx(&mEventAttrib);
@@ -861,8 +1091,14 @@ void colvarproxy_impl::calculate() {
 #ifdef CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
   nvtxRangePop();
 #endif // CUDAGLOBALMASTERCOLVARS_CUDA_PROFILING
-  // Update applied forces
-  if (!has_gpu_support()) {
+  // Update applied forces. The buffers do not include the atoms added during
+  // this step, whose forces can be applied only from the next step.
+  if (mAtomsReset) {
+    // The atoms in the buffers are not those of Colvars any more
+    if (numAtoms > 0) {
+      cudaCheck(cudaMemsetAsync(d_mAppliedForces, 0, 3 * numAtoms * sizeof(double), mStream));
+    }
+  } else if (!has_gpu_support()) {
     auto &colvars_applied_force = *(modify_atom_applied_forces());
     if (numAtoms > 0) {
       ::copy_HtoD(colvars_applied_force.data(), d_trans_mAppliedForces, numAtoms, mStream);
@@ -887,8 +1123,10 @@ void colvarproxy_impl::calculate() {
   }
   // Restore the GPU device
   cudaCheck(cudaSetDevice(savedDevice));
-  // Update the mAtomsChanged flag
-  mAtomsChanged = false;
+  // From now on NAMD asks which forces to save at the end of this step
+  if (requestedTotalForcesListUpdate()) mTotalForcesListChanged = false;
+  mCopyTotalForces = mSaveTotalForces;
+  mTotalForcesSaved = mSaveTotalForces && !mRequestedAtoms.empty();
 }
 
 std::ostream & colvarproxy_impl::output_stream(std::string const &output_name,
@@ -1022,10 +1260,11 @@ void colvarproxy_impl::set_lattice() {
   const cvm::rvector a1(h_mLattice[0], h_mLattice[1], h_mLattice[2]);
   const cvm::rvector a2(h_mLattice[3], h_mLattice[4], h_mLattice[5]);
   const cvm::rvector a3(h_mLattice[6], h_mLattice[7], h_mLattice[8]);
-  const int p1 = ( a1.norm2() ? 1 : 0 );
-  const int p2 = ( a2.norm2() ? 1 : 0 );
-  const int p3 = ( a3.norm2() ? 1 : 0 );
-  boundaries_.set_boundaries(p1, p2, p3, a1, a2, a3);
+  // NAMD sets the vectors of the non-periodic dimensions to unit vectors, so
+  // the periodicity (constant during a simulation) can't be inferred from them
+  const Lattice &lattice = simParams->lattice;
+  boundaries_.set_boundaries(lattice.a_p(), lattice.b_p(), lattice.c_p(),
+                             a1, a2, a3);
 }
 
 CudaGlobalMasterColvars::CudaGlobalMasterColvars():
@@ -1049,31 +1288,23 @@ void CudaGlobalMasterColvars::initialize(
 }
 
 bool CudaGlobalMasterColvars::requestedAtomsChanged()  {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 const std::vector<AtomID>& CudaGlobalMasterColvars::getRequestedTotalForcesAtoms() const {
-  if (mImpl->total_forces_enabled()) {
-    return *(mImpl->get_atom_ids());
-  } else {
-    return mEmpty;
-  }
+  return mImpl->mSaveTotalForces ? mImpl->mRequestedAtoms : mEmpty;
 }
 
 bool CudaGlobalMasterColvars::requestedTotalForcesAtomsChanged() {
-  if (mImpl->total_forces_enabled()) {
-    return mImpl->atomsChanged();
-  } else {
-    return false;
-  }
+  return mImpl->requestedTotalForcesListUpdate();
 }
 
 bool CudaGlobalMasterColvars::requestUpdateMasses() {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 bool CudaGlobalMasterColvars::requestUpdateCharges() {
-  return mImpl->atomsChanged();
+  return mImpl->mRequestsChanged;
 }
 
 #if CUDAGM_VERSION >= 3
@@ -1083,9 +1314,7 @@ void CudaGlobalMasterColvars::setStep(int64_t step, int startup, int doMigration
 void CudaGlobalMasterColvars::setStep(int64_t step) {
   CudaGlobalMasterClient::setStep(step);
 #endif
-  if (mImpl->atomsChanged()) {
-    mImpl->reallocate();
-  }
+  mImpl->beginStep();
 }
 
 void CudaGlobalMasterColvars::calculate() {
@@ -1097,7 +1326,9 @@ cudaStream_t CudaGlobalMasterColvars::getStream() {
 }
 
 bool CudaGlobalMasterColvars::requestUpdateAtomTotalForces() {
-  return mImpl->total_forces_enabled();
+  // At the beginning of a step this is about copying the total forces of the
+  // last step, after calculate() about saving those of the current step
+  return mImpl->mCopyTotalForces;
 }
 
 double CudaGlobalMasterColvars::getEnergy() const {
@@ -1129,7 +1360,7 @@ double* CudaGlobalMasterColvars::getLattice() {
 }
 
 const std::vector<AtomID>& CudaGlobalMasterColvars::getRequestedAtoms() const {
-  return *(mImpl->get_atom_ids());
+  return mImpl->mRequestedAtoms;
 }
 
 void CudaGlobalMasterColvars::onBuffersUpdated() {
@@ -1156,6 +1387,9 @@ int CudaGlobalMasterColvars::updateFromTCLCommand(const std::vector<std::string>
   mImpl->cvmodule->clear_error();
   // Call Colvars scripting interface (objv[0] is the name of this client)
   const int error_code = mImpl->script->run(objc-1, objv+1);
+  // NAMD needs to know whether there are atoms before the first step of a run.
+  // The atoms remain marked as changed, for beginStep() to update the buffers.
+  mImpl->updateRequests();
   // Return the error messages and the result whether or not the command
   // succeeded, so that a failed command reports why
   mTCLResult = mImpl->get_error_msgs() + mImpl->script->str_result();
