@@ -509,13 +509,18 @@
 \-~~~~\texttt{gradients : array of arrays of floats - Atomic gradients}
 \end{mdexampleinput}
 \begin{mdexampleinput}{}
-\texttt{\textbf{cv colvar name gettotalforce}}
+\texttt{\textbf{cv colvar name getmeasuredforce}}
 \\
-\-~~~~\texttt{Return the sum of internal and external forces to this colvar}
+\-~~~~\texttt{Return the force measured on this colvar (see outputMeasuredForce)}
 \\
 \-~~~~\texttt{\textbf{Returns}}
 \\
-\-~~~~\texttt{force : float - Total force; matches the colvar dimensionality}
+\-~~~~\texttt{force : float - Measured force; matches the colvar dimensionality}
+\end{mdexampleinput}
+\begin{mdexampleinput}{}
+\texttt{\textbf{cv colvar name gettotalforce}}
+\\
+\-~~~~\texttt{No longer supported: use getmeasuredforce instead}
 \end{mdexampleinput}
 \begin{mdexampleinput}{}
 \texttt{\textbf{cv colvar name getvolmapids}}

@@ -1,0 +1,49 @@
+# Python package of the JAX interface, separate from the "colvars" package because it is built
+# against the headers of jaxlib
+
+[build-system]
+requires = ["scikit-build-core>=1.1", "jaxlib>=0.5"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "colvars-jax"
+version = "0.3.0"
+description = "Colvars interface for molecular dynamics in JAX"
+readme = "README.md"
+license = "LGPL-3.0-only AND MIT"
+# Lepton, from OpenMM, is MIT-licensed
+license-files = ["LICENSES/*"]
+requires-python = ">=3.10"
+dependencies = ["jax>=0.5", "numpy"]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "jax-md"]
+
+[project.urls]
+Homepage = "https://colvars.github.io"
+Source = "https://github.com/Colvars/colvars/tree/master/jax"
+Issues = "https://github.com/Colvars/colvars/issues"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = ["python/colvars_jax"]
+# The library is loaded with ctypes: one wheel per platform, for any Python 3 version
+wheel.py-api = "py3"
+
+[tool.uv]
+# Rebuild when these change (the Colvars library in ../src is not watched)
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "src/**/*" },
+    { file = "python/**/*.py" },
+]

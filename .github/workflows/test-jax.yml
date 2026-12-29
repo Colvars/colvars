@@ -1,0 +1,50 @@
+name: "JAX interface"
+
+# Builds the colvars-jax package (jax/) and runs its tests on the CPU, with the
+# oldest supported JAX and with a recent one
+
+on:
+  push:
+    paths:
+      - "jax/**"
+      - "src/**"
+      - "cmake/**"
+      - ".github/workflows/test-jax.yml"
+
+jobs:
+
+  test:
+    name: JAX ${{ matrix.jax }} (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest version declared in jax/pyproject.toml
+          - jax: "0.5.0"
+            python: "3.12"
+          # Version locked by SO3LR
+          - jax: "0.10.1"
+            python: "3.13"
+    steps:
+      - name: Checkout Colvars
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install JAX and test dependencies
+        run: |
+          python -m pip install "jax==${{ matrix.jax }}" "jaxlib==${{ matrix.jax }}" jax-md pytest "scikit-build-core>=1.1"
+
+      # Without build isolation: the plugin must be built with the headers of the jaxlib
+      # that runs it (XLA refuses handlers built for a newer FFI API)
+      - name: Build and install colvars-jax
+        run: python -m pip install --no-build-isolation ./jax
+
+      - name: Run tests
+        env:
+          COLVARS_JAX_INSTALLED: "1"
+        run: python -m pytest jax/tests -v --full

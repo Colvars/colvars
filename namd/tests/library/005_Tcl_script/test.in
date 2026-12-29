@@ -8,10 +8,10 @@ colvar {
     upperBoundary 32
     width 0.2
 
-    outputTotalForce yes
+    outputMeasuredForce yes
     subtractAppliedForce yes
 
-#    outputSystemForce yes
+#    outputMeasuredForce yes
 
     outputAppliedForce yes
 

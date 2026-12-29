@@ -314,6 +314,7 @@ int colvardeps::enable(int feature_id,
             cvmodule->error("Error: Failed dependency in " + description + ".\n");
           }
         }
+        cvmodule->decrease_depth();
         return res;
       }
     }
