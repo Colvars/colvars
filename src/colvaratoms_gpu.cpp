@@ -148,6 +148,9 @@ int colvaratoms_gpu::read_data_gpu(cvm::atom_group* cpu_atoms) {
   if (!p->has_gpu_support()) {
     return cvmodule->error("Calling colvaratoms_gpu::read_data_gpu without GPU support!", COLVARS_BUG_ERROR);
   }
+  // A dummy group has no atoms to read: its position is set by set_dummy_pos()
+  // and after_read_data_sync()
+  if (cpu_atoms->b_dummy) return error_code;
   // If the graph execution object is not initialized, then start to build
   // the graph.
   if (!graph_read_compute.graph_exec_initialized) {
