@@ -1,0 +1,18 @@
+colvar {
+
+    name one
+
+    outputAppliedForce on
+
+    width 0.5
+
+    coordNum {
+        debugGradients on
+        group1 {
+            indexGroup group1
+        }
+        group2 {
+            dummyAtom (4.0, -1.0, -1.0)
+        }
+    }
+}

@@ -395,6 +395,8 @@ if [[ "$WORKDIR" =~ input_files/?$ ]] ; then
         "dihedrals-phi123 abf2d-pabf" \
         "dihedrals-phi123 abf2d-weighted" \
         "dihedrals-phi123 histogram-3d" \
+        "distance-dummy harmonic-fixed" \
+        "coordnum-dummy harmonic-fixed" \
         ; do
         set -- ${colvar_bias}
         create_test_dir ${1}_${2}
