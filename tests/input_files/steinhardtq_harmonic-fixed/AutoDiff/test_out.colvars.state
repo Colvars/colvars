@@ -1,0 +1,19 @@
+configuration {
+  step            5
+  dt 1.000000e+00
+  version 2026-12-10
+  units real
+}
+
+colvar {
+  name one
+  x     0.044576745385135
+}
+
+restraint {
+  configuration {
+    step 5
+    name harmonic1
+  }
+}
+

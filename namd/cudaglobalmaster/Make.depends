@@ -149,6 +149,7 @@ obj/libcudaglobalmastercolvars/colvar.o: \
 	colvars/src/colvaratoms_gpu.h \
 	colvars/src/colvarbias.h \
 	colvars/src/colvarcomp.h \
+	colvars/src/colvarcomp_steinhardt.h \
 	colvars/src/colvarcomp_coordnums.h \
 	colvars/src/colvarcomp_torchann.h \
 	colvars/src/colvardeps.h \
@@ -754,6 +755,38 @@ obj/libcudaglobalmastercolvars/colvarcomp_rotations.o: \
 	lepton/include/lepton/Parser.h \
 	lepton/include/lepton/windowsIncludes.h
 	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarcomp_rotations.o $(COPTC) colvars/src/colvarcomp_rotations.cpp
+obj/libcudaglobalmastercolvars/colvarcomp_steinhardt.o: \
+	obj/libcudaglobalmastercolvars/.exists \
+	colvars/src/colvar.h \
+	colvars/src/colvar_geometricpath.h \
+	colvars/src/colvar_gpu_support.h \
+	colvars/src/colvar_rotation_derivative.h \
+	colvars/src/colvaratoms.h \
+	colvars/src/colvaratoms_gpu.h \
+	colvars/src/colvarcomp.h \
+	colvars/src/colvarcomp_steinhardt.cpp \
+	colvars/src/colvarcomp_steinhardt.h \
+	colvars/src/colvarcomp_steinhardt_kernel.h \
+	colvars/src/colvardeps.h \
+	colvars/src/colvarmodule.h \
+	colvars/src/colvarparams.h \
+	colvars/src/colvarparse.h \
+	colvars/src/colvarproxy.h \
+	colvars/src/colvars_system.h \
+	colvars/src/colvars_version.h \
+	colvars/src/colvartypes.h \
+	colvars/src/colvarvalue.h \
+	lepton/include/Lepton.h \
+	lepton/include/lepton/CompiledExpression.h \
+	lepton/include/lepton/CustomFunction.h \
+	lepton/include/lepton/Exception.h \
+	lepton/include/lepton/ExpressionProgram.h \
+	lepton/include/lepton/ExpressionTreeNode.h \
+	lepton/include/lepton/Operation.h \
+	lepton/include/lepton/ParsedExpression.h \
+	lepton/include/lepton/Parser.h \
+	lepton/include/lepton/windowsIncludes.h
+	$(CXX) $(COLVARSCUDAGMPLUGINCXXFLAGS) $(COPTO)obj/libcudaglobalmastercolvars/colvarcomp_steinhardt.o $(COPTC) colvars/src/colvarcomp_steinhardt.cpp
 obj/libcudaglobalmastercolvars/colvarcomp_volmaps.o: \
 	obj/libcudaglobalmastercolvars/.exists \
 	colvars/src/colvar.h \
