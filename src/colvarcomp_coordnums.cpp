@@ -643,10 +643,11 @@ template <bool use_group1_com, bool use_group2_com, int compute_flags>
 int colvar::coordnum::compute_coordnum()
 {
   bool const use_pairlist = pairlist.get();
-  bool const rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  bool const rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
 
   if (use_pairlist) {
     if (rebuild_pairlist) {
+      pairlist_num_jumps = cvmodule->num_coordinate_jumps();
       constexpr int flags = compute_flags | ef_use_pairlist | ef_rebuild_pairlist;
       main_loop<use_group1_com, use_group2_com, flags>();
     } else {
@@ -713,7 +714,10 @@ void colvar::coordnum::calc_gradients()
 int colvar::coordnum::calc_value_gpu() {
   int error_code = COLVARS_OK;
   const bool use_pairlist = b_enable_pairlist;
-  const bool rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  const bool rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
+  if (rebuild_pairlist) {
+    pairlist_num_jumps = cvmodule->num_coordinate_jumps();
+  }
   const bool gradients = is_enabled(f_cvc_gradient);
   const int flags = (use_pairlist ? ef_use_pairlist : 0) +
                     (rebuild_pairlist ? ef_rebuild_pairlist : 0) +
@@ -952,10 +956,11 @@ template <int flags> inline void colvar::selfcoordnum::selfcoordnum_sequential_l
 template<int compute_flags> int colvar::selfcoordnum::compute_selfcoordnum()
 {
   bool const use_pairlist = pairlist.get();
-  bool const rebuild_pairlist = use_pairlist && (cvmodule->step_relative() % pairlist_freq == 0);
+  bool const rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
 
   if (use_pairlist) {
     if (rebuild_pairlist) {
+      pairlist_num_jumps = cvmodule->num_coordinate_jumps();
       int constexpr flags = compute_flags | ef_use_pairlist | ef_rebuild_pairlist;
       selfcoordnum_sequential_loop<flags>();
     } else {

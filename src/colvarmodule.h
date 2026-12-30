@@ -321,6 +321,19 @@ public:
   /// each bias adds its own rules for step zero (colvarbias::can_accumulate_data()).
   bool evaluating_new_step() const;
 
+  /// \brief Tell the module that coordinates changed abruptly since the last step, e.g. in a replica
+  /// exchange
+  ///
+  /// To be called by the proxy before calc(). This is not needed when the engine repeats the last
+  /// step with the new coordinates (see colvarproxy::simulation_continuing()).
+  void notify_coordinate_jump() { num_coordinate_jumps_++; }
+
+  /// \brief Number of steps so far where coordinates may have changed abruptly
+  ///
+  /// Objects that keep information from previous coordinates should compare this with the value at
+  /// the time of that information: they may not be computed at every step.
+  size_t num_coordinate_jumps() const { return num_coordinate_jumps_; }
+
   bool binary_restart;
 
   /// \brief Finite difference step size (if there is no dynamics, or
@@ -918,6 +931,9 @@ protected:
 
   /// Write labels at the next iteration
   bool cv_traj_write_labels;
+
+  /// See num_coordinate_jumps()
+  size_t num_coordinate_jumps_ = 0;
 
   /// Version of the most recent state file read
   std::string restart_version_str;

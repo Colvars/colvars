@@ -982,6 +982,11 @@ int colvarmodule::calc_impl()
              this->to_str(this->step_absolute())+"\n");
   }
 
+  if (proxy->simulation_continuing()) {
+    // Coordinates may have changed between two "run" commands, e.g. in a replica exchange
+    notify_coordinate_jump();
+  }
+
   error_code |= calc_colvars();
   if (error_code != COLVARS_OK) return error_code; // Do not bias or integrate invalid values.
   error_code |= calc_biases();

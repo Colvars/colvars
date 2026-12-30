@@ -15,6 +15,7 @@ set(UNIT_TESTS
   external_param_boundaries
   restraint_init_errors
   step_zero_restart
+  coordinate_jumps
   scripting_commands
   input_errors_no_crash
   output_prefix
