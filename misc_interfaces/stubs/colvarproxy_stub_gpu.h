@@ -27,6 +27,8 @@ public:
   int check_atom_id(int atom_number) override;
   void clear_atom(int index) override;
   int read_frame_xyz(const char *filename, const bool write_force_file = false);
+  /// Number of trial evaluations at perturbed coordinates before and after each call to calc() (for testing)
+  int num_trial_evaluations = 0;
   void reallocate() {
     deallocateDeviceArrays();
     allocateDeviceArrays();

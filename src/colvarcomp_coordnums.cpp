@@ -716,18 +716,13 @@ void colvar::coordnum::calc_gradients()
 #if defined (COLVARS_CUDA) || defined (COLVARS_HIP)
 int colvar::coordnum::calc_value_gpu() {
   int error_code = COLVARS_OK;
-  const bool use_pairlist = b_enable_pairlist;
-  if (use_pairlist && cvmodule->trial_evaluation()) {
-    // The list may not include pairs that are close in the trial coordinates
-    // TODO: instantiate the kernels with ef_tolerance, as on the CPU
-    return cvmodule->error("Error: trial evaluations (e.g. for a Monte Carlo barostat) of the component \"" +
-                               function_type() + "\" are not supported on the GPU when tolerance > 0. " +
-                               "Please set tolerance to 0, or compute this variable on the CPU.\n",
-                           COLVARS_NOT_IMPLEMENTED);
-  }
+  // The list may not include pairs that are close in the trial coordinates
+  const bool use_all_pairs = b_enable_pairlist && cvmodule->trial_evaluation();
+  const bool use_pairlist = b_enable_pairlist && !use_all_pairs;
   const bool rebuild_pairlist = use_pairlist && pairlist_needs_rebuild();
   const bool gradients = is_enabled(f_cvc_gradient);
   const int flags = (use_pairlist ? ef_use_pairlist : 0) +
+                    (use_all_pairs ? ef_tolerance : 0) +
                     (rebuild_pairlist ? ef_rebuild_pairlist : 0) +
                     (gradients ? ef_gradients : 0);
   if (function_type() != "selfCoordNum") {

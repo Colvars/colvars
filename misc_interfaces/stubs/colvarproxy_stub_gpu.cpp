@@ -184,20 +184,44 @@ int colvarproxy_stub_gpu::read_frame_xyz(const char *filename, const bool write_
   if (atom_id_invalid) {
     return cvmodule->error("Invalid atom ID.\n", COLVARS_INPUT_ERROR);
   }
-  error_code |= copy_HtoD_async(m_positions_soa.data(), d_mPositions, 3 * numAtoms, stream);
-  error_code |= clear_device_array_async(d_mAppliedForces, 3 * numAtoms, stream);
-  error_code |= clear_device_array_async(d_mTotalForces, 3 * numAtoms, stream);
-  error_code |= checkGPUError(cudaEventRecord(get_event(colvarproxy::event_type::copy_atoms), stream));
+  auto const copy_positions_to_device = [&](colvarproxy::atom_buffer_real_t const &positions) {
+    int err = copy_HtoD_async(positions.data(), d_mPositions, 3 * numAtoms, stream);
+    err |= clear_device_array_async(d_mAppliedForces, 3 * numAtoms, stream);
+    err |= clear_device_array_async(d_mTotalForces, 3 * numAtoms, stream);
+    err |= checkGPUError(cudaEventRecord(get_event(colvarproxy::event_type::copy_atoms), stream));
+    return err;
+  };
+  auto const run_trial_evaluations = [&]() {
+    // These should not change any result: scale coordinates like a barostat would
+    int err = COLVARS_OK;
+    auto trial_positions = m_positions_soa;
+    cvmodule->set_trial_evaluation(true);
+    for (int k = 1; k <= num_trial_evaluations; k++) {
+      for (size_t i = 0; i < 3 * numAtoms; ++i) {
+        trial_positions[i] = (1.0 + 0.01 * k) * m_positions_soa[i];
+      }
+      err |= copy_positions_to_device(trial_positions);
+      err |= cvmodule->calc();
+      err |= checkGPUError(cudaStreamSynchronize(stream));
+    }
+    cvmodule->set_trial_evaluation(false);
+    return err;
+  };
   std::string force_filename;
   if (write_force_file) {
     force_filename = cvmodule->output_prefix() + ".forces.xyz";
   }
   if ( !error_code ) {
+    // Trials before the step is computed, e.g. barostat moves
+    error_code |= run_trial_evaluations();
+    error_code |= copy_positions_to_device(m_positions_soa);
     error_code |= cvmodule->calc();
-    cvmodule->it++;
     m_applied_forces_soa.resize(3 * numAtoms);
     error_code |= copy_DtoH_async(d_mAppliedForces, m_applied_forces_soa.data(), 3 * numAtoms, stream);
     error_code |= checkGPUError(cudaStreamSynchronize(stream));
+    // Trials after the step was computed, e.g. energy queries
+    error_code |= run_trial_evaluations();
+    cvmodule->it++;
     if (write_force_file) {
       // Write the forces in XYZ trajectory format
       // forces_by_id is indexed by atom ID, so we need to cover all atoms

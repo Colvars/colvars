@@ -25,10 +25,13 @@ int main(int argc, char *argv[]) {
   const auto output_prefix_option =
     app.add_option("-o,--output_prefix", output_prefix, "Output file prefix")->required(false);
   app.add_flag("--force,!--no-force", output_force, "Write the force files")->needs(output_prefix_option);
+  int trial_evaluations = 0;
+  app.add_option("--trial_evaluations", trial_evaluations, "Number of trial evaluations before and after each frame")->required(false);
   CLI11_PARSE(app, argc, argv);
 
   int err = COLVARS_OK;
   colvarproxy_stub_gpu *proxy = new colvarproxy_stub_gpu();
+  proxy->num_trial_evaluations = trial_evaluations;
   proxy->init_cvm();
   colvarmodule* const cvmodule = proxy->cvmodule;
   // Initialize simple unit system to test file input

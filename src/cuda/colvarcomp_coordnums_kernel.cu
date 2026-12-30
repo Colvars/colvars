@@ -313,6 +313,10 @@ int calc_value_coordnum_two_groups(
          colvar::coordnum::ef_null,
          ened);
     CASE(colvar::coordnum::ef_gradients +
+         colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null,
+         ened);
+    CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null,
          ened);
@@ -323,6 +327,9 @@ int calc_value_coordnum_two_groups(
          ened);
 
     CASE(colvar::coordnum::ef_null,
+         ened);
+    CASE(colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null,
          ened);
     CASE(colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null,
@@ -524,6 +531,9 @@ int calc_value_coordnum_group_to_com(
     CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_gradients +
+         colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null);
+    CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_gradients +
@@ -532,6 +542,8 @@ int calc_value_coordnum_group_to_com(
          colvar::coordnum::ef_null);
 
     CASE(colvar::coordnum::ef_null);
+    CASE(colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_use_pairlist +
@@ -668,6 +680,9 @@ int calc_value_coordnum_com_to_com(
     CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_gradients +
+         colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null);
+    CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_gradients +
@@ -676,6 +691,8 @@ int calc_value_coordnum_com_to_com(
          colvar::coordnum::ef_null);
 
     CASE(colvar::coordnum::ef_null);
+    CASE(colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null);
     CASE(colvar::coordnum::ef_use_pairlist +
@@ -1059,6 +1076,10 @@ int calc_value_coordnum_self_group(
          colvar::coordnum::ef_null,
          ened);
     CASE(colvar::coordnum::ef_gradients +
+         colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null,
+         ened);
+    CASE(colvar::coordnum::ef_gradients +
          colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null,
          ened);
@@ -1069,6 +1090,9 @@ int calc_value_coordnum_self_group(
          ened);
 
     CASE(colvar::coordnum::ef_null,
+         ened);
+    CASE(colvar::coordnum::ef_tolerance +
+         colvar::coordnum::ef_null,
          ened);
     CASE(colvar::coordnum::ef_use_pairlist +
          colvar::coordnum::ef_null,
