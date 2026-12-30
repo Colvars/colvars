@@ -213,6 +213,11 @@ int colvaratoms_gpu::calc_fit_gradients_gpu(cvm::atom_group* cpu_atoms) {
   if (!p->has_gpu_support()) {
     return cvmodule->error("Calling colvaratoms_gpu::calc_fit_gradients_gpu without GPU support!", COLVARS_BUG_ERROR);
   }
+  // Without fit gradients the graph would be empty and never marked as
+  // initialized, so that a new one would be created at each step
+  if (cpu_atoms->b_dummy || !cpu_atoms->is_enabled(colvardeps::f_ag_fit_gradients)) {
+    return error_code;
+  }
   std::vector<colvardeps*> ag_parents = cpu_atoms->get_parents();
   if (!graph_calc_fit_gradients.graph_exec_initialized) {
     // First, we need to know if any of parents require CPU buffers.
@@ -1119,6 +1124,8 @@ void colvaratoms_gpu::apply_colvar_force_from_cpu(cvm::real const& cpu_force) {
 
 int colvaratoms_gpu::add_force_to_proxy_gpu(cvm::atom_group* cpu_atoms) {
   int error_code = COLVARS_OK;
+  // No forces on a dummy group (the graph would be empty)
+  if (cpu_atoms->b_dummy) return error_code;
   if (!graph_apply_force.graph_exec_initialized) {
     // Create the graph if not initialized
     error_code |= checkGPUError(cudaGraphCreate(&graph_apply_force.graph, 0));
