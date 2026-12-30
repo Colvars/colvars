@@ -4,11 +4,11 @@
 
 ## Related issue(s)
 
-<!--If this PR is related to an open issue, please refer to it here.  If you want that issue to be automatically closed when the PR is merged, use explicitly the phrases `fixes #123` or `closes #123`.  If this a bugfix, please add the `bugfix` label accordingly, with the understanding that this PR's commits would be selected for inclusion in maintenance releases of other packages.-->
+<!--If this PR is related to an open issue, please refer to it here.  If you want that issue to be automatically closed when the PR is merged, use explicitly the phrases `fixes #123` or `closes #123`.  If this is a bugfix, please add the `bugfix` label accordingly, with the understanding that this PR's commits may be selected for inclusion in maintenance releases of other packages.-->
 
 ## Affected engine(s)
 
-<!--If the PR only changes the behavior of some of the engines (e.g. it only affects VMD), please briefly mention why this is the case, and tag this PR with the corresponding label(s).  If unsure, skip this part.-->
+<!--If the only changes the behavior some of the engines (e.g. it only affects VMD), please tag this PR with the corresponding label(s).  Additionally, if the bug is present in some of the maintenance branches, add the label "affects/<branch>" here.  If unsure, skip this part.-->
 
 ## Target engine release(s)
 

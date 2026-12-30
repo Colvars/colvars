@@ -1,0 +1,108 @@
+name: "Cherry-pick PRs onto maintenance branches (reusable)"
+
+# Checks whether PR commits can be cleanly cherry-picked onto branches selected by
+# "affects/<branch>" labels, then pushes the cherry-picks when a human approves the PR.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+
+  # Build the list of target branches from the PR's "affects/<branch>" labels.
+
+  select-branches:
+    if: >-
+      github.event.pull_request.merged == false &&
+      (github.event_name == 'pull_request' ||
+       (github.event.review.state == 'approved' &&
+        github.event.review.user.type == 'User'))
+    runs-on: ubuntu-latest
+    outputs:
+      branches: ${{ steps.labels.outputs.branches }}
+
+    steps:
+      - name: Select branches from labels
+        id: labels
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          branches=$(jq --compact-output \
+            '[.[] | select(startswith("affects/")) | ltrimstr("affects/") | select(length > 0)] | unique' \
+            <<< "$LABELS")
+          echo "branches=$branches" >> "$GITHUB_OUTPUT"
+
+  check-cherry-pick:
+    name: "Cherry-pick onto ${{ matrix.branch }}"
+    needs: select-branches
+    if: needs.select-branches.outputs.branches != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.select-branches.outputs.branches) }}
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.email "noreply@github.com"
+          git config user.name "CI runner"
+
+      - name: Fetch remote branches and pull request
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch origin \
+            "+refs/heads/*:refs/remotes/origin/*" \
+            "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr/$PR_NUMBER"
+
+      - name: Collect commits introduced by this PR
+        id: commits
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          COMMITS=$(git log --reverse --format="%H" "${BASE_SHA}..${HEAD_SHA}")
+          if [[ -z "$COMMITS" ]]; then
+            echo "No commits found between ${BASE_SHA} and ${HEAD_SHA}; nothing to cherry-pick."
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Commits to cherry-pick:"
+            echo "$COMMITS"
+            # Store as a single space-separated string for use in the next step
+            echo "list=$(echo $COMMITS | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Try cherry-pick onto ${{ matrix.branch }}
+        if: steps.commits.outputs.empty == 'false'
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          git switch -c test-cherry-pick "origin/$BRANCH"
+          if git cherry-pick --empty=drop ${{ steps.commits.outputs.list }}; then
+            echo "Cherry-pick onto $BRANCH succeeded."
+          else
+            git cherry-pick --abort 2>/dev/null || true
+            echo "::error::Cherry-pick onto $BRANCH failed." \
+              "The PR commits may need to be adapted before they can be" \
+              "applied to that branch."
+            exit 1
+          fi
+
+      - name: Push cherry-picked commits to ${{ matrix.branch }}
+        if: >-
+          github.event_name == 'pull_request_review' &&
+          github.event.review.state == 'approved' &&
+          github.event.review.user.type == 'User' &&
+          github.event.review.commit_id == github.event.pull_request.head.sha &&
+          steps.commits.outputs.empty == 'false'
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: git push origin "HEAD:$BRANCH"
