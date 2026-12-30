@@ -2,8 +2,8 @@
 
 // Coordinates may change abruptly during a simulation, e.g. in replica exchange, either on a step
 // that is repeated at the start of a new "run" command, or on a new step for which the engine calls
-// notify_coordinate_jump(). Pair lists must not carry over
-// information from the previous structure.
+// notify_coordinate_jump(). Pair lists, extended coordinates and finite-difference velocities must
+// not carry over information from the previous structure.
 
 #include <cmath>
 #include <iostream>
@@ -72,9 +72,9 @@ void compute(jumping_proxy &proxy, int step, std::vector<cvm::atom_pos> const &p
   proxy.cvmodule->calc();
 }
 
-double colvar_value(jumping_proxy &proxy)
+double colvar_value(jumping_proxy &proxy, std::string const &name = "c")
 {
-  return proxy.cvmodule->colvar_by_name("c")->value().real_value;
+  return proxy.cvmodule->colvar_by_name(name)->value().real_value;
 }
 
 /// Value of the colvar after a jump from one structure to the other
@@ -134,6 +134,84 @@ void check_pairlists(std::string const &function)
   }
 }
 
+struct extended_result {
+  double x_ext, velocity;
+  double x_ext_before;
+};
+
+/// Extended coordinate and velocity of a distance that changes by dx from one step to the next
+extended_result run_extended(jump type, double dx)
+{
+  jumping_proxy proxy;
+  proxy.set_unit_system("real", false);
+  proxy.set_target_temperature(300.0);
+  proxy.set_integration_timestep(1.0);
+  report(proxy.cvmodule->read_config_string(R"(
+colvar {
+  name c
+  width 1.0
+  extendedLagrangian on
+  extendedLangevinDamping 0
+  extendedFluctuation 0.5
+  extendedTimeConstant 200
+  distance {
+    group1 { atomNumbers 1 }
+    group2 { atomNumbers 2 }
+  }
+}
+colvar {
+  name v
+  width 1.0
+  outputVelocity on
+  distance {
+    group1 { atomNumbers 1 }
+    group2 { atomNumbers 2 }
+  }
+}
+harmonic {
+  colvars c
+  centers 3.0
+  forceConstant 1.0
+}
+)") == COLVARS_OK, "  (configuration)");
+  auto const positions = [](double d) {
+    return std::vector<cvm::atom_pos>{cvm::atom_pos(0.0, 0.0, 0.0), cvm::atom_pos(d, 0.0, 0.0)};
+  };
+  for (int step = 0; step <= 10; step++) compute(proxy, step, positions(5.0));
+  extended_result result;
+  result.x_ext_before = colvar_value(proxy);
+  if (type == jump::repeated_step) proxy.set_continuing(true);
+  if (type == jump::new_step) proxy.cvmodule->notify_coordinate_jump();
+  compute(proxy, (type == jump::repeated_step) ? 10 : 11, positions(5.0 + dx));
+  result.x_ext = colvar_value(proxy);
+  result.velocity = proxy.cvmodule->colvar_by_name("v")->velocity().real_value;
+  return result;
+}
+
+void check_extended()
+{
+  extended_result const reference = run_extended(jump::none, 0.0);
+  report(std::fabs(reference.x_ext - reference.x_ext_before) > 1.0e-6, "the extended coordinate moves");
+
+  extended_result r = run_extended(jump::repeated_step, 4.0);
+  report_close(r.x_ext, 9.0, "extended coordinate reset on a repeated step");
+  report_close(r.velocity, 0.0, "no velocity from a jump on a repeated step");
+
+  r = run_extended(jump::new_step, 4.0);
+  report_close(r.x_ext, 9.0, "extended coordinate reset on a new step");
+  report_close(r.velocity, 0.0, "no velocity from a jump on a new step");
+
+  r = run_extended(jump::new_step, 0.2);
+  report_close(r.x_ext, reference.x_ext, "small change on a new step: extended coordinate as integrated");
+  report(std::fabs(r.velocity) > 0.1, "small change on a new step: velocity is computed");
+
+  r = run_extended(jump::repeated_step, 0.2);
+  report_close(r.x_ext, r.x_ext_before, "small change on a repeated step: extended coordinate restored");
+
+  r = run_extended(jump::new_step_silent, 4.0);
+  report_close(r.x_ext, reference.x_ext, "without a signal, the extended coordinate is not reset");
+}
+
 } // namespace
 
 
@@ -141,5 +219,6 @@ int main()
 {
   check_pairlists("coordNum");
   check_pairlists("selfCoordNum");
+  check_extended();
   return failures ? 1 : 0;
 }
