@@ -407,6 +407,14 @@ protected:
   /// \brief Absolute timestep number when this colvar was last updated
   cvm::step_number prev_timestep;
 
+  /// Value of colvarmodule::num_coordinate_jumps() when this colvar was last updated
+  size_t prev_num_jumps = 0;
+
+  /// \brief Did the value change abruptly due to a discrete change in coordinates?
+  ///
+  /// Only possible on a repeated step, or if the proxy has signalled a change in coordinates
+  bool detect_jump() const;
+
 public:
 
   /// \brief Number of dimensions of the value of this colvar

@@ -119,6 +119,16 @@ protected:
   /// Frequency of update of the pair list
   int pairlist_freq = 100;
 
+  /// Value of colvarmodule::num_coordinate_jumps() when the pair list was last built
+  size_t pairlist_num_jumps = 0;
+
+  /// Rebuild the pair list at this step?
+  inline bool pairlist_needs_rebuild() const
+  {
+    return (cvmodule->step_relative() % pairlist_freq == 0) ||
+      (cvmodule->num_coordinate_jumps() != pairlist_num_jumps);
+  }
+
   /// Pair list
   std::unique_ptr<bool []> pairlist;
 

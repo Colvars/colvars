@@ -1921,14 +1921,38 @@ int colvar::collect_cvc_Jacobians()
 }
 
 
+bool colvar::detect_jump() const
+{
+  if (prev_timestep < 0) {
+    return false; // No previous value
+  }
+  if (cvmodule->step_relative() != prev_timestep &&
+      cvmodule->num_coordinate_jumps() == prev_num_jumps) {
+    return false;
+  }
+  return dist2(x, x_old) / (width*width) > 0.25;
+}
+
+
 int colvar::calc_colvar_properties()
 {
+  // Detect jumps due to discrete changes in coordinates (eg. in replica exchange schemes)
+  bool const jumped = cvmodule->proxy->simulation_running() &&
+    (is_enabled(f_cv_fdiff_velocity) || is_enabled(f_cv_extended_Lagrangian)) && detect_jump();
+  if (jumped) {
+    cvmodule->log("Detected discrete jump in colvar value from "
+        + cvm::to_str(x_old) + " to " + cvm::to_str(x) + ".\n");
+  }
+
   if (is_enabled(f_cv_fdiff_velocity)) {
     // calculate the velocity by finite differences
     if (cvmodule->step_relative() == 0) {
       x_old = x;
       v_fdiff.reset(); // Do not pretend we know anything about the actual velocity
       // eg. upon restarting. That would require saving v_fdiff or x_old to the state file
+    } else if (jumped) {
+      v_fdiff.reset(); // The difference is not due to dynamics
+      v_reported = v_fdiff;
     } else {
       v_fdiff = fdiff_velocity(x_old, x);
       v_reported = v_fdiff;
@@ -1954,21 +1978,15 @@ int colvar::calc_colvar_properties()
       v_ext.reset(); // (already 0; added for clarity)
     }
 
-    // Special case of a repeated timestep (eg. multiple NAMD "run" statements)
-    // revert values of the extended coordinate and velocity prior to latest integration
-    if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep) {
-      // Detect jumps due to discrete changes in coordinates (eg. in replica exchange schemes)
-      cvm::real const jump2 = dist2(x, x_old) / (width*width);
-      if (jump2 > 0.25) {
-        cvmodule->log("Detected discrete jump in colvar value from "
-            + cvm::to_str(x_old) + " to " + cvm::to_str(x) + ".\n");
-        cvmodule->log("Reinitializing extended coordinate to colvar value.\n");
-        x_ext = x;
-      } else {
-        cvmodule->log("Reinitializing extended coordinate to last value.\n");
-        x_ext = prev_x_ext;
-        v_ext = prev_v_ext;
-      }
+    if (jumped) {
+      cvmodule->log("Reinitializing extended coordinate to colvar value.\n");
+      x_ext = x;
+    } else if (cvmodule->proxy->simulation_running() && cvmodule->step_relative() == prev_timestep) {
+      // Special case of a repeated timestep (eg. multiple NAMD "run" statements)
+      // revert values of the extended coordinate and velocity prior to latest integration
+      cvmodule->log("Reinitializing extended coordinate to last value.\n");
+      x_ext = prev_x_ext;
+      v_ext = prev_v_ext;
     }
     // report the restraint center as "value"
     // These position and velocities come from integration at the _previous timestep_ in update_forces_energy()
@@ -2291,6 +2309,7 @@ int colvar::end_of_step()
   }
 
   prev_timestep = cvmodule->step_relative();
+  prev_num_jumps = cvmodule->num_coordinate_jumps();
 
   return COLVARS_OK;
 }
