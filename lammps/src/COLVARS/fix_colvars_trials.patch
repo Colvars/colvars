@@ -1,0 +1,148 @@
+diff --git a/src/COLVARS/fix_colvars.cpp b/src/COLVARS/fix_colvars.cpp
+index 4ab5955..b10a227 100644
+--- a/src/COLVARS/fix_colvars.cpp
++++ b/src/COLVARS/fix_colvars.cpp
+@@ -34,6 +34,7 @@
+ #include "comm.h"
+ #include "domain.h"
+ #include "error.h"
++#include "force.h"
+ #include "input.h"
+ #include "memory.h"
+ #include "modify.h"
+@@ -243,6 +244,7 @@ int FixColvars::setmask()
+   mask |= MIN_POST_FORCE;
+   mask |= POST_FORCE;
+   mask |= POST_FORCE_RESPA;
++  mask |= PRE_REVERSE;
+   mask |= END_OF_STEP;
+   mask |= POST_RUN;
+   return mask;
+@@ -261,6 +263,7 @@ void FixColvars::init()
+   if ((comm->me == 0) && (update->whichflag == 2))
+     error->warning(FLERR, "Using fix colvars with minimization");
+ 
++  nlevels_respa = 0;
+   if (utils::strmatch(update->integrate_style, "^respa"))
+     nlevels_respa = ((Respa *) update->integrate)->nlevels;
+ }
+@@ -543,19 +546,40 @@ void FixColvars::setup(int vflag)
+ 
+   // initialize forces
+   if (utils::strmatch(update->integrate_style,"^verlet") || (update->whichflag == 2)) {
+-    post_force(vflag);
++    compute_colvars(false);
+   } else {
+     ((Respa *) update->integrate)->copy_flevel_f(nlevels_respa-1);
+     post_force_respa(vflag,nlevels_respa-1,0);
+     ((Respa *) update->integrate)->copy_f_flevel(nlevels_respa-1);
+   }
++
++  actual_step = false;
++}
++
++/* ---------------------------------------------------------------------- */
++/* Integrators call this right before post_force(). Monte Carlo fixes also call
++ * post_force() to compute the energies of their moves, earlier in the same step,
++ * but either skip pre_reverse() or request only the energy.
++ */
++void FixColvars::pre_reverse(int eflag, int /*vflag*/)
++{
++  if (!(eflag & ENERGY_ONLY)) actual_step = true;
++}
++
++/* ---------------------------------------------------------------------- */
++
++void FixColvars::post_force(int /*vflag*/)
++{
++  // With r-RESPA, actual steps go through post_force_respa() instead
++  compute_colvars(!actual_step || (nlevels_respa > 0));
++  actual_step = false;
+ }
+ 
+ /* ---------------------------------------------------------------------- */
+ /* Main colvars handler:
+  * Send coodinates and add colvar forces to atoms.
+  */
+-void FixColvars::post_force(int /*vflag*/)
++void FixColvars::compute_colvars(bool trial)
+ {
+   const auto me = comm->me;
+   // some housekeeping: update status of the proxy as needed
+@@ -661,7 +685,7 @@ void FixColvars::post_force(int /*vflag*/)
+   ////////////////////////////////////////////////////////////////////////
+   // call our workhorse and retrieve additional information
+   if (me == 0) {
+-    energy = proxy->compute();
++    energy = proxy->compute(trial);
+     store_forces = proxy->total_forces_enabled();
+   }
+   ////////////////////////////////////////////////////////////////////////
+@@ -690,27 +714,34 @@ void FixColvars::post_force(int /*vflag*/)
+       f[k][2] += force_buf[3*i+2];
+     }
+   }
++
++  if (!trial) step_computed = true;
+ }
+ 
+ /* ---------------------------------------------------------------------- */
+ 
+-void FixColvars::min_post_force(int vflag)
++void FixColvars::min_post_force(int /*vflag*/)
+ {
+-  post_force(vflag);
++  compute_colvars(false);
+ }
+ 
+ /* ---------------------------------------------------------------------- */
+ 
+-void FixColvars::post_force_respa(int vflag, int ilevel, int /*iloop*/)
++void FixColvars::post_force_respa(int /*vflag*/, int ilevel, int /*iloop*/)
+ {
+   /* only process colvar forces on the outmost RESPA level */
+-  if (ilevel == nlevels_respa-1) post_force(vflag);
++  if (ilevel == nlevels_respa-1) compute_colvars(false);
+ }
+ 
+ /* ---------------------------------------------------------------------- */
+ 
+ void FixColvars::end_of_step()
+ {
++  if (!step_computed)
++    error->all(FLERR, Error::NOLASTLINE,
++               "Fix colvars requires a run style that calls pre_reverse() before post_force()");
++  step_computed = false;
++
+   if (store_forces) {
+     const tagint * const tag = atom->tag;
+     double * const * const f = atom->f;
+diff --git a/src/COLVARS/fix_colvars.h b/src/COLVARS/fix_colvars.h
+index 152e2b9..85ec4b4 100644
+--- a/src/COLVARS/fix_colvars.h
++++ b/src/COLVARS/fix_colvars.h
+@@ -54,6 +54,7 @@ class FixColvars : public Fix {
+   int modify_param(int, char **) override;
+   void min_setup(int vflag) override { setup(vflag); };
+   void min_post_force(int) override;
++  void pre_reverse(int, int) override;
+   void post_force(int) override;
+   void post_force_respa(int, int, int) override;
+   void end_of_step() override;
+@@ -91,6 +92,16 @@ class FixColvars : public Fix {
+   int nlevels_respa;       // flag to determine respa levels.
+   int store_forces;        // flag to determine whether to store total forces
+   int unwrap_flag;         // 1 if atom coords are unwrapped, 0 if not
++
++  /// Is the next call to post_force() part of an actual step, and not of a Monte Carlo move?
++  bool actual_step = false;
++  /// Was Colvars computed for the current step, not counting Monte Carlo moves?
++  bool step_computed = false;
++
++  /// Communicate coordinates and forces, and run Colvars
++  /// \param trial Compute energy and forces without changing the state of Colvars
++  void compute_colvars(bool trial);
++
+   static int instances;    // count fix instances, since colvars currently
+                            // only supports one instance at a time
+   MPI_Comm root2root;      // inter-root communicator for multi-replica support

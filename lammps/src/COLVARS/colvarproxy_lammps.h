@@ -63,7 +63,8 @@ class colvarproxy_lammps : public colvarproxy {
   [[nodiscard]] bool want_exit() const { return do_exit; };
 
   // perform colvars computation. returns biasing energy
-  double compute();
+  /// \param trial Do not change the state of Colvars, e.g. for a Monte Carlo move
+  double compute(bool trial = false);
 
   // Request to set the units used internally by Colvars
   int set_unit_system(std::string const &units_in, bool check_only) override;

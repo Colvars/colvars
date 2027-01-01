@@ -104,7 +104,7 @@ int colvarproxy_lammps::setup()
    trigger colvars computation
 ------------------------------------------------------------------------- */
 
-double colvarproxy_lammps::compute()
+double colvarproxy_lammps::compute(bool trial)
 {
   if (cvmodule->debug()) {
     cvmodule->log(std::string(cvm::line_marker) +
@@ -114,7 +114,12 @@ double colvarproxy_lammps::compute()
         cvm::to_str(_lmp->update->endstep) + "]\n");
   }
 
-  if (first_timestep) {
+  cvmodule->set_trial_evaluation(trial);
+
+  if (trial) {
+    // Monte Carlo moves come before the actual step of the same number: keep the
+    // number of the last step, so that the actual one is recognized as new
+  } else if (first_timestep) {
     first_timestep = false;
   } else {
     // Use the time step number from LAMMPS Update object
@@ -131,7 +136,7 @@ double colvarproxy_lammps::compute()
     }
 
   }
-  previous_step = _lmp->update->ntimestep;
+  if (!trial) previous_step = _lmp->update->ntimestep;
 
   boundaries_.set_boundaries(_lmp->domain->xperiodic,
                              _lmp->domain->yperiodic,
@@ -162,6 +167,8 @@ double colvarproxy_lammps::compute()
   // Call the collective variable module
   if (cvmodule->calc() != COLVARS_OK)
     cvmodule->error("Error in the collective variables module.\n", COLVARS_ERROR);
+
+  cvmodule->set_trial_evaluation(false);
 
   if (cvmodule->debug()) {
     cvmodule->log("atoms_ids = " + cvm::to_str(atoms_ids) + "\n");
