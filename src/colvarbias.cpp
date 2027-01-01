@@ -415,7 +415,12 @@ int colvarbias::calc_forces(std::vector<colvarvalue> const *)
 int colvarbias::communicate_forces()
 {
   int error_code = COLVARS_OK;
+  // The forces of a trial are not part of the total forces of the previous step
+  bool const trial = cvmodule->trial_evaluation();
   if (! is_enabled(f_cvb_apply_force)) {
+    if (!trial) {
+      for (auto &f : previous_colvar_forces) f.reset();
+    }
     return error_code;
   }
   cvm::real biasing_force_factor = 1.0;
@@ -443,7 +448,7 @@ int colvarbias::communicate_forces()
     } else {
       variables(i)->add_bias_force(cvm::real(time_step_factor) * colvar_forces[i] * biasing_force_factor);
     }
-    previous_colvar_forces[i] = colvar_forces[i];
+    if (!trial) previous_colvar_forces[i] = colvar_forces[i];
   }
   return error_code;
 }

@@ -653,6 +653,10 @@ public:
   /// The proxy should use an explicit signal from the engine to recognize trials.
   /// A change in the step number is not enough: trials may come before the actual
   /// step of the same number, e.g. Monte Carlo moves in LAMMPS.
+  ///
+  /// If total forces are those of the previous step, they must be up to date before
+  /// the first trial: they are projected with the gradients of that step, which the
+  /// trial replaces.
   void set_trial_evaluation(bool flag) { b_trial_evaluation = flag; }
 
   /// Whether the current evaluation should leave the state of the module unchanged

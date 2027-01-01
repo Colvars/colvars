@@ -1485,9 +1485,11 @@ int colvar::calc_cvcs(int first_cvc, size_t num_cvcs)
     return error_code;
   }
 
-  if (cvmodule->proxy->total_forces_valid() && (!is_enabled(f_cv_total_force_current_step))) {
+  if (cvmodule->proxy->total_forces_valid() && (!is_enabled(f_cv_total_force_current_step)) &&
+      !has_trial_values) {
     // Use Jacobian derivative computed at previous timestep and the total forces from the same
     // step, collected just now from the engine
+    // After a trial, gradients are no longer those of the previous step: use the force from that trial
     error_code |= calc_cvc_total_force(first_cvc, num_cvcs);
   }
   // atom coordinates are updated by the next line
@@ -1513,7 +1515,7 @@ int colvar::collect_cvc_data()
 
   int error_code = COLVARS_OK;
 
-  if (!is_enabled(f_cv_total_force_current_step)) {
+  if (!is_enabled(f_cv_total_force_current_step) && !has_trial_values) {
     // Total force depends on Jacobian derivative from previous timestep
     // collect_cvc_total_forces() uses the previous value of jd
     error_code |= collect_cvc_total_forces();
@@ -2017,7 +2019,8 @@ int colvar::calc_colvar_properties()
     // giving the behavior of f_cv_subtract_applied_force - this is correct for WTM-eABF etc.
   } else {
 
-    if (is_enabled(f_cv_subtract_applied_force) && !cvmodule->proxy->total_forces_same_step()) {
+    // A trial leaves this to the actual step, which will use the same total force
+    if (is_enabled(f_cv_subtract_applied_force) && !cvmodule->proxy->total_forces_same_step() && !trial) {
       // correct the total force only if it has been measured
       // TODO add a specific test instead of relying on sq norm
       if (ft.norm2() > 0.0) {

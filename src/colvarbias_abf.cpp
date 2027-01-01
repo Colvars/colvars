@@ -502,7 +502,7 @@ int colvarbias_abf::update_system_force()
     } else {
       // Subtract previous step's bias force from previous step's total force
       system_force[i] = colvars[i]->total_force().real_value
-        - colvar_forces[i].real_value;
+        - previous_colvar_forces[i].real_value;
     }
   }
   return COLVARS_OK;
