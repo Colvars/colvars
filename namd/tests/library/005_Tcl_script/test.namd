@@ -171,7 +171,7 @@ foreach c [cv list] {
     # }
 
     print "  Applied force: [cv colvar $c getappliedforce]"
-    print "  Total force: [cv colvar $c gettotalforce]"
+    print "  Measured force: [cv colvar $c getmeasuredforce]"
 
     # Test the get/set feature
     cv colvar $c set active 1

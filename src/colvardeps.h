@@ -266,8 +266,13 @@ public:
     f_cvb_apply_force,
     /// \brief force this bias to act on actual value for extended-Lagrangian coordinates
     f_cvb_bypass_ext_lagrangian,
-    /// \brief requires total forces
+    /// \brief requires the forces measured on all variables (see colvar::measured_force())
     f_cvb_get_total_force,
+    /// \brief Measured forces and values are sampled at the current step, for all variables;
+    /// this is preferred over the previous step if all variables support it
+    f_cvb_sample_current_step,
+    /// \brief Measured forces and values are sampled at the previous step, for all variables
+    f_cvb_sample_previous_step,
     /// \brief whether this bias should record the accumulated work
     f_cvb_output_acc_work,
     /// \brief depends on simulation history
@@ -311,16 +316,22 @@ public:
     f_cv_collect_atom_ids,
     /// \brief Calculate the velocity with finite differences
     f_cv_fdiff_velocity,
-    /// \brief The total force is calculated, projecting the atomic
-    /// forces on the inverse gradient
-    f_cv_total_force,
+    /// \brief The force on this colvar is measured, to be sampled by biases or written to a file
+    /// (see colvar::measured_force()); it is either that of the extended system or the result of
+    /// f_cv_total_force_calc
+    f_cv_measured_force,
     /// \brief Calculate total force from atomic forces
     /// or get it from the back-end for an external parameter
     f_cv_total_force_calc,
-    /// \brief Total force is that of current time step
-    f_cv_total_force_current_step,
-    /// \brief Subtract the applied force from the total force
-    f_cv_subtract_applied_force,
+    /// \brief The measured force is that of the current time step: it cannot include applied forces,
+    /// which are not known yet. This is preferred over the previous step if both are available
+    f_cv_measured_force_current_step,
+    /// \brief The measured force is that of the previous time step
+    f_cv_measured_force_previous_step,
+    /// \brief The measured force is the total force, including the force applied to this colvar,
+    /// rather than the system force; this only selects the type of force, and does not request
+    /// its calculation
+    f_cv_include_applied_force,
     /// \brief Estimate Jacobian derivative
     f_cv_Jacobian,
     /// \brief Do not report the Jacobian force as part of the total force
@@ -330,6 +341,11 @@ public:
     /// center with fictitious mass; bias forces will be applied to
     /// the center
     f_cv_extended_Lagrangian,
+    /// \brief The extended coordinate is coupled to the value of this colvar by a harmonic
+    /// restraint, whose force is always known
+    f_cv_extended_coupled,
+    /// \brief The extended coordinate drives an external parameter, using forces from the back-end
+    f_cv_extended_driven,
     /// \brief A variable that constrains or follows an external parameter
     /// in the back-end (eg. an alchemical coupling parameter for lambda-dynamics)
     /// If extended Lagrangian, then we drive the external parameter
@@ -347,8 +363,8 @@ public:
     f_cv_output_velocity,
     /// \brief Output the applied force to the trajectory file
     f_cv_output_applied_force,
-    /// \brief Output the total force to the trajectory file
-    f_cv_output_total_force,
+    /// \brief Output the measured force to the trajectory file
+    f_cv_output_measured_force,
     /// \brief A lower boundary is defined
     f_cv_lower_boundary,
     /// \brief An upper boundary is defined

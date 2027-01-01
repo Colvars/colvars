@@ -43,7 +43,7 @@ TCL:   Gradients computed? (0/1): 1
 TCL:   Atom IDs: 
 TCL:   Gradients: 
 TCL:   Applied force: 2.59626762337285e+01
-TCL:   Total force: -1.36804624327918e+02
+TCL:   Measured force: -1.36804624327918e+02
 TCL: Re-saving the state with a prefix:
 TCL: Re-saving the state with an explicit name:
 TCL: And reload:

@@ -221,10 +221,10 @@ jobs:
         with:
           name: failed_library_test_output_${{ inputs.backend_name }}_${{ inputs.backend_repo_ref }}_${{ inputs.container_name }}
           path: |
-            ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.diff
-            ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.err
-            ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.log
-            ${GITHUB_WORKSPACE}/${{ inputs.test_lib_directory }}/*/*.out
+            ${{ inputs.test_lib_directory }}/*/*.diff
+            ${{ inputs.test_lib_directory }}/*/*.err
+            ${{ inputs.test_lib_directory }}/*/*.log
+            ${{ inputs.test_lib_directory }}/*/*.out
 
       - name: Run regression tests for library code with ${{ inputs.backend_name }} (binary restarts)
         # Only a few tests: the state files are written by the same library code for all backends

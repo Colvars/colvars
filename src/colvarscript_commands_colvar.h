@@ -138,13 +138,22 @@ CVSCRIPT(colvar_getgradients,
          return COLVARS_OK;
          )
 
-CVSCRIPT(colvar_gettotalforce,
-         "Return the sum of internal and external forces to this colvar\n"
-         "force : float - Total force; matches the colvar dimensionality",
+CVSCRIPT(colvar_getmeasuredforce,
+         "Return the force measured on this colvar (see outputMeasuredForce)\n"
+         "force : float - Measured force; matches the colvar dimensionality",
          0, 0,
          "",
-         script->set_result_colvarvalue(this_colvar->total_force());
+         script->set_result_colvarvalue(this_colvar->measured_force());
          return COLVARS_OK;
+         )
+
+CVSCRIPT(colvar_gettotalforce,
+         "No longer supported: use getmeasuredforce instead",
+         0, 0,
+         "",
+         script->add_error_msg("Error: gettotalforce is no longer supported: please use "
+                               "getmeasuredforce instead.\n");
+         return COLVARSCRIPT_ERROR;
          )
 
 CVSCRIPT(colvar_getvolmapids,
