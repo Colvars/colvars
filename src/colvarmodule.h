@@ -649,6 +649,10 @@ public:
   /// A trial evaluation computes energy and forces for coordinates that may not
   /// be part of the trajectory, e.g. a Monte Carlo barostat move. It does not
   /// integrate extended coordinates, update the state of biases or write output.
+  ///
+  /// The proxy should use an explicit signal from the engine to recognize trials.
+  /// A change in the step number is not enough: trials may come before the actual
+  /// step of the same number, e.g. Monte Carlo moves in LAMMPS.
   void set_trial_evaluation(bool flag) { b_trial_evaluation = flag; }
 
   /// Whether the current evaluation should leave the state of the module unchanged
