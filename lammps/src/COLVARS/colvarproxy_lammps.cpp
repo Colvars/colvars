@@ -17,6 +17,8 @@
 #include "random_park.h"
 #include "update.h"
 
+#include "colvar.h"
+#include "colvarbias.h"
 #include "colvarmodule.h"
 #include "colvarproxy.h"
 #include "colvarscript.h"
@@ -178,6 +180,45 @@ double colvarproxy_lammps::compute(bool trial)
   }
 
   return bias_energy;
+}
+
+/* ----------------------------------------------------------------------
+   can the biasing energy be used to accept Monte Carlo moves?
+------------------------------------------------------------------------- */
+
+int colvarproxy_lammps::check_trial_energy()
+{
+  std::string const suffix = " cannot be used with Monte Carlo moves that include the energy of "
+    "Colvars (\"fix_modify energy yes\")";
+
+  bool multiple_ts = false;
+  for (colvar const *cv : *(cvmodule->variables())) {
+    multiple_ts = multiple_ts || (cv->get_time_step_factor() > 1);
+  }
+  for (colvarbias const *bias : cvmodule->biases) {
+    multiple_ts = multiple_ts || (bias->get_time_step_factor() > 1);
+  }
+  if (multiple_ts) {
+    return cvmodule->error("Error: timeStepFactor > 1" + suffix +
+                           ", because energies would be missing on some steps.\n", COLVARS_INPUT_ERROR);
+  }
+
+  for (colvarbias *bias : cvmodule->biases) {
+    if (bias->bias_type != "abf" || bias->num_variables() < 2 ||
+        !bias->is_enabled(colvardeps::f_cvb_apply_force)) {
+      continue;
+    }
+    for (size_t i = 0; i < bias->num_variables(); i++) {
+      // The energy of a bias on extended coordinates does not change in a trial move
+      if (!bias->variables(i)->is_enabled(colvardeps::f_cv_extended_Lagrangian) ||
+          bias->is_enabled(colvardeps::f_cvb_bypass_ext_lagrangian)) {
+        return cvmodule->error("Error: ABF on two or more variables" + suffix +
+                               ", because its energy is not well defined. Use extended-Lagrangian "
+                               "variables (eABF) instead.\n", COLVARS_INPUT_ERROR);
+      }
+    }
+  }
+  return COLVARS_OK;
 }
 
 /* ---------------------------------------------------------------------- */

@@ -66,6 +66,9 @@ class colvarproxy_lammps : public colvarproxy {
   /// \param trial Do not change the state of Colvars, e.g. for a Monte Carlo move
   double compute(bool trial = false);
 
+  /// Stop with an error if the biasing energy is not valid for accepting Monte Carlo moves
+  int check_trial_energy();
+
   // Request to set the units used internally by Colvars
   int set_unit_system(std::string const &units_in, bool check_only) override;
 

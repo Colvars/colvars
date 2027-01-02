@@ -1,5 +1,5 @@
 diff --git a/src/COLVARS/fix_colvars.cpp b/src/COLVARS/fix_colvars.cpp
-index 4ab5955..b10a227 100644
+index 4ab5955..25ef574 100644
 --- a/src/COLVARS/fix_colvars.cpp
 +++ b/src/COLVARS/fix_colvars.cpp
 @@ -34,6 +34,7 @@
@@ -69,16 +69,18 @@ index 4ab5955..b10a227 100644
  {
    const auto me = comm->me;
    // some housekeeping: update status of the proxy as needed
-@@ -661,7 +685,7 @@ void FixColvars::post_force(int /*vflag*/)
+@@ -661,7 +685,9 @@ void FixColvars::post_force(int /*vflag*/)
    ////////////////////////////////////////////////////////////////////////
    // call our workhorse and retrieve additional information
    if (me == 0) {
 -    energy = proxy->compute();
++    // With "fix_modify energy yes", Monte Carlo moves are accepted based on this energy
++    if (trial && thermo_energy) proxy->check_trial_energy();
 +    energy = proxy->compute(trial);
      store_forces = proxy->total_forces_enabled();
    }
    ////////////////////////////////////////////////////////////////////////
-@@ -690,27 +714,34 @@ void FixColvars::post_force(int /*vflag*/)
+@@ -690,27 +716,34 @@ void FixColvars::post_force(int /*vflag*/)
        f[k][2] += force_buf[3*i+2];
      }
    }
