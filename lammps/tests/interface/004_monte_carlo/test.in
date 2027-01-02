@@ -1,0 +1,43 @@
+colvarsTrajFrequency    1
+colvarsRestartFrequency 10
+indexFile index.ndx
+
+colvar {
+
+    name one
+
+    width 0.5
+
+    lowerBoundary  0.0
+    upperBoundary 30.0
+
+    outputAppliedForce on
+    outputVelocity on
+
+    # The random forces reveal additional steps
+    extendedLagrangian on
+    extendedFluctuation 0.5
+    extendedTimeConstant 50
+    extendedTemp 300
+    extendedLangevinDamping 10
+
+    distance {
+        group1 {
+            indexGroup group1
+        }
+        group2 {
+            indexGroup group10
+        }
+    }
+}
+
+histogram {
+    colvars one
+}
+
+metadynamics {
+    colvars one
+    hillWeight 0.01
+    hillWidth 2.0
+    newHillFrequency 5
+}

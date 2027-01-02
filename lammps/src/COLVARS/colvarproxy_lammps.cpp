@@ -17,6 +17,8 @@
 #include "random_park.h"
 #include "update.h"
 
+#include "colvar.h"
+#include "colvarbias.h"
 #include "colvarmodule.h"
 #include "colvarproxy.h"
 #include "colvarscript.h"
@@ -104,7 +106,7 @@ int colvarproxy_lammps::setup()
    trigger colvars computation
 ------------------------------------------------------------------------- */
 
-double colvarproxy_lammps::compute()
+double colvarproxy_lammps::compute(bool trial)
 {
   if (cvmodule->debug()) {
     cvmodule->log(std::string(cvm::line_marker) +
@@ -114,7 +116,12 @@ double colvarproxy_lammps::compute()
         cvm::to_str(_lmp->update->endstep) + "]\n");
   }
 
-  if (first_timestep) {
+  cvmodule->set_trial_evaluation(trial);
+
+  if (trial) {
+    // Monte Carlo moves come before the actual step of the same number: keep the
+    // number of the last step, so that the actual one is recognized as new
+  } else if (first_timestep) {
     first_timestep = false;
   } else {
     // Use the time step number from LAMMPS Update object
@@ -131,7 +138,7 @@ double colvarproxy_lammps::compute()
     }
 
   }
-  previous_step = _lmp->update->ntimestep;
+  if (!trial) previous_step = _lmp->update->ntimestep;
 
   boundaries_.set_boundaries(_lmp->domain->xperiodic,
                              _lmp->domain->yperiodic,
@@ -163,6 +170,8 @@ double colvarproxy_lammps::compute()
   if (cvmodule->calc() != COLVARS_OK)
     cvmodule->error("Error in the collective variables module.\n", COLVARS_ERROR);
 
+  cvmodule->set_trial_evaluation(false);
+
   if (cvmodule->debug()) {
     cvmodule->log("atoms_ids = " + cvm::to_str(atoms_ids) + "\n");
     cvmodule->log("atoms_refcount = " + cvm::to_str(atoms_refcount) + "\n");
@@ -171,6 +180,54 @@ double colvarproxy_lammps::compute()
   }
 
   return bias_energy;
+}
+
+/* ----------------------------------------------------------------------
+   can the biasing energy be used to accept Monte Carlo moves?
+------------------------------------------------------------------------- */
+
+int colvarproxy_lammps::check_trial_energy()
+{
+  std::string const suffix = " cannot be used with Monte Carlo moves that include the energy of "
+    "Colvars (\"fix_modify energy yes\")";
+
+  bool multiple_ts = false;
+  for (colvar const *cv : *(cvmodule->variables())) {
+    multiple_ts = multiple_ts || (cv->get_time_step_factor() > 1);
+  }
+  for (colvarbias const *bias : cvmodule->biases) {
+    multiple_ts = multiple_ts || (bias->get_time_step_factor() > 1);
+  }
+  if (multiple_ts) {
+    return cvmodule->error("Error: timeStepFactor > 1" + suffix +
+                           ", because energies would be missing on some steps.\n", COLVARS_INPUT_ERROR);
+  }
+
+  for (colvarbias *bias : cvmodule->biases) {
+    if (bias->bias_type != "abf" || bias->num_variables() < 2 ||
+        !bias->is_enabled(colvardeps::f_cvb_apply_force)) {
+      continue;
+    }
+    for (size_t i = 0; i < bias->num_variables(); i++) {
+      // ABF on two or more variables does not report its energy, but moves can still be accepted
+      // correctly if all variables are extended (eABF). Acceptance depends only on the difference
+      // between two energies computed in the same step, with the same extended coordinates, which trials do not change:
+      // - the bias is a function of the extended coordinates only, so its unknown energy is the same
+      //   before and after the move, and cancels out;
+      // - the move changes only the energy of the springs that couple the variables to the extended
+      //   coordinates, which is reported.
+      // Without extended coordinates, or when bypassing them, the bias is a function of the atomic
+      // coordinates: its energy changes in the move, and that change would be missing.
+      // Note that the total energy reported for eABF still lacks the energy of the bias.
+      if (!bias->variables(i)->is_enabled(colvardeps::f_cv_extended_Lagrangian) ||
+          bias->is_enabled(colvardeps::f_cvb_bypass_ext_lagrangian)) {
+        return cvmodule->error("Error: ABF on two or more variables" + suffix +
+                               ", because its energy is not well defined. Use extended-Lagrangian "
+                               "variables (eABF) instead.\n", COLVARS_INPUT_ERROR);
+      }
+    }
+  }
+  return COLVARS_OK;
 }
 
 /* ---------------------------------------------------------------------- */

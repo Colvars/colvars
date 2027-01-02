@@ -1,0 +1,32 @@
+# -*- lammps -*-
+
+shell ln -fs "../common/da.ndx" "index.ndx"
+
+include ../common/charmmff.lmp.in
+
+# Contains positions and velocities from da.coor.pdb and da.vel.pdb
+read_data  ../common/da.lmp.data
+
+include ../common/fixes.lmp.in
+
+log test.out
+
+fix Colvars all colvars ${colvars_config} output test seed 54321
+fix_modify Colvars energy yes
+
+# Trial insertions of an oxygen atom: several energy evaluations before the actual step, which should
+# not change the trajectory, see notes.txt
+variable monte_carlo index yes
+if "${monte_carlo} == yes" then &
+  "region insertion block -10 10 -10 10 -10 10" &
+  "fix MC all widom 5 3 12 29494 300 full_energy region insertion"
+
+# Same as ../common/md.lmp.in, but reset_timestep is not allowed with a Monte Carlo fix
+timestep        1.0
+fix             NVE all nve
+fix             SHAKE all shake 1e-6 500 0 m 1.0
+thermo_style    multi
+thermo          1
+run             20
+
+write_data test.lmp.data

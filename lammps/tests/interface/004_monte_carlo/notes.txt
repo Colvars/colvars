@@ -1,0 +1,6 @@
+Monte Carlo fixes compute the energy of their moves before the actual step of the same number. Colvars
+must treat these as trial evaluations, which change neither its state nor its output.
+
+fix widom only makes trial insertions, which are never accepted: the reference files are from a run
+without it ("-var monte_carlo no"), and do not depend on the number of MPI ranks. To update them, do
+not use "run_tests.sh -g", which would include fix widom.
