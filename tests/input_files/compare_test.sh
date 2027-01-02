@@ -14,25 +14,10 @@ if hash tput >& /dev/null && [ -z "${GITHUB_ACTION}" ] ; then
   TPUT_CLEAR='tput sgr 0'
 fi
 
-TOPDIR=$(git rev-parse --show-toplevel)
-if [ ! -d ${TOPDIR} ] ; then
-  echo "Error: cannot identify top project directory." >& 2
+# Comparison tool built together with the tests; CTest sets this variable
+if [ ! -x "${COLVARS_CVCOMPARE}" ] ; then
+  echo "Error: set COLVARS_CVCOMPARE to the path of the cvcompare executable (now \"${COLVARS_CVCOMPARE}\")." >&2
   exit 1
-fi
-
-echo "Top level directory is ${TOPDIR}"
-
-if hash spiff >& /dev/null ; then
-  SPIFF=spiff
-else
-  SPIFF=$(${TOPDIR}/devel-tools/get_spiff)
-  if [ $? != 0 ] ; then
-    echo "Error: spiff is not available and could not be downloaded/built." >& 2
-    exit 1
-  else
-    echo "Using spiff executable from $SPIFF"
-    hash -p ${SPIFF} spiff
-  fi
 fi
 
 dir=$1
@@ -54,15 +39,9 @@ echo -e "Entering $(${TPUT_BLUE})${dir}$(${TPUT_CLEAR}) ..."
 cd $dir
 
 if [ ! -d AutoDiff ] ; then
-  echo "Directory ${dir} does not have AutoDiff/, skipped."
-  exit 0
+  echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) directory ${dir} does not have reference outputs in AutoDiff/ (see generate_ref.sh)."
+  exit 1
 fi
-
-# Precision requested to pass (negative powers of ten)
-DIFF_PREC=6
-DIFF_ABS_PREC=12
-# Minimum precision to be tested
-MIN_PREC=1
 
 # By default, match only the trajectory file and force files (the end products)
 COMPARE_PATTERNS=("*.colvars.traj" "*.forces.xyz")
@@ -83,6 +62,21 @@ if [ -f compare_extra ] ; then
   done < compare_extra
 fi
 
+# Every run writes a trajectory file and a force file, which must both have a reference
+REQUIRED_FILES=()
+if [ -f test.in ] ; then
+  REQUIRED_FILES+=(test_out.colvars.traj test_out.forces.xyz)
+fi
+if [ -f test.restart.in ] ; then
+  REQUIRED_FILES+=(test_out.restart.colvars.traj test_out.restart.forces.xyz)
+fi
+for base in "${REQUIRED_FILES[@]}" ; do
+  if [ ! -f "AutoDiff/${base}" ] ; then
+    echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) reference file ${dir}/AutoDiff/${base} is missing (see generate_ref.sh)."
+    exit 1
+  fi
+done
+
 matches_compare_patterns() {
   local pattern
   for pattern in "${COMPARE_PATTERNS[@]}" ; do
@@ -94,6 +88,7 @@ matches_compare_patterns() {
 }
 
 SUCCESS=1
+NUM_COMPARED=0
 for f in "AutoDiff"/*
 do
   base=`basename $f`
@@ -103,43 +98,19 @@ do
     continue
   fi
   echo "Compare file $base"
-  ${SPIFF} -r 1e-${DIFF_PREC} $f $base > "$base.diff"
-  RETVAL=$?
-  if [ $RETVAL -ne 0 ]
+  NUM_COMPARED=$((NUM_COMPARED + 1))
+  if ! "${COLVARS_CVCOMPARE}" "$f" "$base" > "$base.diff" 2>&1
   then
     echo -e "\n*** Failure for file $(${TPUT_RED})$base$(${TPUT_CLEAR}): see `pwd`/$base.diff "
+    cat "$base.diff"
     SUCCESS=0
-    LOW_PREC=${DIFF_PREC}
-    RETVAL=1
-    while [ $RETVAL -ne 0 ] && [ $LOW_PREC -gt $MIN_PREC ]
-    do
-      LOW_PREC=$((${LOW_PREC} - 1))
-      ${SPIFF} -r 1e-${LOW_PREC} $f $base > /dev/null
-      RETVAL=$?
-    done
-    if [ $RETVAL -eq 0 ]
-    then
-      SUCCESS=0
-      echo " --> Passes at reduced precision 1e-${LOW_PREC}"
-      break
-    else
-      # Test absolute error
-      ${SPIFF} -m -a 1e-${DIFF_ABS_PREC} $f $base > /dev/null
-      RETVAL=$?
-      if [ $RETVAL -eq 0 ]
-      then
-        SUCCESS=1
-        echo " --> Passes at absolute precision 1e-${DIFF_ABS_PREC}"
-      else
-        SUCCESS=0
-        echo " --> Fails at minimum tested precision 1e-${LOW_PREC}"
-        break
-      fi
-    fi
-  else
-    SUCCESS=1
   fi
 done
+
+if [ $NUM_COMPARED -eq 0 ] ; then
+  echo "$(${TPUT_RED})Error:$(${TPUT_CLEAR}) no files were compared in directory ${dir}."
+  exit 1
+fi
 
 if [ $SUCCESS -eq 1 ]
 then

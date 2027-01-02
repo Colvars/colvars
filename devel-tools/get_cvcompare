@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# Print the path of the tool used to compare test outputs to their references (see cvcompare/),
+# after building it if needed.  To use an existing executable, set COLVARS_CVCOMPARE to its path.
+
+get_cvcompare() {
+    if [ -n "${COLVARS_CVCOMPARE}" ] ; then
+        if [ ! -x "${COLVARS_CVCOMPARE}" ] ; then
+            echo "Error: COLVARS_CVCOMPARE=${COLVARS_CVCOMPARE} is not an executable." >& 2
+            return 1
+        fi
+        echo "${COLVARS_CVCOMPARE}"
+        return 0
+    fi
+    local srcdir
+    srcdir=$(cd "$(dirname "$0")/cvcompare" && pwd) || return 1
+    local exe="${srcdir}/cvcompare"
+    if [ ! -x "${exe}" ] || [ "${srcdir}/cvcompare.cpp" -nt "${exe}" ] ; then
+        # Use a temporary name, in case several test scripts are started together
+        ${CXX:-c++} -std=c++17 -O2 -o "${exe}.$$" "${srcdir}/cvcompare.cpp" >& 2 && \
+            mv -f "${exe}.$$" "${exe}" || return 1
+    fi
+    echo "${exe}"
+}
+
+get_cvcompare

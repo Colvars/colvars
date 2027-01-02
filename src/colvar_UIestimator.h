@@ -536,7 +536,7 @@ namespace UIestimator {
             for (double i = lowerboundary[0]; i < upperboundary[0] + EPSILON; i += width[0]) { // NOLINT(clang-analyzer-security.FloatLoopCounter)
                 ofile_pmf << i << " ";
                 position[0] = i + EPSILON;
-                ofile_pmf << oneD_pmf.get_value(position) << std::endl;
+                ofile_pmf << oneD_pmf.get_value(position) << "\n";
             }
             cvmodule->proxy->close_output_stream(pmf_filename);
 
@@ -545,11 +545,11 @@ namespace UIestimator {
 
         // write heads of the output files
         void writehead(std::ostream& os) const {
-            os << "# " << dimension << std::endl;
+            os << "# " << dimension << "\n";
             for (int i = 0; i < dimension; i++) {
-                os << "# " << lowerboundary[i] << " " << width[i] << " " << int((upperboundary[i] - lowerboundary[i]) / width[i] + EPSILON) << " " << 0 << std::endl;
+                os << "# " << lowerboundary[i] << " " << width[i] << " " << int((upperboundary[i] - lowerboundary[i]) / width[i] + EPSILON) << " " << 0 << "\n";
             }
-            os << std::endl;
+            os << "\n";
         }
 
         // write interal data, used for testing
@@ -582,7 +582,7 @@ namespace UIestimator {
                         ofile_internal << i <<" "<<j<<" "<< distribution_x_y.get_value(loop_flag,ii)<< " ";
                     }
                 }
-                ofile_internal << std::endl;
+                ofile_internal << "\n";
 
                 // iterate over any dimensions
                 n = dimension - 1;
@@ -648,9 +648,9 @@ namespace UIestimator {
                         ofile << grad.get_value(loop_flag)[j] << " ";
                         ofile_hist << grad.get_value(loop_flag)[j] << " ";
                     }
-                    ofile << std::endl;
-                    ofile_hist << std::endl;
-                    ofile_count << count.get_value(loop_flag) << " " <<std::endl;
+                    ofile << "\n";
+                    ofile_hist << "\n";
+                    ofile_count << count.get_value(loop_flag) << " " << "\n";
                 }
                 else {
                     double final_grad = 0;
@@ -663,9 +663,9 @@ namespace UIestimator {
                         ofile << final_grad << " ";
                         ofile_hist << final_grad << " ";
                     }
-                    ofile << std::endl;
-                    ofile_hist << std::endl;
-                    ofile_count << (count.get_value(loop_flag) + input_count.get_value(loop_flag)) << " " <<std::endl;
+                    ofile << "\n";
+                    ofile_hist << "\n";
+                    ofile_count << (count.get_value(loop_flag) + input_count.get_value(loop_flag)) << " " << "\n";
                 }
 
                 // iterate over any dimensions
@@ -675,16 +675,17 @@ namespace UIestimator {
                     if (loop_flag[i] > upperboundary[i] - width[i] + EPSILON) {
                         loop_flag[i] = lowerboundary[i];
                         i--;
-                        ofile << std::endl;
-                        ofile_hist << std::endl;
-                        ofile_count << std::endl;
+                        ofile << "\n";
+                        ofile_hist << "\n";
+                        ofile_count << "\n";
                     }
                     else
                         break;
                 }
             }
             cvmodule->proxy->close_output_stream(grad_filename.c_str());
-            // cvmodule->proxy->close_output_stream(hist_filename.c_str());
+            // The history file stays open, to be extended by later calls
+            cvmodule->proxy->flush_output_stream(hist_filename);
             cvmodule->proxy->close_output_stream(count_filename.c_str());
 
             written = true;

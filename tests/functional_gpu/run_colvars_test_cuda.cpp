@@ -5,6 +5,7 @@
 #include "colvarproxy.h"
 #include "colvarproxy_stub_gpu.h"
 #include "CLI11.hpp"
+#include "../functional/run_commands_file.h"
 
 #include <iostream>
 #include <fstream>
@@ -19,12 +20,20 @@ int main(int argc, char *argv[]) {
   std::string configuration_file;
   std::string output_prefix;
   std::string trajectory_file;
+  std::string setup_commands_file;
+  std::string input_state_prefix;
   bool output_force = false;
   app.add_option("-c,--configuration_file", configuration_file, "Input Colvars configuration file")->required(true);
   app.add_option("-t,--trajectory_file", trajectory_file, "Input trajectory file")->required(true);
   const auto output_prefix_option =
     app.add_option("-o,--output_prefix", output_prefix, "Output file prefix")->required(false);
   app.add_flag("--force,!--no-force", output_force, "Write the force files")->needs(output_prefix_option);
+  app.add_option("-s,--setup_commands", setup_commands_file,
+                 "File of scripting commands (e.g. \"cv targettemperature 300\") to run before "
+                 "reading the configuration")->required(false);
+  app.add_option("-i,--input_state", input_state_prefix,
+                 "Prefix of a state file to continue from (loaded after the configuration, as "
+                 "the MD engines do with their input prefix)")->required(false);
   CLI11_PARSE(app, argc, argv);
 
   int err = COLVARS_OK;
@@ -39,9 +48,17 @@ int main(int argc, char *argv[]) {
   if (argc > 3) {
     err |= proxy->set_output_prefix(output_prefix);
   }
-  err |= proxy->cvmodule->setup_input();
-  err |= proxy->cvmodule->setup_output();
-  err |= proxy->cvmodule->read_config_file(configuration_file.c_str());
+  if (setup_commands_file.size()) {
+    err |= run_commands_file(proxy, setup_commands_file);
+  }
+  err |= cvmodule->read_config_file(configuration_file.c_str());
+  if (input_state_prefix.size()) {
+    err |= proxy->set_input_prefix(input_state_prefix);
+  }
+  // As the MD engines do, set up input and output after the variables and biases are defined
+  // (biases set up their own output files only when the output prefix changes)
+  err |= cvmodule->setup_input();
+  err |= cvmodule->setup_output();
   if (err != COLVARS_OK) {
     cvmodule->log("Error occurred!\n");
   }

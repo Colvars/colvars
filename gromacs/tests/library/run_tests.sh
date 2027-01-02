@@ -10,7 +10,6 @@ shopt -s nullglob
 TMPDIR=/tmp
 DIRLIST=''
 BINARY=gmx_d
-SPIFF=spiff
 
 cleanup='true'
 verbose='false'
@@ -33,8 +32,8 @@ while [ $# -ge 1 ]; do
     echo >& 2
     echo "        If no directories are given, all matches of [0-9][0-9][0-9]_* are used" >& 2
     echo >& 2
-    echo "        This script relies on the executable spiff to be available, and will try to " >& 2
-    echo "        download and build it into $TMPDIR if needed." >& 2
+    echo "        Outputs are compared by the tool cvcompare, which is built if needed; to use an existing" >& 2
+    echo "        executable, set COLVARS_CVCOMPARE to its path." >& 2
     echo >& 2
     echo "  -g    (re)generate reference outputs in the given directories" >& 2
     echo >& 2
@@ -55,16 +54,15 @@ fi
 TOPDIR=$(git rev-parse --show-toplevel)
 if [ ! -d ${TOPDIR} ] ; then
   echo "Error: cannot identify top project directory." >& 2
-else
-  SPIFF=$(${TOPDIR}/devel-tools/get_spiff)
-  if [ $? != 0 ] ; then
-      echo "Error: could not be downloaded/built." >& 2
-      echo "Using standard `spiff` command" >& 2
-  else
-      echo "Using spiff executable: $SPIFF"
-      hash -p ${SPIFF} spiff
-  fi
+  exit 1
 fi
+
+CVCOMPARE=$(${TOPDIR}/devel-tools/get_cvcompare)
+if [ $? != 0 ] ; then
+  echo "Error: the comparison tool cvcompare is not available and could not be built." >& 2
+  exit 1
+fi
+echo "Using cvcompare executable from ${CVCOMPARE}"
 
 if ! { echo ${DIRLIST} | grep -q 0 ; } then
   DIRLIST=`eval ls -d [0-9][0-9][0-9]_*`
@@ -108,10 +106,9 @@ fi
 BASEDIR=$PWD
 ALL_SUCCESS=1
 
-# Precision requested to pass (negative powers of ten)
-DIFF_PREC=6
-# Minimum precision to be tested
-MIN_PREC=1
+# Numbers match if their difference is within either the relative or the absolute tolerance
+DIFF_REL_TOL=1e-6
+DIFF_ABS_TOL=0
 
 cleanup_files() {
   local -a scripts=("$@")
@@ -380,11 +377,11 @@ ls -l
       mv -f ${TMPDIR}/${base} ${base}
     fi
     if [ ${base} != ${base%.out} ] ; then
-      # Lots of text confuse spiff
+      # Standard output is only compared for information
       diff $f $base > "$base.diff"
       RETVAL=$?
     else
-      ${SPIFF} -r 1e-${DIFF_PREC} $f $base > "$base.diff"
+      ${CVCOMPARE} -r ${DIFF_REL_TOL} -a ${DIFF_ABS_TOL} $f $base > "$base.diff" 2>&1
       RETVAL=$?
     fi
     if [ $RETVAL -ne 0 ]
@@ -394,20 +391,8 @@ ls -l
         echo -e "\n*** Failure for file $(${TPUT_RED})$base$(${TPUT_CLEAR}) (return code = $RETVAL): see also `pwd`/$base.diff "
         SUCCESS=0
         ALL_SUCCESS=0
-        LOW_PREC=${DIFF_PREC}
-        RETVAL=1
-        while [ $RETVAL -ne 0 ] && [ $LOW_PREC -gt $MIN_PREC ]
-        do
-          LOW_PREC=$((${LOW_PREC} - 1))
-          ${SPIFF} -r 1e-${LOW_PREC} $f $base > /dev/null
-          RETVAL=$?
-        done
-        if [ $RETVAL -eq 0 ]
-        then
-          echo " --> Passes at reduced precision 1e-${LOW_PREC}"
-        else
-          echo " --> Fails at minimum tested precision 1e-${LOW_PREC}"
-        fi
+        # Number of mismatches and largest deviations
+        tail -n 2 "$base.diff"
       elif $verbose ; then
         echo -e "Skipping comparison for file $(${TPUT_BLUE})$base$(${TPUT_CLEAR}) (stdout log)"
       fi
@@ -427,9 +412,6 @@ ls -l
       cleanup_files ${simulations[@]}
     fi
   fi
-
-  # # TODO: at this point, we may use the diff file to update the reference tests for harmless changes
-  # # (e.g. keyword echos). Before then, figure out a way to strip the formatting characters produced by spiff.
 
    cd $BASEDIR
 done

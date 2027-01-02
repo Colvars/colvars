@@ -66,7 +66,7 @@ bool colvarproxy_stub_gpu::total_forces_enabled() const
 
 bool colvarproxy_stub_gpu::total_forces_same_step() const
 {
-  return total_force_requested;
+  return true;
 }
 
 
@@ -210,16 +210,19 @@ int colvarproxy_stub_gpu::read_frame_xyz(const char *filename, const bool write_
                                                     m_applied_forces_soa[i + numAtoms],
                                                     m_applied_forces_soa[i + 2 * numAtoms]);
       }
-      // Create XYZ trajectory: overwrite on first frame, append on subsequent frames
-      std::ios::openmode mode = (cvmodule->it == 1) ? std::ios::out : std::ios::app;
+      // Create XYZ trajectory: overwrite on the first frame written by this run (which may not be
+      // step 1 when continuing from a state file), append on subsequent frames
+      std::ios::openmode mode =
+          (force_filename != force_filename_written) ? std::ios::out : std::ios::app;
+      force_filename_written = force_filename;
       std::ofstream ofs(force_filename, mode);
-      ofs << numAtoms_total << std::endl;
-      ofs << std::endl;
+      ofs << numAtoms_total << "\n";
+      ofs << "\n";
       for (size_t i = 0; i < numAtoms_total; ++i) {
         ofs << std::setw(7) << (i+1) << " "  // Atom ID (1-based)
             << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].x << std::setw(0) << " "
             << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].y << std::setw(0) << " "
-            << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].z << std::endl;
+            << std::scientific << std::setprecision(8) << std::setw(16) << forces_by_id[i].z << "\n";
       }
     }
   }

@@ -9,7 +9,8 @@ TESTS=$*
 
 for TEST in $TESTS
 do
-    # remove trailing _spiff if present (output from ctest)
+    # remove trailing _compare (or _spiff, used formerly) if present (output from ctest)
+    TEST=${TEST%_compare}
     TEST=${TEST%_spiff}
     SETUP_ARGS=""
     if [ -f $TEST/setup_commands ] ; then
