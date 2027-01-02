@@ -99,11 +99,16 @@ if(BUILD_TESTS)
             WORKING_DIRECTORY
             ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
           add_test(NAME "${TEST_NAME}_spiff"
-            COMMAND bash compare_test.sh ${TEST_NAME}
+            COMMAND ${BASH_EXECUTABLE} compare_test.sh ${TEST_NAME}
             WORKING_DIRECTORY
             ${CMAKE_CURRENT_BINARY_DIR}/tests/functional)
           set_tests_properties(${TEST_NAME} PROPERTIES FIXTURES_SETUP ${TEST_NAME}_output)
           set_tests_properties("${TEST_NAME}_spiff" PROPERTIES FIXTURES_REQUIRED ${TEST_NAME}_output)
+          if(TARGET spiff)
+            # Requires CMake 3.22 or later
+            set_tests_properties("${TEST_NAME}_spiff" PROPERTIES
+              ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:spiff>")
+          endif()
         endforeach()
       endif()
 

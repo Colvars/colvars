@@ -70,6 +70,8 @@ COMPARE_PATTERNS=("*.colvars.traj" "*.forces.xyz")
 # whose results are found only in other output files (e.g. histograms, PMFs)
 if [ -f compare_extra ] ; then
   while read -r pattern ; do
+    # Git may check out this file with CRLF line endings on Windows
+    pattern="${pattern%$'\r'}"
     if [ -z "${pattern}" ] || [[ "${pattern}" == \#* ]] ; then
       continue
     fi
