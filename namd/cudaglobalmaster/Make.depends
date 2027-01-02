@@ -24,6 +24,7 @@ obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	plugins/include/molfile_plugin.h \
 	plugins/include/vmdplugin.h \
 	src/BOCgroup.h \
+	src/Controller.h \
 	src/CudaGlobalMasterClient.h \
 	src/CudaRecord.h \
 	src/CudaUtils.h \
@@ -37,6 +38,7 @@ obj/libcudaglobalmastercolvars/colvarproxy_cudaglobalmaster.o: \
 	src/MGridforceParams.h \
 	src/MStream.h \
 	src/Molecule.h \
+	src/NamdState.h \
 	src/NamdTypes.h \
 	src/Node.h \
 	src/ProcessorPrivate.h \

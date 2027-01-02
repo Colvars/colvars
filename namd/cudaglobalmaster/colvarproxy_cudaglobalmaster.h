@@ -62,24 +62,6 @@ public:
   const std::vector<AtomID>& getRequestedForcedAtoms() const override {
     return getRequestedAtoms();
   }
-  bool replica_enabled() const {
-    return CudaGlobalMasterClient::replica_enabled();
-  }
-  int replica_index() const {
-    return CudaGlobalMasterClient::replica_index();
-  }
-  int num_replicas() const {
-    return CudaGlobalMasterClient::num_replicas();
-  }
-  void replica_comm_barrier() {
-    CudaGlobalMasterClient::replica_comm_barrier();
-  }
-  int replica_comm_recv(char* msg_data, int buf_len, int src_rep) {
-    return CudaGlobalMasterClient::replica_comm_recv(msg_data, buf_len, src_rep);
-  }
-  int replica_comm_send(char* msg_data, int msg_len, int dest_rep) {
-    return CudaGlobalMasterClient::replica_comm_send(msg_data, msg_len, dest_rep);
-  }
   int64_t getStep() const {return m_step;}
   std::string getTCLUpdateResult() override {return mTCLResult;}
 private:
