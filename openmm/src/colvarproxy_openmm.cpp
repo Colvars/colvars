@@ -1649,7 +1649,16 @@ void colvarproxy_openmm::validateBarostat() const
             continue;
         }
         for (size_t i = 0; i < bias->num_variables(); ++i) {
-            // The energy of a bias on extended coordinates does not change in a trial move
+            // ABF on two or more variables does not report its energy, but moves can still be accepted
+            // correctly if all variables are extended (eABF). Acceptance depends only on the difference
+            // between two energies computed by the barostat with the same extended coordinates, which trials do not change:
+            // - the bias is a function of the extended coordinates only, so its unknown energy is the same
+            //   before and after the move, and cancels out;
+            // - the move changes only the energy of the springs that couple the variables to the extended
+            //   coordinates, which is reported.
+            // Without extended coordinates, or when bypassing them, the bias is a function of the atomic
+            // coordinates: its energy changes in the move, and that change would be missing.
+            // Note that the total energy reported for eABF still lacks the energy of the bias.
             if (!bias->variables(i)->is_enabled(colvardeps::f_cv_extended_Lagrangian) ||
                 bias->is_enabled(colvardeps::f_cvb_bypass_ext_lagrangian)) {
                 throw OpenMMException("ABF on two or more variables does not have a well-defined energy, and "
